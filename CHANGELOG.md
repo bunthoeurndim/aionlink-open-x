@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.56-research — 2026-11-28
+
+- Media pill no longer covers the top bar: the pill is fixed, and at `top:14px` it sat over the phone-status bar while music played, hiding the phone name, the "via Bridge" text, the signal and most of the Wi-Fi. It now sits at `top:88px`, below the top bar (body top padding 26px + ~49px bar height ≈ 75px). The expanded player is unchanged — it is a deliberate overlay when opened by tapping.
+- A failed connection now says why on the home screen: when the local check or the Wi-Fi Direct join fails before any session (leftover Wi-Fi Direct group, Android not delivering the P2P identity within 10 s, missing permission, Wi-Fi off), the app used to keep showing "Checking local Wi-Fi Direct..." forever with no PIN dialog and no error. The network-error handler now shows the failure message in the connection notice and marks the attempt blocked, so the owner can fix it and tap Find my car again. This covers the silent case only — the code-dialog case and a drop mid-drive already had their own handling. Clearing the stale prepared connection also lets the next auto-reconnect scan run instead of cancelling the episode.
+
 ## 0.42.0.55-research — 2026-11-24
 
 - Button press animation, and the green flash on tap is gone: the green overlay was the Android WebView's default tap highlight (our CSS never set a green `:active` background) — `-webkit-tap-highlight-color: transparent` turns it off, and every tappable now has one short press animation (scale .95–.96 + slight dim, 0.12 s). Rail buttons, tiles, chips, search-go, media buttons, keys, dark buttons, web-view buttons, segmented buttons, island pill.

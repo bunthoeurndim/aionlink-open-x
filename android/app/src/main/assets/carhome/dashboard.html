@@ -506,8 +506,12 @@
       .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
       /* ============ Dynamic Island media pill (build 52) ============ */
+      /* The pill is fixed, so it must sit below the top bar: the body has 26px of
+         top padding and the top bar itself is ~49px tall, so the bar occupies
+         roughly the top 75px. At top:14px (build 52) the pill covered the phone
+         name, the connection text and most of the Wi-Fi while music played. */
       .island{
-        position:fixed; top:14px; left:50%; transform:translateX(-50%);
+        position:fixed; top:88px; left:50%; transform:translateX(-50%);
         z-index:70; background:#fff; color:#17181c; border-radius:999px;
         box-shadow:0 18px 44px rgba(20,22,30,.30), 0 2px 8px rgba(20,22,30,.18);
         overflow:hidden; cursor:pointer; width:560px; height:72px;

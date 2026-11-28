@@ -804,6 +804,24 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 mutableCodeReadiness.value = CodeReadiness.BLOCKED
                 mutableConnectionNotice.value = it.message
             }
+            // A connection attempt that died before any session and without the code
+            // box open: the local check or the P2P join failed, and until now nothing
+            // showed the reason — the home screen kept saying "Checking local Wi-Fi
+            // Direct..." forever with no code box. Say why, so the owner can fix it
+            // (forget a leftover Wi-Fi Direct group, turn Wi-Fi off and on) and tap
+            // Find my car again. The dialog branch above already covers the case
+            // where the code box is open, and the live-session branch below covers a
+            // drop mid-drive; this is the silent one in between. Clearing `prepared`
+            // also lets the next auto-reconnect scan run instead of cancelling the
+            // episode as "another connection took over".
+            if (it.stage == NetworkStage.ERROR && mutablePinRequest.value == null &&
+                !projection.active && !quickPending) {
+                prepareHandler.removeCallbacks(prepareExpiry)
+                prepared = null
+                mutableCodeReadiness.value = CodeReadiness.BLOCKED
+                mutableConnectionNotice.value = it.message
+                event("Connection failed: ${it.message}")
+            }
             // A live session whose link just died (the car drove away, Wi-Fi dropped): the
             // session cannot continue, so tear it down cleanly and try to reconnect by
             // itself (QUICK, up to 3 attempts); only if that gives up does the watch take
