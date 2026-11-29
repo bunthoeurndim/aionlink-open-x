@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.58-research — 2026-11-29 (branch feature/native-youtube — NOT on main)
+
+- Fixed native YouTube search returning "No results." (build 57, tested on the phone: searching "Khmer" showed an empty list with no error). Root cause, verified live against YouTube's InnerTube API: the extractor's search/trending/stream calls are POSTs with a JSON body and `Content-Type: application/json` in the request headers, but our OkHttpDownloader hardcoded `application/x-www-form-urlencoded` as the body media type — OkHttp overwrites the Content-Type header with the body's media type, so YouTube answered HTTP 400 "Precondition check failed". The extractor's lenient parser swallowed that short error JSON into an empty list, so the screen showed "No results." instead of an error. The downloader now sends the Content-Type the extractor asked for (falling back to form-urlencoded only when none was asked for), sends a browser User-Agent when the request carries none, and throws on HTTP >= 400 so a failed search reaches the screen's honest "Search failed" state instead of a silent empty list. Same bug would also have broken playback (stream URLs come from the same kind of POST), so this fix covers that too.
+- Tests: 3 new JVM unit tests (10 total) — Content-Type selection, a localhost end-to-end check that a JSON POST actually goes out as application/json with the JSON body intact, and HTTP 400 surfacing as an exception. They run without YouTube access. Live search/trending/playback still need the phone/car re-test.
+- The dashboard media pill still does not reflect YouTube playback (follow-up from build 57).
+
 ## 0.42.0.57-research — 2026-11-29 (branch feature/native-youtube — NOT on main)
 
 - Native YouTube screen inside Dashboard (branch only, nothing merged): the YouTube tile now opens a native player instead of loading youtube.com in a frame — YouTube refuses framing, and the Materialious instance (black page, then 503) and Piped (page loads, results never load) both failed. NewPipeExtractor v0.27.1 (GPLv3, same as this repo) is only a data pipe: search, trending and stream URLs from the phone itself, no account, no Google API key, no sign-in, no server. Playback is ExoPlayer (Media3), progressive stream capped at 720p, video-only + audio-only merge as fallback.

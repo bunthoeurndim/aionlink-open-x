@@ -1,8 +1,14 @@
 package org.aionlink.open
 
+import com.sun.net.httpserver.HttpServer
+import java.io.IOException
+import java.net.InetSocketAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import org.schabi.newpipe.extractor.downloader.Request
 
 /**
  * JVM unit tests for the native YouTube screen (branch feature/native-youtube).
@@ -78,5 +84,80 @@ class YouTubePlaybackTest {
         assertEquals(720, resolutionOf("720p60"))
         assertEquals(0, resolutionOf(null))
         assertEquals(0, resolutionOf(""))
+    }
+
+    // Regression tests for the "No results." bug (build 57): the extractor's
+    // InnerTube calls carry a JSON body with `Content-Type: application/json`
+    // in the request headers, and the downloader used to hardcode
+    // `application/x-www-form-urlencoded` as the body media type, so OkHttp
+    // overwrote the header and YouTube answered HTTP 400 — which the
+    // extractor's lenient parser swallowed into an empty list. These tests
+    // run against a localhost server, no YouTube access needed.
+
+    @Test
+    fun jsonContentTypeHeaderWinsOverFormDefault() {
+        assertEquals(
+            "application/json",
+            OkHttpDownloader.contentTypeOf(mapOf("Content-Type" to listOf("application/json"))),
+        )
+        assertEquals(
+            "application/json",
+            OkHttpDownloader.contentTypeOf(mapOf("content-type" to listOf("application/json"))),
+        )
+        assertEquals(
+            "application/x-www-form-urlencoded",
+            OkHttpDownloader.contentTypeOf(emptyMap()),
+        )
+    }
+
+    @Test
+    fun postSendsExtractorContentTypeHeader() {
+        val server = HttpServer.create(InetSocketAddress(0), 0)
+        var seenContentType: String? = null
+        var seenBody = ""
+        server.createContext("/search") { exchange ->
+            seenContentType = exchange.requestHeaders.getFirst("Content-Type")
+            seenBody = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
+            val response = "{}".toByteArray()
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/search"
+            val body = """{"query":"Khmer"}""".toByteArray(Charsets.UTF_8)
+            val request = Request.newBuilder()
+                .post(url, body)
+                .headers(mapOf("Content-Type" to listOf("application/json")))
+                .build()
+            OkHttpDownloader().execute(request)
+            assertEquals("application/json", seenContentType)
+            assertEquals("""{"query":"Khmer"}""", seenBody)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun httpErrorSurfacesAsExceptionNotEmptyResponse() {
+        val server = HttpServer.create(InetSocketAddress(0), 0)
+        server.createContext("/search") { exchange ->
+            val response = """{"error":{"code":400}}""".toByteArray()
+            exchange.sendResponseHeaders(400, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/search"
+            val request = Request.newBuilder().get(url).build()
+            try {
+                OkHttpDownloader().execute(request)
+                fail("expected IOException for HTTP 400")
+            } catch (e: IOException) {
+                assertTrue(e.message!!.contains("400"))
+            }
+        } finally {
+            server.stop(0)
+        }
     }
 }

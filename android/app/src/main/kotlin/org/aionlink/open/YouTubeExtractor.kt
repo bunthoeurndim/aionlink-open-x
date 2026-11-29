@@ -100,25 +100,53 @@ fun videoIdFromUrl(url: String): String {
 fun resolutionOf(text: String?): Int =
     text?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
 
-/** Minimal OkHttp [Downloader] for the extractor: GET/POST, headers passed through. */
+/** Minimal OkHttp [Downloader] for the extractor: GET/POST, headers passed through.
+ *
+ * Two behaviours here matter and are easy to get wrong:
+ * - The extractor sets the body's Content-Type itself (NewPipeExtractor's
+ *   `postWithContentTypeJson` puts `Content-Type: application/json` in the request
+ *   headers for every InnerTube call — search, trending, stream URLs). The body
+ *   media type handed to OkHttp MUST be that header's value: OkHttp replaces the
+ *   Content-Type header with the body's media type, so hardcoding
+ *   `application/x-www-form-urlencoded` here used to send a JSON body labelled as
+ *   form data. YouTube answers that with HTTP 400 "Precondition check failed",
+ *   whose short error JSON the extractor's lenient parser swallows into an empty
+ *   list — which is exactly how search showed "No results." with no error.
+ * - A default browser User-Agent is sent when the request carries none (the
+ *   extractor never sets one; NewPipe's own downloader sends a browser UA).
+ * HTTP errors (>= 400) are thrown as [java.io.IOException] so a failed search
+ * reaches the screen's error state instead of silently becoming "No results." */
 class OkHttpDownloader(
     private val client: OkHttpClient = OkHttpClient(),
 ) : Downloader() {
     override fun execute(request: Request): Response {
         val builder = okhttp3.Request.Builder().url(request.url())
-        request.headers().forEach { (name, values) ->
+        val headers = request.headers()
+        headers.forEach { (name, values) ->
             values.forEach { builder.addHeader(name, it) }
+        }
+        if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            builder.addHeader("User-Agent", DEFAULT_USER_AGENT)
         }
         when (request.httpMethod()) {
             "GET" -> builder.get()
             "HEAD" -> builder.head()
             "POST" -> {
                 val data = request.dataToSend()
-                builder.post((data ?: ByteArray(0)).toRequestBody("application/x-www-form-urlencoded".toMediaTypeOrNull()))
+                builder.post(
+                    (data ?: ByteArray(0)).toRequestBody(
+                        contentTypeOf(headers).toMediaTypeOrNull(),
+                    ),
+                )
             }
             else -> builder.get()
         }
         client.newCall(builder.build()).execute().use { response ->
+            if (response.code >= 400) {
+                throw java.io.IOException(
+                    "HTTP ${response.code} ${response.message} for ${request.url()}",
+                )
+            }
             val body = response.body?.string() ?: ""
             return Response(
                 response.code,
@@ -128,6 +156,21 @@ class OkHttpDownloader(
                 request.url(),
             )
         }
+    }
+
+    companion object {
+        private const val DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"
+
+        /**
+         * The Content-Type the extractor asked for in the request headers, or
+         * `application/x-www-form-urlencoded` when it asked for none (plain form
+         * posts). Pure function, unit-tested — see [YouTubePlaybackTest].
+         */
+        fun contentTypeOf(headers: Map<String, List<String>>): String =
+            headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                ?.value?.firstOrNull()
+                ?: "application/x-www-form-urlencoded"
     }
 }
 
