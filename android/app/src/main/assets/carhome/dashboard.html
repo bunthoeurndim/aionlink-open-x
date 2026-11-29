@@ -1206,6 +1206,9 @@
         var currentView = "home";
         function showView(name){
           currentView = name;
+          /* Native YouTube screen (branch feature/native-youtube): any rail jump
+             hides it — playback continues as audio, and the tile brings it back. */
+          if (nativeBridge && nativeBridge.ytHide){ try { nativeBridge.ytHide(); } catch(e){} }
           for (var k in views){ views[k].hidden = k !== name; }
           var railMap = { home:"home", web:"apps", phone:"phone", media:"music", bridge:"home" };
           var btns = document.querySelectorAll(".rail-btn");
@@ -1267,10 +1270,22 @@
           setUrlBar(app.host || app.name);
           $("wvNote").hidden = true;
         }
-        /* YouTube is the real youtube.com as a full page (build 55), not an embed: the tile
-           opens it in the dashboard browser — top-level navigation, mobile user agent, bridge
-           removed first (enterBrowserMode) — with the native Home overlay as the way back.
-           The parked-only confirm still gates it, once per session. In the pure browser
+        /* Native YouTube screen (branch feature/native-youtube): the tile opens the
+           native player (NewPipeExtractor data pipe + ExoPlayer) instead of loading
+           youtube.com in a frame — YouTube refuses framing, and the Materialious /
+           Piped frontends kept failing. No parked lock: YouTube while driving is
+           allowed. Without the native bridge it falls back to openYouTube. */
+        function openNativeYouTube(app){
+          currentApp = app || APPS.youtube;
+          pushHistory({ app: currentApp, url: "https://www.youtube.com" });
+          if (nativeBridge && nativeBridge.ytShow){ nativeBridge.ytShow(); return; }
+          openYouTube(app);
+        }
+        /* YouTube is the real youtube.com as a full page (build 55), not an embed: the
+           fallback path opens it in the dashboard browser — top-level navigation, mobile
+           user agent, bridge removed first (enterBrowserMode) — with the native Home
+           overlay as the way back. No parked-only confirm for YouTube any more: YouTube
+           while driving is allowed (owner's rule, 2026-11-25). In the pure browser
            preview (no native bridge) it falls back to the frame. */
         function openYouTube(app){
           currentApp = app || APPS.youtube;
@@ -1318,11 +1333,15 @@
         function openApp(app){
           if (!app) return;
           if (app.url === "local:media"){ showView("media"); return; }
+          /* Native YouTube screen (branch feature/native-youtube): checked before
+             the parked-only lock — YouTube while driving is allowed (owner's rule),
+             and the native screen has no lock at all. Without the native bridge
+             (pure browser preview) it falls back to the old browser path. */
+          if (app.url === "https://www.youtube.com"){ openNativeYouTube(app); return; }
           if (app.video && !videoConfirmed){ showLock(app); return; }
           showView("web");
           if (app.url === "local:weather"){ openWeather(app); return; }
           if (app.url === "local:nav"){ openNav(app); return; }
-          if (app.url === "https://www.youtube.com"){ openYouTube(app); return; }
           if (app.frame === "fallback"){ openFallback(app); return; }
           loadUrl(app, app.url);
         }
@@ -1546,7 +1565,7 @@
             var a = APPS[key];
             html += '<button type="button" class="start-tile" data-start="' + key + '">' +
               '<span class="st-ic" style="background:' + colors[key] + ';font-size:22px;font-weight:800" aria-hidden="true">' + (glyphs[key] || "•") + '</span>' +
-              '<span class="st-name">' + a.name + (a.video ? ' · parked-only' : '') + '</span>' +
+              '<span class="st-name">' + a.name + ((a.video && a.url !== "https://www.youtube.com") ? ' · parked-only' : '') + '</span>' +
               '<span class="st-url">' + a.host + '</span></button>';
           });
           grid.innerHTML = html;

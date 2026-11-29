@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.57-research — 2026-11-29 (branch feature/native-youtube — NOT on main)
+
+- Native YouTube screen inside Dashboard (branch only, nothing merged): the YouTube tile now opens a native player instead of loading youtube.com in a frame — YouTube refuses framing, and the Materialious instance (black page, then 503) and Piped (page loads, results never load) both failed. NewPipeExtractor v0.27.1 (GPLv3, same as this repo) is only a data pipe: search, trending and stream URLs from the phone itself, no account, no Google API key, no sign-in, no server. Playback is ExoPlayer (Media3), progressive stream capped at 720p, video-only + audio-only merge as fallback.
+- Jumping between menus keeps the audio: the player lives in a shared YouTubeSession, not in the screen. The native screen sits beside the dashboard rail on the car (104dp left margin), so the rail stays tappable; any rail jump hides the screen and the audio keeps playing, and the YouTube tile brings the video back where it left off. In the phone preview the screen is full-screen with its own "‹ Dashboard" button and Android back hides it first. No parked lock on this screen: YouTube while driving is allowed (owner's rule, 2026-11-25) — the tile now routes before the parked-only lock, and the tile no longer says "parked-only" for YouTube.
+- The car has no keyboard, so the screen opens on Trending and has preset chips (Music, Kids songs, News, Cartoons) that search without typing; typing works in the phone preview. Search results show title, uploader, duration and thumbnail; tapping one plays it.
+- Mirror, Dashboard and Lite connection modes are untouched; no changes to CarLink streaming, QUICK reconnect or the mode picker. The dashboard media pill does not yet reflect YouTube playback (it still reads the phone media session) — follow-up.
+- Tests: 7 new JVM unit tests for the extractor-agnostic logic (stream picking, duration formatting, URL parsing). Live extraction, playback with sound, menu-jump audio and the in-car test still need the phone/car.
+
 ## 0.42.0.56-research — 2026-11-28
 
 - Media pill no longer covers the top bar: the pill is fixed, and at `top:14px` it sat over the phone-status bar while music played, hiding the phone name, the "via Bridge" text, the signal and most of the Wi-Fi. It now sits at `top:88px`, below the top bar (body top padding 26px + ~49px bar height ≈ 75px). The expanded player is unchanged — it is a deliberate overlay when opened by tapping.
