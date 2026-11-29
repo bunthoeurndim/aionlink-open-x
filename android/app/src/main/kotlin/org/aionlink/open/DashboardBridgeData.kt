@@ -171,6 +171,116 @@ fun queueJumpStrategy(
 }
 
 /**
+ * Which way to step through the queue when the session cannot jump directly.
+ * Build 63: YT Music advertises neither skipToQueueItem nor playFromMediaId,
+ * so a queue tap fell through to the honest NO_JUMP and did nothing — the
+ * owner still expects the tap to PLAY the track. The walk steps Next/Prev
+ * from the current row toward the tapped row instead; [queueStepPlan] is the
+ * pure part (which direction, how many steps), [CarInfoListener.playQueueIndex]
+ * is the Android shell that performs and verifies each step.
+ */
+enum class QueueStep { NEXT, PREV }
+
+/** The queue walk is bounded: at most this many Next/Prev steps per tap. */
+const val MAX_QUEUE_STEPS = 10
+
+/** Settle time between two steps, so the session's active row has updated. */
+const val QUEUE_STEP_DELAY_MS = 150L
+
+fun queueStepPlan(
+    actions: Long,
+    fromIndex: Int,
+    toIndex: Int,
+): Pair<QueueStep, Int>? {
+    if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return null
+    return if (toIndex > fromIndex) {
+        if (actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L) QueueStep.NEXT to (toIndex - fromIndex)
+        else null
+    } else {
+        if (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L) QueueStep.PREV to (fromIndex - toIndex)
+        else null
+    }
+}
+
+/**
+ * Rewrite a maps-app link into the https Google Maps URL the GNav WebView should
+ * load instead — or "" to swallow it (store links, phone links: nothing to load),
+ * or null when it is not a maps-app link at all. Pure, unit-tested; the GNav
+ * WebView's shouldOverrideUrlLoading is the thin shell around it.
+ *
+ * Build 63: the full Google Maps page in its own WebView kept offering to open
+ * the Maps app ("បើកកម្មវិធី Google ផែនទីឬ?") because the page was served with
+ * the phone's mobile user agent — Google treats a mobile WebView as a phone
+ * that has the app. The desktop agent (see AppsWebView) stops Google offering
+ * it in the first place; this rewrite is the second line of defence for any
+ * app link Google still produces (geo:, comgooglemaps://, google.navigation:,
+ * market://, tel:), keeping everything inside the WebView.
+ */
+fun rewriteMapAppUrl(url: String): String? {
+    val lower = url.lowercase(Locale.ROOT)
+    return when {
+        lower.startsWith("geo:") -> {
+            val rest = url.substring(4)
+            val q = queryParam(rest.substringAfter('?', ""), "q")
+            if (q != null) "https://www.google.com/maps/search/${encodeQueryValue(q)}"
+            else {
+                val parts = rest.substringBefore('?').split(',')
+                val lat = parts.getOrNull(0)?.toDoubleOrNull()
+                val lng = parts.getOrNull(1)?.toDoubleOrNull()
+                if (lat != null && lng != null) "https://www.google.com/maps/@$lat,$lng,15z" else ""
+            }
+        }
+        lower.startsWith("comgooglemaps://") -> {
+            val query = url.substringAfter('?', "")
+            val q = queryParam(query, "q")
+            val daddr = queryParam(query, "daddr")
+            val saddr = queryParam(query, "saddr")
+            val center = queryParam(query, "center")
+            when {
+                daddr != null -> {
+                    var u = "https://www.google.com/maps/dir/?api=1&destination=${encodeQueryValue(daddr)}"
+                    if (saddr != null) u += "&origin=${encodeQueryValue(saddr)}"
+                    u
+                }
+                q != null -> "https://www.google.com/maps/search/${encodeQueryValue(q)}"
+                center != null -> {
+                    val parts = center.split(',')
+                    val lat = parts.getOrNull(0)?.toDoubleOrNull()
+                    val lng = parts.getOrNull(1)?.toDoubleOrNull()
+                    val zoom = queryParam(query, "zoom")?.toIntOrNull() ?: 15
+                    if (lat != null && lng != null) "https://www.google.com/maps/@$lat,$lng,${zoom}z" else ""
+                }
+                else -> ""
+            }
+        }
+        lower.startsWith("google.navigation:") -> {
+            val query = url.substringAfter('?', "")
+            val q = queryParam(query, "q")
+                ?: url.substringAfter("google.navigation:", "").substringAfter("q=", "")
+            if (q.isNotBlank()) "https://www.google.com/maps/dir/?api=1&destination=${encodeQueryValue(q)}" else ""
+        }
+        lower.startsWith("market://") || lower.startsWith("tel:") ||
+            lower.startsWith("sms:") || lower.startsWith("mailto:") -> ""
+        else -> null
+    }
+}
+
+/** One query parameter, percent-decoded (UTF-8, so Khmer place names survive). */
+private fun queryParam(query: String, name: String): String? =
+    query.split('&')
+        .firstOrNull { it.substringBefore('=').lowercase(Locale.ROOT) == name }
+        ?.substringAfter('=', "")
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+
+/** Encode a value for a Maps URL; values without spaces pass through untouched.
+ * Spaces become %20 (not '+': these values sit in path segments like
+ * /search/<place> as well as query parameters, and '+' is a literal plus
+ * in a path). */
+private fun encodeQueryValue(v: String): String =
+    if (v.any { it == ' ' }) java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20") else v
+
+/**
  * Shape the media-session queue the way the page expects: the session's queue
  * when it shares one, else just the current track (the page's own fallback is
  * exactly `{ queue: [current track], index: 0 }`); no track at all → empty.

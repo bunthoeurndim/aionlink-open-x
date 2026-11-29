@@ -236,4 +236,105 @@ class DashboardBridgeDataTest {
         assertEquals(LocalDate.now().plusDays(2).toString(), shape.date)
         assertEquals("All day", shape.sub)
     }
+
+    // --- queue step plan (build 63: YT Music fallback) ---
+
+    @Test
+    fun queueStepPlanStepsForwardWithNext() {
+        val actions = PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        assertEquals(QueueStep.NEXT to 3, queueStepPlan(actions, 0, 3))
+        assertEquals(QueueStep.NEXT to 1, queueStepPlan(actions, 1, 2))
+    }
+
+    @Test
+    fun queueStepPlanStepsBackwardWithPrevious() {
+        val actions = PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        assertEquals(QueueStep.PREV to 2, queueStepPlan(actions, 5, 3))
+        assertEquals(QueueStep.PREV to 1, queueStepPlan(actions, 1, 0))
+    }
+
+    @Test
+    fun queueStepPlanIsNullWithoutTheNeededAction() {
+        assertEquals(null, queueStepPlan(PlaybackState.ACTION_SKIP_TO_PREVIOUS, 0, 2))
+        assertEquals(null, queueStepPlan(PlaybackState.ACTION_SKIP_TO_NEXT, 2, 0))
+        assertEquals(null, queueStepPlan(0L, 0, 2))
+    }
+
+    @Test
+    fun queueStepPlanIsNullWhenAlreadyThereOrOutOfRange() {
+        val actions = PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        assertEquals(null, queueStepPlan(actions, 2, 2))
+        assertEquals(null, queueStepPlan(actions, -1, 2))
+        assertEquals(null, queueStepPlan(actions, 0, -1))
+    }
+
+    @Test
+    fun ytMusicStyleSessionWalksWithNext() {
+        // YT Music (the owner's app): a queue with media ids, Next/Prev
+        // advertised, but NEITHER skip-to-queue-item NOR play-from-media-id
+        // — the build-62 honest NO_JUMP. The tap must still play the track,
+        // by stepping: row 0 -> row 2 is NEXT x2.
+        val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        assertEquals(QueueJump.NO_JUMP, queueJumpStrategy(actions, true))
+        assertEquals(QueueStep.NEXT to 2, queueStepPlan(actions, 0, 2))
+        assertEquals(QueueStep.PREV to 1, queueStepPlan(actions, 2, 1))
+        // The walk is bounded: a tap 20 rows away still plans, the shell
+        // caps it at MAX_QUEUE_STEPS.
+        assertTrue(MAX_QUEUE_STEPS in 1..20)
+        assertEquals(QUEUE_STEP_DELAY_MS, 150L)
+    }
+
+    // --- maps-app URL rewrite (build 63: GNav app-open prompt) ---
+
+    @Test
+    fun geoLinkBecomesMapsCentreUrl() {
+        assertEquals(
+            "https://www.google.com/maps/@11.55,104.92,15z",
+            rewriteMapAppUrl("geo:11.55,104.92"))
+        assertEquals(
+            "https://www.google.com/maps/@11.55,104.92,15z",
+            rewriteMapAppUrl("geo:11.55,104.92?z=16"))
+    }
+
+    @Test
+    fun geoLinkWithQueryBecomesMapsSearch() {
+        assertEquals(
+            "https://www.google.com/maps/search/TK%20Avenue",
+            rewriteMapAppUrl("geo:0,0?q=TK%20Avenue"))
+    }
+
+    @Test
+    fun comGoogleMapsLinksRewrite() {
+        assertEquals(
+            "https://www.google.com/maps/@11.55,104.92,16z",
+            rewriteMapAppUrl("comgooglemaps://?center=11.55,104.92&zoom=16"))
+        assertEquals(
+            "https://www.google.com/maps/search/Aeon%20Mall",
+            rewriteMapAppUrl("comgooglemaps://?q=Aeon%20Mall"))
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=11.55,104.92&origin=11.6,104.9",
+            rewriteMapAppUrl("comgooglemaps://?daddr=11.55,104.92&saddr=11.6,104.9"))
+    }
+
+    @Test
+    fun googleNavigationLinkBecomesDirections() {
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=TK%20Avenue",
+            rewriteMapAppUrl("google.navigation:q=TK%20Avenue"))
+    }
+
+    @Test
+    fun storeAndPhoneLinksAreSwallowed() {
+        assertEquals("", rewriteMapAppUrl("market://details?id=com.google.android.apps.maps"))
+        assertEquals("", rewriteMapAppUrl("tel:+85512345678"))
+        assertEquals("", rewriteMapAppUrl("sms:+85512345678"))
+        assertEquals("", rewriteMapAppUrl("mailto:hello@example.com"))
+    }
+
+    @Test
+    fun plainWebUrlsAreNotAppLinks() {
+        assertEquals(null, rewriteMapAppUrl("https://www.google.com/maps/@11.55,104.92,14z"))
+        assertEquals(null, rewriteMapAppUrl("https://example.com/page"))
+    }
 }

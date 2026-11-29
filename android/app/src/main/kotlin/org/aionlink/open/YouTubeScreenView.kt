@@ -56,10 +56,13 @@ import java.net.URL
  * videos — those would need sign-in, so they are left out rather than
  * shown as dead buttons. A like here is a local bookmark only.
  *
- * The host puts this view on top of the WebView inside the dashboard's fitted stage
- * (right of the rail, below the top chrome), positioned by [StageOverlay] from a rect
- * the page passes over the bridge — the rail stays visible and tappable beside it, so
- * the user can jump to another menu while a video plays and come back to it.
+ * The host puts this view on top of the WebView as a STANDALONE full-stage screen
+ * (build 63, like Weather): the whole stage right of the rail, rail visible and
+ * tappable beside it, no dashboard chrome floating over it — positioned by
+ * [StageOverlay] from a rect the page passes over the bridge. Before build 63 it
+ * sat embedded in the stage below the top chrome; the owner asked for the
+ * standalone form, and the embedded rect is what left the Trending list cut off
+ * at the right edge on the phone preview.
  *
  * Hiding the view never stops playback: [YouTubeSession] keeps the ExoPlayer, the
  * PlayerView is detached (audio continues), and showing the view again re-attaches
@@ -92,6 +95,17 @@ class YouTubeScreenView(
     private val statusText = TextView(context).apply {
         textSize = 16f
         setTextColor(Color.parseColor("#B9BCC6"))
+    }
+    /* Build 63: the player is a black box until a video is tapped — on the
+       phone preview that read as a broken player ("12 results — tap one to
+       play" over black). The placeholder says what to do instead, and hides
+       the moment a video starts (play()) or when the screen re-opens with a
+       video already loaded (show()). */
+    private val emptyPlayerText = TextView(context).apply {
+        text = "Tap a video to play"
+        textSize = 18f
+        setTextColor(Color.parseColor("#8E8E93"))
+        gravity = Gravity.CENTER
     }
     private val nowPlayingText = TextView(context).apply {
         textSize = 18f
@@ -304,6 +318,8 @@ class YouTubeScreenView(
         }
         playerWrap.addView(playerView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        playerWrap.addView(emptyPlayerText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         exitFullscreenButton = Button(context).apply {
             text = "Exit fullscreen"
             textSize = 16f
@@ -479,6 +495,7 @@ class YouTubeScreenView(
         relayout()
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
+        emptyPlayerText.visibility = if (YouTubeSession.currentVideo == null) View.VISIBLE else View.GONE
         if (!trendingLoaded) loadTrending()
         renderNowPlaying()
     }
@@ -675,6 +692,7 @@ class YouTubeScreenView(
 
     private fun play(video: YtVideo) {
         hideSuggestBox()
+        emptyPlayerText.visibility = View.GONE
         // Playing from the channel view leaves it (the new video's details
         // take over the under-player area when they load).
         inChannel = false

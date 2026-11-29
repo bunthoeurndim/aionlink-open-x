@@ -57,6 +57,12 @@ object AppsWebView {
      * via [enterBrowserMode]; this branch keeps the old launcher helper consistent. */
     private var mobileAgent: String? = null
 
+    /** Build 63: the GNav WebView's user agent — a desktop Chrome, so Google serves
+     * the desktop Maps site, which has no "open the Maps app" interstitial (the
+     * mobile site kept offering it in Khmer on the phone preview). */
+    private const val DESKTOP_USER_AGENT =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
     /** Per-WebView dashboard-browser state: true while the main document is a third-party site. */
     private class BrowserState(var inBrowserMode: Boolean = false)
     private val browserStates = WeakHashMap<WebView, BrowserState>()
@@ -146,26 +152,44 @@ object AppsWebView {
      * WebView, and the full page cannot live in a frame at all (X-Frame-Options:
      * SAMEORIGIN). Same security pattern as the dashboard browser: NO JavascriptInterface
      * anywhere — the bridge is never exposed to Google. JavaScript and DOM storage on
-     * (Maps needs both), mobile user agent, navigation kept inside the view (an
-     * intent:// link is rewritten to its https address, as in [create]), and a
-     * WebChromeClient that grants geolocation to google.com so Google draws its own
-     * real blue dot. The host positions the view from the rect the page passes over
-     * the bridge (StageOverlay) and loads URLs only through [DashboardBridge.gnavNavigate].
+     * (Maps needs both), and a WebChromeClient that grants geolocation to google.com
+     * so Google draws its own real blue dot. The host positions the view from the rect
+     * the page passes over the bridge (StageOverlay) and loads URLs only through
+     * [DashboardBridge.gnavNavigate].
+     *
+     * Build 63: two fixes from the phone-preview screenshots. (a) The mobile user
+     * agent made Google serve the mobile site, which kept offering to open the
+     * Maps app ("បើកកម្មវិធី Google ផែនទីឬ?") — the view now uses a DESKTOP user
+     * agent, so Google serves the desktop site, which has no app interstitial;
+     * any app link Google still produces (geo:, comgooglemaps://,
+     * google.navigation:, market://) is rewritten into the web page or swallowed
+     * by [rewriteMapAppUrl] in shouldOverrideUrlLoading, never escaping the view.
+     * (b) useWideViewPort + loadWithOverviewMode laid the page out at a 980px
+     * overview and zoomed it to fit, which misaligned the tiles (white gaps, map
+     * shifted down-right) — both are off now, so the page lays out at the view's
+     * own CSS width, 1:1 with the dashboard's design rect.
      */
     fun createGnavWebView(context: Context): WebView {
         mobileAgent = WebSettings.getDefaultUserAgent(context)
         return WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
             settings.setSupportZoom(true)
             settings.builtInZoomControls = false
-            useMobileAgent(this)
+            settings.userAgentString = DESKTOP_USER_AGENT
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url.toString()
                     rewriteIntentUrl(url)?.let { view.loadUrl(it); return true }
+                    // Maps-app links: rewrite into the web page, or swallow (store /
+                    // phone links) — never let Google offer to open the Maps app.
+                    when (val rewritten = rewriteMapAppUrl(url)) {
+                        null -> { /* not an app link — fall through */ }
+                        "" -> return true
+                        else -> { view.loadUrl(rewritten); return true }
+                    }
                     // Only web pages stay in the view; anything else (tel:, geo:, …)
                     // is not loaded here — the dashboard's deeplink guard already
                     // intercepts Maps links in the page itself.

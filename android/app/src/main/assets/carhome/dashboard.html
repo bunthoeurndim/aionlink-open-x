@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Night Map — FULL dashboard in AionLink (build 60, branch feature/native-youtube).
+  Night Map — FULL dashboard in AionLink (build 63, branch feature/native-youtube).
   All 14 screens from the drive-dashboard web preview (v0.7.9): Home, GNav,
   Media, Phone, Weather, Nearby Places, Apps & Web, Radio & Podcasts,
   Notifications, Voice, Calendar, Phone Status, Settings — dark map-first
@@ -16,8 +16,12 @@
   CUSTOM Night Map style in ./style.json (derived from OpenFreeMap DARK).
   Weather photos live in ./weather/wx-*.webp (10 conditions).
   YouTube while driving is allowed: the YouTube rail item calls
-  ytShow(rect) with no parked lock, and the native screen sits
-  embedded in the stage (right of the rail, below the top chrome).
+  ytShow(rect) with no parked lock, and the native screen is a STANDALONE
+  full-stage screen (build 63, like Weather): the whole stage right of the
+  rail, rail visible and tappable beside it. GNav is the same — the full
+  Google Maps page as a standalone full-stage screen. Screen fit is a
+  Settings choice (build 63): "Fit screen" fills the device, "Current
+  screen" keeps the fixed 1920x960 car viewpoint.
 -->
 
 <html lang="en">
@@ -75,7 +79,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 /* The scaled stage must not swallow pointer events meant for the map:
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
-.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen, #appsScreen, #nearbyScreen, #radioScreen, #alertsScreen, #voiceScreen, #calendarScreen, #statusScreen, #settingsScreen{ pointer-events:auto; }
+.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen, #appsScreen, #nearbyScreen, #radioScreen, #alertsScreen, #voiceScreen, #calendarScreen, #statusScreen, #settingsScreen{ pointer-events:auto; }
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -154,16 +158,12 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 .rail .rail-more{ margin-top:auto; width:100%; min-height:48px; display:flex; align-items:center; justify-content:center;
   border:1.5px dashed rgba(255,255,255,.25); border-radius:16px; color:var(--dim); font-size:20px; font-weight:700; }
 .rail .rail-more span{ display:none; }
-.rail .rail-test{ width:100%; min-height:48px; display:flex; align-items:center; justify-content:center;
-  border-radius:16px; color:var(--dim); font-size:15px; font-weight:800; letter-spacing:.04em;
-  border:1.5px solid rgba(255,255,255,.14); }
 body.rail-labels .rail-wrap{ width:272px; }
 body.rail-labels .rail{ padding:16px 14px 52px; }
 body.rail-labels .rail button{ justify-content:flex-start; padding:9px 14px; }
 body.rail-labels .rail button .r-name{ display:block; }
 body.rail-labels .rail .rail-more{ justify-content:flex-start; padding:9px 14px; }
 body.rail-labels .rail .rail-more span{ display:block; }
-body.rail-labels .rail .rail-test{ justify-content:flex-start; padding:9px 14px; }
 /* Floating elements shift with rail mode */
 #searchPill, #maneuverCard, #mediaPill, #searchResults, #placesPanel, #stopsPanel{ left:160px; }
 body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults, body.rail-labels #placesPanel, body.rail-labels #stopsPanel{ left:324px; }
@@ -347,14 +347,13 @@ body.rail-labels .eta-chip{ left:1292px; }
 .sp-times .sp-cur{ color:#fff; }
 @media (prefers-reduced-motion: reduce){ .sprog.is-playing .sp-wave{ animation:none; } }
 
-/* Phone bridge strip (mock values in this hosted test). Docked under
+/* Phone bridge strip (live values from the phone bridge). Docked under
    the clock/weather cluster at the right edge: centred along the top
    it grew leftwards into the search pill and overlapped it. */
 .bridge-strip{ position:absolute; right:30px; top:122px; z-index:21; display:flex; gap:10px; }
 .bridge-strip .bp{ background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px;
   padding:10px 14px; font-size:17px; font-weight:700; color:#fff; display:flex; align-items:center; gap:8px; white-space:nowrap; }
 .bridge-strip .bp small{ color:var(--mut); font-weight:600; }
-.bridge-strip .bp.mock{ color:var(--amber); border-color:rgba(242,176,78,.45); }
 
 /* Toast */
 .toast{ position:absolute; left:50%; bottom:150px; transform:translate(-50%, 20px); z-index:60;
@@ -363,35 +362,75 @@ body.rail-labels .eta-chip{ left:1292px; }
   max-width:80%; text-align:center; box-shadow:0 14px 30px rgba(0,0,0,.3); }
 .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
+/* Notification alert banner (build 63): a real heads-up alert when a new
+   notification arrives from the phone — app, sender and message, with Open
+   and Dismiss — over whatever dashboard screen is open. It lives in the
+   scaled stage (so it sizes with the dashboard), above the sub-screens
+   (z-35) and below the toast (z-60); it cannot draw over the native GNav /
+   YouTube views (separate native surfaces above this page), so arrivals
+   while one of those is open wait in the queue until the driver returns. */
+.notif-banner{ position:absolute; top:24px; left:50%; transform:translateX(-50%); z-index:50;
+  width:720px; max-width:calc(100% - 420px); display:flex; align-items:center; gap:16px;
+  background:rgba(23,24,28,.97); border:1px solid var(--line); border-radius:20px;
+  padding:16px 18px; box-shadow:0 18px 44px rgba(0,0,0,.55); cursor:pointer; }
+.notif-banner .nb-ic{ width:56px; height:56px; flex:none; border-radius:16px; display:flex;
+  align-items:center; justify-content:center; font-size:24px; font-weight:800; color:#fff; }
+.notif-banner .nb-txt{ flex:1; min-width:0; }
+.notif-banner .nb-app{ display:block; font-size:15px; font-weight:800; color:var(--mut); letter-spacing:.02em; }
+.notif-banner .nb-sender{ display:block; font-size:20px; font-weight:800; color:#fff; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.notif-banner .nb-text{ display:block; font-size:17px; font-weight:600; color:var(--mut); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.notif-banner .nb-open{ flex:none; padding:12px 20px; border-radius:999px; background:var(--grn);
+  color:var(--on-accent); font-size:17px; font-weight:800; border:none; }
+.notif-banner .nb-x{ flex:none; width:44px; height:44px; border-radius:50%; border:1px solid var(--line);
+  background:transparent; color:var(--mut); font-size:18px; font-weight:800; }
+
 /* GNav screen — Google Maps in its OWN native WebView (build 61):
    the framed embed is gone — Google answers it ERR_BLOCKED_BY_RESPONSE
    in the car's WebView, and the full page refuses framing outright
    (X-Frame-Options: SAMEORIGIN). The native view sits ABOVE this page
    in the FrameLayout, in a rect this page passes to native (see
-   stageViewRect): right of the rail, below the top chrome band, above
-   the bottom stack. This CSS is only the dashboard's own chrome around
-   that rect — the floating "Find a place" pill on top, the "Your
-   location" pill and Directions button/sheet along the bottom — plus
-   the screen that hides the Home chrome while GNav is open. Google's
-   own page draws its search box, blue dot, place cards and Directions
-   inside its rect; this page does not duplicate any of them. The rail
-   (z-40) stays on top; floating elements offset past it like the other
-   Home chrome. */
+   stageViewRect): build 63 made it a STANDALONE full-stage screen, the
+   whole stage right of the rail — Google's own page draws its search box,
+   blue dot, place cards and Directions, and this page's own chrome around
+   it (the floating "Find a place" pill, the "Your location" pill and
+   Directions button/sheet) is hidden while the native view is up
+   (body.gnav-open.gnav-native) so nothing sits under it, untappable.
+   The rail (z-40) stays on top; floating elements offset past it like the
+   other Home chrome. */
 .gnav-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:transparent; }
 #gnavScreen{ pointer-events:none; }
 #gnavScreen .gnav-search, #gnavScreen .gnav-side, #gnavScreen .gnav-loc,
 #gnavScreen .gnav-dirbtn, #gnavScreen .gnav-sheet, #gnavScreen .gnav-place{ pointer-events:auto; }
-/* While GNav is open, its map layer replaces the Home map — so the
+/* While GNav is open, its native view replaces the Home map — so the
    Home chrome that normally floats over that map (search pill,
    clock/weather cluster, maneuver/speed/media cards, map controls,
-   bridge strip, search panels) is hidden: GNav brings its own
-   chrome, and the Home pieces must neither show through the
+   bridge strip, search panels) is hidden: the native view covers the
+   whole stage, and the Home pieces must neither show through the
    transparent GNav screen nor take taps meant for the GNav map.
    The rail stays — it is how screens are switched. */
 body.gnav-open #searchPill, body.gnav-open .top-right, body.gnav-open #maneuverCard,
 body.gnav-open .speed-card, body.gnav-open .map-controls, body.gnav-open #etaChip,
 body.gnav-open #mediaPill, body.gnav-open #bridgeStrip, body.gnav-open #mapStatus,
 body.gnav-open #searchResults, body.gnav-open #placesPanel, body.gnav-open #stopsPanel{
+  visibility:hidden; }
+/* GNav and YouTube are standalone full-stage screens (build 63): the native
+   view covers the whole stage right of the rail, so the dashboard's own GNav
+   chrome (search pill, bottom stack, loading note) would sit under it,
+   untappable — hide it while the native view is up ('gnav-native' is set
+   only when the native view actually opened; the fallback message, when the
+   native view is unavailable, keeps the chrome visible). The Home chrome
+   stays hidden under the YouTube screen the same way (body.yt-open): the
+   Home media pill must never float over the YouTube view — when YouTube is
+   the current source the pill shows its title only once the user is back on
+   Home, where it drives YouTube (build 62 fix #4). */
+body.gnav-open.gnav-native .gnav-top, body.gnav-open.gnav-native .gnav-bottom,
+body.gnav-open.gnav-native #gnavNote{ display:none; }
+body.yt-open #searchPill, body.yt-open .top-right, body.yt-open #maneuverCard,
+body.yt-open .speed-card, body.yt-open .map-controls, body.yt-open #etaChip,
+body.yt-open #mediaPill, body.yt-open #bridgeStrip, body.yt-open #mapStatus,
+body.yt-open #searchResults, body.yt-open #placesPanel, body.yt-open #stopsPanel{
   visibility:hidden; }
 .gnav-top{ position:absolute; top:30px; left:160px; right:30px; z-index:3; display:flex; gap:14px; align-items:flex-start; }
 body.rail-labels .gnav-top{ left:324px; }
@@ -559,8 +598,8 @@ body.rail-labels #phoneScreen .phone-body{ padding-left:330px; }
 .fav-name{ font-size:20px; font-weight:700; white-space:nowrap; }
 .fav-num{ font-size:15px; font-weight:600; color:var(--mut); white-space:nowrap; }
 .phone-note{ flex:none; font-size:17px; font-weight:600; color:var(--dim); line-height:1.45; }
-/* In-app call screen: covers the Phone screen while a preview
-   call runs — avatar, name/number, status/timer, End. */
+/* In-app call screen: covers the Phone screen while a call placed
+   from here runs — avatar, name/number, status/timer, End. */
 .call-live{ position:absolute; inset:0; z-index:6; background:#101012;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   gap:12px; text-align:center; padding:40px; }
@@ -882,7 +921,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 .bridge-note .bn-ic{ color:var(--grn); flex:none; display:flex; }
 
 /* Settings: rail-style segmented control, colour picker, toggles,
-   and the menu-order editor (same editor as the test panel) */
+   and the menu-order editor */
 .set-list{ display:flex; flex-direction:column; gap:14px; }
 .set-card{ display:flex; align-items:center; gap:20px; background:var(--card);
   border:1px solid var(--line-soft); border-radius:22px; padding:24px 28px; width:100%; color:#fff; text-align:left; }
@@ -910,24 +949,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 .clear-btn{ height:64px; padding:0 28px; border-radius:16px; border:1px solid var(--line);
   background:rgba(255,255,255,.05); color:#fff; font-size:22px; font-weight:800; flex:none; }
 
-/* Test controls panel (hosted test only — the real Settings screen comes later) */
-.test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
-  background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:24px;
-  box-shadow:0 18px 44px rgba(0,0,0,.55); max-height:884px; overflow-y:auto; }
-body.rail-labels .test-panel{ left:324px; }
-.test-panel h2{ margin:0 0 4px; font-size:22px; font-weight:800; }
-.test-panel p{ margin:0 0 16px; font-size:16px; font-weight:600; color:var(--mut); line-height:1.45; }
-.test-panel .tp-row{ display:flex; align-items:center; gap:12px; margin-top:12px; }
-.test-panel .tp-row .tp-label{ font-size:17px; font-weight:800; width:150px; flex:none; }
-.test-panel .tp-opt{ padding:10px 16px; border-radius:999px; border:1.5px solid var(--line);
-  font-size:16px; font-weight:700; color:var(--mut); }
-.test-panel .tp-opt.on{ background:var(--grn); border-color:var(--grn); color:var(--on-accent); }
-.test-panel .tp-swatch{ width:44px; height:44px; border-radius:50%; border:3px solid transparent; flex:none; }
-.test-panel .tp-swatch.on{ border-color:#fff; box-shadow:0 0 0 3px var(--grn); }
-.test-panel .tp-close{ margin-top:18px; padding:12px 22px; border-radius:14px; background:#fff; color:#111;
-  font-size:17px; font-weight:800; }
-.test-panel .tp-hint{ margin:10px 0 0; }
-.test-panel .tp-fit{ font-size:16px; font-weight:700; color:var(--mut); line-height:1.4; }
 /* Menu order editor: one row per screen, drag by the handle. */
 .mo-list{ margin-top:12px; display:flex; flex-direction:column; gap:8px; max-height:384px; overflow-y:auto; padding-right:4px; }
 .mo-row{ display:flex; align-items:center; gap:12px; padding:9px 12px; background:rgba(255,255,255,.05);
@@ -973,10 +994,22 @@ body.rail-labels .test-panel{ left:324px; }
 
 <div class="stage-wrap" id="stageWrap">
   <div class="stage" id="stage">
+    <!-- Notification alert banner (build 63): a new notification from the
+         phone shows here, over whatever screen is open — app, sender,
+         message, Open + Dismiss. Filled by the banner code near
+         renderAlerts; hidden until an arrival. -->
+    <div class="notif-banner" id="notifBanner" hidden role="alert">
+      <span class="nb-ic" id="nbIc">?</span>
+      <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
+        <span class="nb-sender" id="nbSender"></span><br>
+        <span class="nb-text" id="nbText"></span></span>
+      <button class="nb-open" id="nbOpen" type="button">Open</button>
+      <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
+    </div>
     <div class="dash rail-icons" id="dash">
       <div class="scrim"></div>
 
-      <!-- Left rail (icons only by default; labels via Test controls).
+      <!-- Left rail (icons only by default; labels via Settings).
            The rail is the one element allowed to scroll; the hint at its
            bottom edge shows while more menu items sit below the fold. -->
       <div class="rail-wrap" id="railWrap">
@@ -1070,9 +1103,9 @@ body.rail-labels .test-panel{ left:324px; }
         </span>
       </div>
 
-      <!-- Phone bridge strip — mock values in this hosted test -->
+      <!-- Phone bridge strip — live values from the phone bridge -->
       <div class="bridge-strip" id="bridgeStrip">
-        <span class="bp" id="bpMock">BRIDGE LIVE</span>
+        <span class="bp" id="bpLive">BRIDGE LIVE</span>
         <span class="bp" id="bpBatt">Phone --%</span>
         <span class="bp" id="bpLink">Bridge</span>
       </div>
@@ -1080,11 +1113,11 @@ body.rail-labels .test-panel{ left:324px; }
       <!-- GNav screen: Google Maps in its own native WebView (build
            61 — the framed embed answered ERR_BLOCKED_BY_RESPONSE on
            the phone). The native view sits above this page in a rect
-           this page passes to native: right of the rail, below the
-           top chrome, above the bottom stack — so this chrome (the
-           "Find a place" pill on top, "Your location" pill and
-           Directions sheet along the bottom) stays visible and
-           tappable around it. Google's page handles its own search
+           this page passes to native: build 63 made it a STANDALONE
+           full-stage screen, the whole stage right of the rail, so
+           this chrome (the "Find a place" pill on top, "Your location"
+           pill and Directions sheet along the bottom) is hidden while
+           the native view is up. Google's page handles its own search
            box, blue dot, place cards and Directions inside its
            rect; the dashboard does not duplicate them. Hidden until
            the rail's GNav item is tapped; the native view is shown
@@ -1466,7 +1499,6 @@ body.rail-labels .test-panel{ left:324px; }
               <button class="fs-close" type="button" data-close-screen>Back to Home</button>
             </div>
           </div>
-          <div class="notif-note">Preview: these notifications are test data from the mock bridge. Live phone notifications need the phone bridge in the car app.</div>
           <div class="fs-scroll">
             <div id="notifList"></div>
             <div class="fs-empty center" id="notifEmpty" hidden>All clear — nothing waiting on your phone.</div>
@@ -1549,9 +1581,8 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
-      <!-- Settings screen: the prototype's preferences, wired to
-           the same controls the test panel mirrors — left menu
-           style, app colour, menu order, and session preferences. -->
+      <!-- Settings screen: the prototype's preferences — left menu
+           style, app colour, screen fit, menu order, and session preferences. -->
       <section class="full-screen" id="settingsScreen" hidden aria-label="Settings">
         <div class="fs-inner">
           <div class="fs-head">
@@ -1567,6 +1598,13 @@ body.rail-labels .test-panel{ left:324px; }
               <span class="seg" role="group" aria-label="Left menu style">
                 <button class="seg-btn on" id="setRailIcons" type="button" aria-pressed="true">Icons only</button>
                 <button class="seg-btn" id="setRailLabels" type="button" aria-pressed="false">Icon + name</button>
+              </span>
+            </div>
+            <div class="set-card">
+              <span><span class="t">Screen fit</span><span class="s">Fit screen fills the whole device — phone, portrait or car. Current screen always shows the 1920 × 960 car viewpoint.</span></span>
+              <span class="seg" role="group" aria-label="Screen fit">
+                <button class="seg-btn on" id="setFitScreen" type="button" aria-pressed="true">Fit screen</button>
+                <button class="seg-btn" id="setFitFixed" type="button" aria-pressed="false">Current screen</button>
               </span>
             </div>
             <div class="set-card col">
@@ -1607,35 +1645,6 @@ body.rail-labels .test-panel{ left:324px; }
           </div></div>
         </div>
       </section>
-
-      <!-- Test controls (hosted test only) -->
-      <div class="test-panel" id="testPanel" hidden>
-        <h2>Test controls — hosted test only</h2>
-        <p>These settings live in the Settings screen in the real build. Here they are exposed so the Home design can be tried in every mode. Menu order applies to the rail straight away.</p>
-        <div class="tp-row"><span class="tp-label">Left menu style</span>
-          <button type="button" class="tp-opt" id="tpRailIcons">Icons only</button>
-          <button type="button" class="tp-opt" id="tpRailLabels">Icon + name</button>
-        </div>
-        <div class="tp-row"><span class="tp-label">App colour</span>
-          <button type="button" class="tp-swatch" data-accent-pick="green" style="background:#2fbf9a" aria-label="Route Green"></button>
-          <button type="button" class="tp-swatch" data-accent-pick="ocean" style="background:#4da3ff" aria-label="Ocean Blue"></button>
-          <button type="button" class="tp-swatch" data-accent-pick="amber" style="background:#f0a832" aria-label="Sunset Amber"></button>
-          <button type="button" class="tp-swatch" data-accent-pick="coral" style="background:#f06a7a" aria-label="Coral"></button>
-          <button type="button" class="tp-swatch" data-accent-pick="violet" style="background:#a78bfa" aria-label="Violet"></button>
-        </div>
-        <div class="tp-row"><span class="tp-label">Route</span>
-          <button type="button" class="tp-opt" id="tpClearRoute">Clear route</button>
-        </div>
-        <div class="tp-row"><span class="tp-label">Screen fit</span>
-          <span class="tp-fit" id="tpFitInfo">—</span>
-        </div>
-        <div class="tp-row"><span class="tp-label">Menu order</span>
-          <button type="button" class="tp-opt" id="tpResetOrder">Reset order</button>
-        </div>
-        <p class="tp-hint">Drag a row by its handle to reorder the left menu. Settings stays last.</p>
-        <div class="mo-list" id="menuOrderList"></div>
-        <button type="button" class="tp-close" id="tpClose">Close</button>
-      </div>
 
       <!-- Map load status chip (in the stage so it paints above the
            media card; the map layer itself sits below the chrome) -->
@@ -1744,6 +1753,7 @@ body.rail-labels .test-panel{ left:324px; }
     out.settings={
       accent:(typeof accent==='string' && accent)? accent : (ps.accent||'green'),
       railMode:(typeof railMode==='string' && railMode)? railMode : (ps.railMode||'icons'),
+      fitMode:(typeof fitMode==='string' && fitMode)? fitMode : (ps.fitMode||'fit'),
       menuOrder:(typeof menuOrder!=='undefined' && menuOrder && menuOrder.length)
         ? menuOrder.slice() : (ps.menuOrder||null),
       prefs:(typeof prefs!=='undefined' && prefs)
@@ -1838,21 +1848,31 @@ body.rail-labels .test-panel{ left:324px; }
   window.addEventListener('beforeunload', function(){ saveSession(); });
   document.addEventListener('visibilitychange', function(){ if(document.hidden) saveSession(); });
 
-  /* ---------- Stage scaling: FIXED size, validated fit ----------
-     The dashboard is drawn once at 1920x960 (the car display) and
-     the stage size NEVER changes — exactly like the approved
-     prototype, which scales its fixed 1920x960 stage by one uniform
-     factor ("on a phone it scales down; in the car it fills
-     1920 × 960"). fit() computes the single contain-fit scale
-     min(vw/1920, vh/960) and centres the stage in the visible
-     screen; where the screen's shape differs from 2:1 the page
-     background letterboxes around it. An earlier fluid fit resized
-     the stage to the screen's aspect (1280x~2780 on a portrait
-     phone): the composition stopped being the design, the schematic
-     map stretched and its round markers warped into ellipses, and
-     the clock/weather cluster reflowed onto a second row — the
-     "no fixed screen size" breakage. Size is now untouchable; only
-     scale and position are ever adjusted.
+  /* ---------- Stage scaling: fit mode, validated fit ----------
+     The dashboard is drawn on a 1920-wide design grid (the car display)
+     and fit() scales it by one uniform factor, measured from the actual
+     viewport on every fit — never assumed. Two modes, chosen in Settings
+     (build 63, default "Fit screen"):
+     - "Fit screen" (dynamic): the stage's height follows the viewing
+       device — stageH = 1920 × viewport aspect, scale = viewport width /
+       1920 — so the stage fills the whole screen on any device: car
+       1920×960 (stage 1920×960, scale 1, exactly the old car view),
+       phone landscape (a shorter stage, no letterbox), phone portrait
+       (a taller stage: the map fills the screen, rail full height,
+       pills top and bottom). The design grid stays 1920 wide and the
+       scale stays uniform, so nothing stretches and nothing is cut off;
+       on a portrait phone the text is small, as any landscape dashboard
+       is — the mode guarantees fit, not a portrait redesign.
+     - "Current screen" (fixed): the v0.5.2 behaviour — the stage is
+       always 1920×960, scale = min(vw/1920, vh/960), letterboxed where
+       the screen's shape differs from 2:1.
+     An earlier fluid fit resized the stage to the screen's aspect AND
+     reflowed the composition (1280x~2780 on a portrait phone): the
+     schematic map stretched, round markers warped into ellipses, and the
+     clock/weather cluster reflowed onto a second row — the "no fixed
+     screen size" breakage. This fit mode does not reflow anything: the
+     stage keeps the 1920 design grid, only its height follows the device,
+     and only scale and position are ever adjusted.
      Why a correction loop, not just a measurement: on the phone this
      page kept arriving with the map layer taller than the visible
      screen — footer chrome below the fold, the Leaflet attribution
@@ -1873,9 +1893,26 @@ body.rail-labels .test-panel{ left:324px; }
      stage box. Corrections are measured, never assumed, so they hold
      whichever metric a given host gets wrong. */
   var DESIGN_W=1920, DESIGN_H=960;
-  /* The stage's design size is a constant: 1920x960, always. */
+  /* The stage's design size: 1920 wide, always; the height is 960 in
+     "Current screen" mode and follows the viewport aspect in "Fit screen"
+     mode (see fit()). */
   var stageW=DESIGN_W, stageH=DESIGN_H;
-  var lastFit={ scale:1, mode:'fixed', valid:true, vw:0, vh:0, passes:0, corrected:false, stageW:DESIGN_W, stageH:DESIGN_H };
+  var lastFit={ scale:1, mode:'fit', valid:true, vw:0, vh:0, passes:0, corrected:false, stageW:DESIGN_W, stageH:DESIGN_H };
+  /* Screen fit mode (build 63, Settings): 'fit' fills the viewing device
+     (default — the owner asked for dynamic fit), 'fixed' keeps the
+     1920×960 car viewpoint. Persisted in the session save. */
+  var fitMode=(savedSettings().fitMode==='fixed') ? 'fixed' : 'fit';
+  function setFitMode(mode){
+    fitMode=(mode==='fixed') ? 'fixed' : 'fit';
+    syncFitUI();
+    saveSession();
+    fit();
+  }
+  function syncFitUI(){
+    var a=$('setFitScreen'), b=$('setFitFixed');
+    if(a){ a.classList.toggle('on', fitMode==='fit'); a.setAttribute('aria-pressed', String(fitMode==='fit')); }
+    if(b){ b.classList.toggle('on', fitMode==='fixed'); b.setAttribute('aria-pressed', String(fitMode==='fixed')); }
+  }
   function safeAreaInsets(){
     var el=$('safeProbe'); if(!el) return { top:0, right:0, bottom:0, left:0 };
     var cs=getComputedStyle(el);
@@ -1908,15 +1945,16 @@ body.rail-labels .test-panel{ left:324px; }
   function fit(){
     var box=visibleBox();
     var wrap=$('stageWrap'), mf=$('mapFixed'), stage=$('stage');
-    /* The stage size is FIXED at the 1920x960 design on every
-       screen — never resized to the screen's aspect. The only
-       freedom fit() has is the single uniform contain-fit scale
-       below and the centred position; where the screen is not 2:1
-       the scaled stage letterboxes inside the page background,
-       exactly like the prototype. */
-    var W=DESIGN_W, H=DESIGN_H;
+    /* The stage size: "Current screen" keeps the fixed 1920x960 design
+       and the contain-fit scale (letterboxed where the screen is not
+       2:1); "Fit screen" lets the stage's height follow the viewing
+       device (stageH = 1920 × viewport aspect) at scale = viewport
+       width / 1920, so the stage fills the whole screen on any device.
+       Either way the scale is one uniform factor and the stage is
+       centred in the visible box. */
+    var W=DESIGN_W, H=(fitMode==='fit') ? Math.round(DESIGN_W*box.h/Math.max(box.w,1)) : DESIGN_H;
     stageW=W; stageH=H;
-    var s=Math.min(box.w/W, box.h/H);
+    var s=(fitMode==='fit') ? box.w/W : Math.min(box.w/W, box.h/H);
     if(!(s>0) || !isFinite(s)) s=1;
     /* Target: the stage centred in the visible box (client space). */
     var cx=box.x+box.w/2, cy=box.y+box.h/2;
@@ -1986,8 +2024,7 @@ body.rail-labels .test-panel{ left:324px; }
     /* Ferrostar/MapLibre owns the map transform; there is no
        preview state to clear on a refit. */
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
-      corrected:corrected, stageW:W, stageH:H, mode:'fixed', stageLeft:left, stageTop:top };
-    renderFitInfo();
+      corrected:corrected, stageW:W, stageH:H, mode:fitMode, stageLeft:left, stageTop:top };
     /* The native views (GNav, YouTube) live outside this page, in rects
        computed from this fit — re-send the rect whenever the fit moves
        while one of them is open (rotation, rail-style change, resize),
@@ -1995,18 +2032,6 @@ body.rail-labels .test-panel{ left:324px; }
     sendNativeViewRects();
     if(map){ try { map.resize(); } catch(e){} }
     updateRailHint();
-  }
-  /* On-screen validation readout (Test controls): what the fit
-     measured on THIS screen and whether the rendered dashboard
-     provably sits inside it — so a bad fit on a real device can be
-     read off the screen instead of guessed from a screenshot. */
-  function renderFitInfo(){
-    var el=$('tpFitInfo'); if(!el) return;
-    el.textContent='Screen '+Math.round(lastFit.vw)+' × '+Math.round(lastFit.vh)+
-      ' · dashboard fixed '+Math.round(lastFit.stageW||DESIGN_W)+' × '+Math.round(lastFit.stageH||DESIGN_H)+
-      ' · scale '+lastFit.scale.toFixed(3)+
-      (lastFit.valid ? ' · fits inside the screen ✓'
-                     : ' · still adjusting — reopen this panel in a moment');
   }
   window.addEventListener('resize', fit);
   window.addEventListener('orientationchange', function(){ fit(); setTimeout(fit, 350); });
@@ -2285,11 +2310,6 @@ body.rail-labels .test-panel{ left:324px; }
   })();
   var rail=$('rail');
   var more=document.createElement('div'); more.className='rail-more'; more.innerHTML='+<span>&nbsp;Add a screen…</span>'; rail.appendChild(more);
-  var testBtn=document.createElement('button'); testBtn.type='button'; testBtn.className='rail-test';
-  testBtn.textContent='TEST'; testBtn.title='Test controls (hosted test only)';
-  testBtn.setAttribute('aria-label','Test controls');
-  testBtn.addEventListener('click', function(){ $('testPanel').hidden=false; });
-  rail.appendChild(testBtn);
   var railBtns={};
   function buildRail(){
     Object.keys(railBtns).forEach(function(id){ railBtns[id].remove(); });
@@ -2429,51 +2449,38 @@ body.rail-labels .test-panel{ left:324px; }
      GNav and YouTube are native views above this page, so the page —
      the only side that knows the fitted stage box — passes each one
      its rect in CSS px (on Android 1 CSS px == 1 dp, so native uses
-     the numbers directly as dp). The rect is the stage's viewable
-     area: right of the rail (160 design px, 324 with rail labels),
-     below the top chrome band (130 design px: the pill's 30 top +
-     84 height + a gap), stopping bottomInset design px above the
-     stage's bottom edge (GNav: above its bottom stack, measured;
-     YouTube: to the bottom edge, 0). fit() re-sends the rect of
-     whichever native view is open whenever the fit moves, so the
-     view keeps hugging the stage across rotation, rail-style
-     change and resize. */
-  function stageViewRect(bottomInset){
-    /* DESIGN rect for the native views (build 62): the rect in the
-       dashboard's own 1920x960 coordinates, plus the fit scale and the
-       stage origin in the page. The native side lays the view out at
-       design size and scales it by [scale] about (stageX, stageY) — the
-       same placement as the stage itself — so Google and YouTube render
-       at the dashboard's own scale instead of native screen pixels
-       (the "too big" of build 61). lastFit.stageLeft/stageTop are CSS
-       px of the stage's top-left in this WebView, and CSS px == dp here. */
+     the numbers directly as dp). Build 63: both are STANDALONE
+     full-stage screens (like Weather) — the rect is the stage's
+     viewable area, the whole stage right of the rail (160 design px,
+     324 with rail labels), from the stage's top edge to its bottom
+     edge (the stage's height is lastFit.stageH: 960 in "Current
+     screen" mode, the viewport's aspect in "Fit screen" mode). No top
+     chrome band, no bottom inset — the dashboard's own GNav chrome and
+     the Home pills are hidden while a native view is up, and Google's
+     own page / the YouTube screen draw their own UI inside the rect.
+     fit() re-sends the rect of whichever native view is open whenever
+     the fit moves, so the view keeps hugging the stage across
+     rotation, rail-style change and resize. */
+  function stageViewRect(){
+    /* DESIGN rect for the native views: the rect in the dashboard's own
+       design coordinates, plus the fit scale and the stage origin in the
+       page. The native side lays the view out at design size and scales
+       it by [scale] about (stageX, stageY) — the same placement as the
+       stage itself — so Google and YouTube render at the dashboard's own
+       scale instead of native screen pixels (the "too big" of build 61).
+       lastFit.stageLeft/stageTop are CSS px of the stage's top-left in
+       this WebView, and CSS px == dp here. */
     if(!lastFit || !(lastFit.scale>0)) return null;
     var insetX=document.body.classList.contains('rail-labels')? 324:160;
-    return { x:insetX, y:130,
+    var sh=(lastFit.stageH>0)? lastFit.stageH : DESIGN_H;
+    return { x:insetX, y:0,
              w:Math.max(50, DESIGN_W-insetX),
-             h:Math.max(50, DESIGN_H-130-bottomInset),
+             h:Math.max(50, sh),
              scale:lastFit.scale, stageX:lastFit.stageLeft||0, stageY:lastFit.stageTop||0 };
-  }
-  function gnavBottomInset(){
-    /* How far the GNav native view must stop above the stage bottom:
-       the bottom stack's own top, measured in design px (the stack
-       lives in the scaled stage, so divide its rendered top by the
-       fit scale). Closed it is the Your-location pill + Directions
-       button (~170); open, the Directions sheet (~510 tall) plus
-       the pill (~610). Measured, so a font/size change cannot leave
-       the stack covered by the native view; the constants are only
-       the fallback while layout is unavailable (screen just opened). */
-    try{
-      var bb=$('gnavBottom').getBoundingClientRect();
-      var s=(lastFit && lastFit.scale>0)? lastFit.scale : 1;
-      var top=(bb.top-((lastFit && lastFit.stageTop)||0))/s;
-      if(isFinite(top) && top>0 && top<DESIGN_H) return Math.max(120, Math.ceil(DESIGN_H-top)+8);
-    }catch(e){}
-    return $('gnavSheet').hidden? 180 : 630;
   }
   function gnavSendRect(force){
     if(!document.body.classList.contains('gnav-open')) return false;
-    var r=stageViewRect(gnavBottomInset()); if(!r) return false;
+    var r=stageViewRect(); if(!r) return false;
     if(!force && lastGnavRect
        && Math.abs(lastGnavRect.x-r.x)<0.5 && Math.abs(lastGnavRect.y-r.y)<0.5
        && Math.abs(lastGnavRect.w-r.w)<0.5 && Math.abs(lastGnavRect.h-r.h)<0.5
@@ -2484,7 +2491,7 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function ytSendRect(force){
     if(currentScreen!=='youtube') return false;
-    var r=stageViewRect(0); if(!r) return false;
+    var r=stageViewRect(); if(!r) return false;
     if(!force && lastYtRect
        && Math.abs(lastYtRect.x-r.x)<0.5 && Math.abs(lastYtRect.y-r.y)<0.5
        && Math.abs(lastYtRect.w-r.w)<0.5 && Math.abs(lastYtRect.h-r.h)<0.5
@@ -2532,8 +2539,13 @@ body.rail-labels .test-panel{ left:324px; }
     document.body.classList.add('gnav-open');
     markRail('nav');
     /* The native view goes up first (rect from this fit); then the
-       centre URL, once — the view keeps its place while hidden. */
+       centre URL, once — the view keeps its place while hidden.
+       'gnav-native' hides the dashboard's own GNav chrome (search pill,
+       bottom stack, note) while the native view is up — the full Google
+       page draws its own UI there. It is NOT set when the native view
+       failed to open, so the fallback message stays readable. */
     var shown=gnavSendRect(true);
+    if(shown) document.body.classList.add('gnav-native');
     if(!shown){
       gnavStatus('Google Maps needs the app native view — open this dashboard on the phone to see it.');
     } else if(!gnavLoaded){
@@ -2543,8 +2555,13 @@ body.rail-labels .test-panel{ left:324px; }
     gnavRefreshBottom();
   }
   function hideGNav(){
+    /* Only tell the native side when the view is actually open:
+       closeAllScreens() runs on every rail tap, and a redundant
+       gnavHide() on every switch is noise (build 63). */
+    if(!document.body.classList.contains('gnav-open')) return;
     $('gnavScreen').hidden=true;
     document.body.classList.remove('gnav-open');
+    document.body.classList.remove('gnav-native');
     gnavStatus(null);
     PhoneBridge.gnavHide();
   }
@@ -2731,13 +2748,32 @@ body.rail-labels .test-panel{ left:324px; }
   Array.prototype.forEach.call(document.querySelectorAll('[data-close-screen]'), function(b){
     b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
   });
+  /* Hide the native YouTube view and the 'yt-open' body class together:
+     the class hides the Home chrome (in particular the media pill) while
+     YouTube is up. Android back can hide the native view without telling
+     the page (see AppsPreviewActivity): then the class sticks until the
+     next rail tap — the pill stays hidden on a screen the page still
+     thinks is YouTube, which is the correct state for that screen. */
+  function hideYouTubeScreen(){
+    /* Only tell the native side when the view is actually open:
+       onRailTap runs this on every non-YouTube tap, and a redundant
+       ytHide() on every switch is noise (build 63). */
+    if(!document.body.classList.contains('yt-open')) return;
+    document.body.classList.remove('yt-open');
+    PhoneBridge.ytHide();
+  }
   function onRailTap(id, name){
     if(id==='youtube'){
       closeAllScreens(); markRail('youtube');
-      if(!ytSendRect(true)) toast('Native YouTube is not available in this build');
+      if(ytSendRect(true)) document.body.classList.add('yt-open');
+      else toast('Native YouTube is not available in this build');
       return;
     }
-    PhoneBridge.ytHide();
+    hideYouTubeScreen();
+    /* A notification that arrived while a native view was open waits in
+       the banner queue (see maybeShowNotifBanner): the switch below runs
+       first, so the check sees the new screen. */
+    setTimeout(maybeShowNotifBanner, 0);
     if(id==='home'){ closeAllScreens(); markRail('home'); return; }
     if(id==='nav'){ closeAllScreens(); showGNav(); return; }
     if(id==='media'){ closeAllScreens(); showMedia(); markRail('media'); return; }
@@ -2757,14 +2793,12 @@ body.rail-labels .test-panel{ left:324px; }
     setTimeout(function(){ if(currentScreen===id) markRail('home'); }, 2600);
   }
 
-  /* ---------- Rail mode + accent (Test controls; real Settings screen later) ---------- */
+  /* ---------- Rail mode + accent ---------- */
   var railMode='icons', accent='green';
   function setRailMode(mode){
     railMode = (mode==='labels') ? 'labels' : 'icons';
     document.body.classList.toggle('rail-labels', railMode==='labels');
     document.body.classList.toggle('rail-icons', railMode!=='labels');
-    $('tpRailIcons').classList.toggle('on', railMode==='icons');
-    $('tpRailLabels').classList.toggle('on', railMode==='labels');
     syncSettingsUI();
     saveSession();
     updateRailHint();
@@ -2779,20 +2813,10 @@ body.rail-labels .test-panel{ left:324px; }
     accent=name;
     if(name==='green') document.documentElement.removeAttribute('data-accent');
     else document.documentElement.setAttribute('data-accent', name);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-accent-pick]'), function(b){
-      b.classList.toggle('on', b.getAttribute('data-accent-pick')===name);
-    });
     syncSettingsUI();
     syncRouteColor();
     saveSession();
   }
-  $('tpRailIcons').addEventListener('click', function(){ setRailMode('icons'); });
-  $('tpRailLabels').addEventListener('click', function(){ setRailMode('labels'); });
-  Array.prototype.forEach.call(document.querySelectorAll('[data-accent-pick]'), function(b){
-    b.addEventListener('click', function(){ setAccent(b.getAttribute('data-accent-pick')); });
-  });
-  $('tpClose').addEventListener('click', function(){ $('testPanel').hidden=true; });
-  $('tpClearRoute').addEventListener('click', function(){ clearRoute(); $('testPanel').hidden=true; toast('Route cleared'); });
   setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green');
   sessionRestoring=false;
 
@@ -2809,10 +2833,9 @@ body.rail-labels .test-panel{ left:324px; }
      handle and can never be moved or overtaken. The order lives in
      menuOrder for the session and the rail rebuilds from it on
      every drop. */
-  /* The editor lives in TWO places — the test panel and the real
-     Settings screen — both rendering the same menuOrder; a drag in
-     either commits and re-renders both. */
-  var moLists=[$('menuOrderList'), $('setMenuOrderList')].filter(function(el){ return !!el; });
+  /* The editor lives in the Settings screen, rendering the same menuOrder;
+     a drag commits and re-renders it. */
+  var moLists=[$('setMenuOrderList')].filter(function(el){ return !!el; });
   function moRow(id, idx, pinned, listEl){
     var s=SCREEN_DEFS[id];
     var row=document.createElement('div');
@@ -2925,12 +2948,6 @@ body.rail-labels .test-panel{ left:324px; }
       commitMenuOrder(listEl);
     }
   }
-  $('tpResetOrder').addEventListener('click', function(){
-    menuOrder=DEFAULT_ORDER.slice();
-    buildRail(); buildMenuOrderList();
-    saveSession();
-    toast('Menu order reset');
-  });
   var setResetBtn=$('setResetOrder');
   if(setResetBtn) setResetBtn.addEventListener('click', function(){
     menuOrder=DEFAULT_ORDER.slice();
@@ -4016,7 +4033,7 @@ body.rail-labels .test-panel{ left:324px; }
   var routeActive=false, navDest=null, stops=[], routesData=[], activeRouteIdx=0;
 
   /* ---------- Saved places, Home/Work, recents (local storage) ----------
-     Kept on this device only, as picked for this test build: Home and
+     Kept on this device only, as picked for this build: Home and
      Work, starred places, and the last few routed destinations.
      Every access is guarded — if storage is unavailable (private
      mode, blocked), the panel still works for the session. */
@@ -5247,7 +5264,7 @@ body.rail-labels .test-panel{ left:324px; }
         groups:[{ list:khList, attr:'kh' }], empty:khEmptyHtml() });
       secs.push({ title:'Featured',
         groups:[{ list:feat, attr:'station', fb:true }],
-        empty:'<div class="fs-empty">The phone is not offering any stations or podcasts in this test.</div>' });
+        empty:'<div class="fs-empty">The phone is not offering any stations or podcasts right now.</div>' });
     }
     return secs;
   }
@@ -5601,18 +5618,90 @@ body.rail-labels .test-panel{ left:324px; }
     renderAlerts();
   }
   setInterval(function(){ if(!$('alertsScreen').hidden) renderAlerts(); }, 10000);
+  /* Baseline at load (build 63): the notifications already on the phone
+     are "known" — only arrivals AFTER this alert. Without this call the
+     first bridge push was itself the first render, so its arrival was
+     swallowed into the baseline and no banner ever appeared. */
+  renderAlerts();
+  /* ---------- Notification alert banner (build 63) ----------
+     A new notification from the phone is not just a badge: it shows a
+     heads-up banner over whatever dashboard screen is open — app, sender
+     and message, with Open and Dismiss. Tap (or Open) opens the app on
+     the phone, exactly like tapping the row in the Notifications screen;
+     the X only hides the banner, the notification stays in the list and
+     on the badge. The banner hides itself after 8 s; arrivals queue one
+     at a time. It cannot draw over the native GNav / YouTube views
+     (separate native surfaces above this page), so arrivals while one of
+     those is open wait in the queue until the driver returns to a
+     dashboard screen (onRailTap re-checks). While the Notifications
+     screen itself is open the live row is the alert, so no banner. */
+  var notifBannerQueue=[], notifBannerCurrent=null, notifBannerTimer=null;
+  function queueNotifBanner(n){
+    if(!n || !n.id) return;
+    if(notifBannerCurrent && notifBannerCurrent.id===n.id) return;
+    var i, queued=false;
+    for(i=0;i<notifBannerQueue.length;i++){ if(notifBannerQueue[i].id===n.id) queued=true; }
+    if(!queued) notifBannerQueue.push(n);
+    maybeShowNotifBanner();
+  }
+  function maybeShowNotifBanner(){
+    if(notifBannerCurrent) return;
+    if(!$('alertsScreen').hidden) return;
+    if(currentScreen==='youtube' || currentScreen==='nav') return;
+    var n=notifBannerQueue.shift();
+    if(!n) return;
+    notifBannerCurrent=n;
+    var b=$('notifBanner');
+    $('nbIc').textContent=notifInitials(n.app);
+    $('nbIc').style.background=notifAppColor(n.app);
+    $('nbApp').textContent=n.app||'Notification';
+    $('nbSender').textContent=n.sender||n.app||'Notification';
+    $('nbText').textContent=n.text||'';
+    b.hidden=false;
+    notifBannerTimer=setTimeout(hideNotifBanner, 8000);
+  }
+  function hideNotifBanner(){
+    if(notifBannerTimer){ clearTimeout(notifBannerTimer); notifBannerTimer=null; }
+    var b=$('notifBanner'); if(b) b.hidden=true;
+    notifBannerCurrent=null;
+    maybeShowNotifBanner();
+  }
+  $('nbOpen').addEventListener('click', function(ev){
+    ev.stopPropagation();
+    var n=notifBannerCurrent; if(!n) return;
+    hideNotifBanner();
+    openNotifApp(n);
+  });
+  $('nbX').addEventListener('click', function(ev){
+    ev.stopPropagation();
+    hideNotifBanner();
+  });
+  $('notifBanner').addEventListener('click', function(){
+    var n=notifBannerCurrent; if(!n) return;
+    hideNotifBanner();
+    openNotifApp(n);
+  });
   function renderAlerts(){
     var list=notifVisible();
     var box=$('notifList');
     $('notifEmpty').hidden=list.length>0;
     $('notifClear').hidden=!list.length;
     updateNotifBadge(list.length);
+    /* "New" = present now but absent at the previous render. The first
+       render (notifKnown null) establishes the baseline without alerting
+       on the notifications that were already there. */
     var fresh={};
-    if(notifKnown && !$('alertsScreen').hidden){
+    if(notifKnown){
       list.forEach(function(n){ if(!notifKnown[n.id]) fresh[n.id]=true; });
     }
     notifKnown={};
     list.forEach(function(n){ notifKnown[n.id]=true; });
+    /* Arrivals alert as a banner — but only when the driver is NOT
+       already looking at the Notifications screen (there the new row
+       landing at the top, highlighted, IS the alert). */
+    if($('alertsScreen').hidden){
+      list.forEach(function(n){ if(fresh[n.id]) queueNotifBanner(n); });
+    }
     box.innerHTML='';
     if(!list.length) return;
     /* Group by app; groups are ordered by their newest
@@ -5666,7 +5755,7 @@ body.rail-labels .test-panel{ left:324px; }
   function openNotifApp(n){
     var app=n.app||'That app';
     if(PhoneBridge.openApp(n.pkg||'')){ toast('Opening '+app+' on your phone…'); }
-    else { toast(app+' cannot be opened from this preview — opening apps needs the phone bridge in the car app.'); }
+    else { toast(app+' cannot be opened from here — the phone could not open that app.'); }
   }
   function dismissNotifRow(row, n){
     row.classList.add('leaving');
@@ -5820,7 +5909,7 @@ body.rail-labels .test-panel{ left:324px; }
     $('calGrid').innerHTML=html;
     var box=$('calEvents');
     if(!events.length){
-      box.innerHTML='<div class="fs-empty">The phone is not sharing calendar events in this test.</div>';
+      box.innerHTML='<div class="fs-empty">The phone is not sharing calendar events right now.</div>';
       return;
     }
     var sorted=events.slice().sort(function(a, b){ return String(a.date)<String(b.date)? -1 : 1; });
@@ -5882,10 +5971,8 @@ body.rail-labels .test-panel{ left:324px; }
   setInterval(function(){ if(!$('statusScreen').hidden) renderStatusScreen(); }, 3000);
 
   /* ---------- Settings screen ----------
-     The prototype's preferences, wired to the same machinery as
-     the test panel: rail style and app colour call the shared
-     setters (both UIs stay in sync via syncSettingsUI), the menu
-     order editor is the shared one, and the toggles are saved
+     The prototype's preferences: rail style and app colour call the shared
+     setters, the menu order editor is the shared one, and the toggles are saved
      preferences (nightmap.session.v1) — Reduce motion and Open Media automatically
      actually take effect; Day skin is not in this build and says
      so instead of pretending. */
@@ -5925,11 +6012,15 @@ body.rail-labels .test-panel{ left:324px; }
   function showSettings(){
     $('settingsScreen').hidden=false;
     syncSettingsUI();
+    syncFitUI();
     applyPrefsUI();
     buildMenuOrderList();
   }
   $('setRailIcons').addEventListener('click', function(){ setRailMode('icons'); });
   $('setRailLabels').addEventListener('click', function(){ setRailMode('labels'); });
+  $('setFitScreen').addEventListener('click', function(){ setFitMode('fit'); });
+  $('setFitFixed').addEventListener('click', function(){ setFitMode('fixed'); });
+  syncFitUI();
   Array.prototype.forEach.call(document.querySelectorAll('[data-accent-opt]'), function(b){
     b.addEventListener('click', function(){ setAccent(b.getAttribute('data-accent-opt')); });
   });
@@ -5959,8 +6050,11 @@ body.rail-labels .test-panel{ left:324px; }
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
+    fitMode:function(){ return fitMode; }, setFitMode:setFitMode,
+    lastFit:function(){ return lastFit? { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, passes:lastFit.passes, stageW:lastFit.stageW, stageH:lastFit.stageH, stageLeft:lastFit.stageLeft, stageTop:lastFit.stageTop } : null; },
+    notifBanner:function(){ var b=$('notifBanner'); return b? { hidden:b.hidden, app:$('nbApp').textContent, sender:$('nbSender').textContent, text:$('nbText').textContent } : null; },
+    notifBannerQueue:function(){ return notifBannerQueue.map(function(n){ return n.id; }); },
     gnavRect:function(){ return lastGnavRect? { x:lastGnavRect.x, y:lastGnavRect.y, w:lastGnavRect.w, h:lastGnavRect.h, scale:lastGnavRect.scale, stageX:lastGnavRect.stageX, stageY:lastGnavRect.stageY } : null; },
-    gnavBottomInset:gnavBottomInset,
     ytRect:function(){ return lastYtRect? { x:lastYtRect.x, y:lastYtRect.y, w:lastYtRect.w, h:lastYtRect.h, scale:lastYtRect.scale, stageX:lastYtRect.stageX, stageY:lastYtRect.stageY } : null; },
     routeLegs:function(){ return (routeLegs||[]).map(function(l){ return { name:l.name, lat:l.lat, lng:l.lng }; }); },
     legDest:function(){ return legDest? { name:legDest.name, lat:legDest.lat, lng:legDest.lng } : null; },

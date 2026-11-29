@@ -24,6 +24,14 @@ import kotlin.math.abs
  * home overlay) — this class never adds or removes it, it only positions it and tracks
  * visibility.
  *
+ * Build 63 corrects the margins: the build-62 code added the stage origin to the
+ * UNSCALED design offset, so on the phone preview (fit scale ~0.4) every native view
+ * sat ~150-250 dp too far right and down and ran off the stage's right/bottom edge
+ * (the build-62 screenshots: YouTube's Trending list cut off, GNav's tiles offset).
+ * The design offset is scaled, the stage origin is not: on-screen dp =
+ * (stage + designRect * scale). The margin math is a pure function
+ * ([stageOverlayMargins]) so the rule is unit-tested, not just eyeballed.
+ *
  * Showing is idempotent: a re-show with the same design rect, scale and stage origin
  * does nothing, and a re-show with a moved rect only repositions (no reload, no
  * re-attach) — the page re-sends the rect from fit() on rotation, rail-style change
@@ -32,6 +40,19 @@ import kotlin.math.abs
  * not run on a mere reposition); [onHide] fires only on the visible -> hidden
  * transition.
  */
+/**
+ * The on-screen box of a design rect, in dp, for a stage whose top-left is at
+ * (stageX, stageY) dp with fit scale [scale]: the design offset is scaled, the
+ * stage origin is not — on-screen dp = (stage + designRect * scale). Pure,
+ * unit-tested ([StageOverlayTest]).
+ */
+fun stageOverlayMargins(
+    x: Double, y: Double, scale: Double, stageX: Double, stageY: Double, density: Float,
+): Pair<Int, Int> {
+    val s = scale.toFloat().takeIf { it > 0f && it.isFinite() } ?: 1f
+    return (((stageX + x * s) * density).toInt() to ((stageY + y * s) * density).toInt())
+}
+
 class StageOverlay(
     private val view: View,
     private val onShow: () -> Unit = {},
@@ -69,12 +90,13 @@ class StageOverlay(
         if (wasVisible && lastPlacement?.sameAs(placement) == true) return
         val density = view.resources.displayMetrics.density
         val s = scale.toFloat().takeIf { it > 0f && it.isFinite() } ?: 1f
+        val (mLeft, mTop) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
         view.layoutParams = FrameLayout.LayoutParams(
             (w * density).toInt().coerceAtLeast(1),
             (h * density).toInt().coerceAtLeast(1),
         ).apply {
-            leftMargin = ((stageX + x) * density).toInt()
-            topMargin = ((stageY + y) * density).toInt()
+            leftMargin = mLeft
+            topMargin = mTop
         }
         view.pivotX = 0f
         view.pivotY = 0f

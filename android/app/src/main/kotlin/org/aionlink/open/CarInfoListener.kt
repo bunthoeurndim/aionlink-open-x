@@ -67,10 +67,15 @@ class CarInfoListener : NotificationListenerService() {
          *
          * The jump follows what the session actually supports ([queueJumpStrategy]):
          * skipToQueueItem when the session advertises it, playFromMediaId when the
-         * row carries an id and that is advertised, and false otherwise. The old
-         * code called skipToQueueItem and returned true unconditionally — that call
-         * is fire-and-forget and many media apps leave the base callback a no-op,
-         * so the tap silently did nothing while the dashboard reported success.
+         * row carries an id and that is advertised, and — build 63 — a Next/Prev
+         * walk ([stepQueueTo]) when it advertises neither (YT Music): step from the
+         * current row toward the tapped row, verifying each step against the
+         * session's live active row, and stop honestly when the session ignores a
+         * skip, the target leaves the queue, or the bounded step count runs out.
+         * The old code called skipToQueueItem and returned true unconditionally —
+         * that call is fire-and-forget and many media apps leave the base callback
+         * a no-op, so the tap silently did nothing while the dashboard reported
+         * success.
          */
         fun playQueueIndex(index: Int): Boolean {
             val c = controller ?: return false
@@ -88,9 +93,58 @@ class CarInfoListener : NotificationListenerService() {
                         c.transportControls.playFromMediaId(mediaId, null)
                         true
                     }
-                    QueueJump.NO_JUMP -> false
+                    QueueJump.NO_JUMP -> stepQueueTo(c, index)
                 }
             } catch (_: Exception) { false }
+        }
+
+        /**
+         * Walk the queue with Next/Prev until the tapped row is current. Each step
+         * is verified against the session's live active row (re-read after a short
+         * settle), the target is re-located by queue id every step (a live queue
+         * can shift under us), and the walk stops honestly — false — when the
+         * session ignores a skip, the target leaves the queue, or the bounded step
+         * count runs out. Runs on the bridge thread (not the UI thread), so the
+         * short sleeps cannot ANR the app; the page's queue tap waits at most
+         * ~1.5 s for the answer.
+         */
+        private fun stepQueueTo(c: MediaController, targetIndex: Int): Boolean {
+            var items = c.queue ?: return false
+            if (targetIndex !in items.indices) return false
+            val targetQueueId = items[targetIndex].queueId
+            var steps = 0
+            while (steps < MAX_QUEUE_STEPS) {
+                items = c.queue ?: return false
+                val target = items.indexOfFirst { it.queueId == targetQueueId }
+                if (target < 0) return false
+                val current = currentQueueIndex(c) ?: return false
+                if (current == target) return true
+                val plan = queueStepPlan(c.playbackState?.actions ?: 0L, current, target) ?: return false
+                if (plan.first == QueueStep.NEXT) c.transportControls.skipToNext()
+                else c.transportControls.skipToPrevious()
+                steps++
+                try { Thread.sleep(QUEUE_STEP_DELAY_MS) } catch (_: InterruptedException) { return false }
+            }
+            items = c.queue ?: return false
+            val target = items.indexOfFirst { it.queueId == targetQueueId }
+            if (target < 0) return false
+            return currentQueueIndex(c) == target
+        }
+
+        /** The session's current row: active queue id first, current track's media id second. */
+        private fun currentQueueIndex(c: MediaController): Int? {
+            val items = c.queue ?: return null
+            val activeId = c.playbackState?.activeQueueItemId ?: -1L
+            if (activeId >= 0) {
+                val i = items.indexOfFirst { it.queueId == activeId }
+                if (i >= 0) return i
+            }
+            val currentMediaId = c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+            if (!currentMediaId.isNullOrBlank()) {
+                val i = items.indexOfFirst { it.description?.mediaId == currentMediaId }
+                if (i >= 0) return i
+            }
+            return null
         }
         fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
 
