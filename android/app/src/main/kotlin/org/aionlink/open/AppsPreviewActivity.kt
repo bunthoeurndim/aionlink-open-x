@@ -73,12 +73,11 @@ class AppsPreviewActivity : ComponentActivity() {
         // Native YouTube screen (branch feature/native-youtube): embedded in the
         // dashboard's fitted stage by [youTubeOverlay] from the rect the page passes
         // (same inset as the car — right of the rail, below the top chrome — inside
-        // the 1920x960 stage). The screen's own "‹ Dashboard" button is the way back.
+        // the 1920x960 stage). There is no back button on the screen: it already
+        // sits inside the dashboard, and the rail beside it is the way back.
         // The YouTube screen is a landscape two-pane layout, so showing it also
         // holds the preview in sensor-landscape (see showYouTube/hideYouTube).
-        val ytView = YouTubeScreenView(this) {
-            runOnUiThread { hideYouTube() }
-        }.apply {
+        val ytView = YouTubeScreenView(this).apply {
             visibility = View.GONE
         }
         youTubeView = ytView
@@ -99,9 +98,13 @@ class AppsPreviewActivity : ComponentActivity() {
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }
                 homeOverlay?.visibility = View.VISIBLE
             },
-            onShowYouTube = { x, y, w, h -> runOnUiThread { showYouTube(x, y, w, h) } },
+            onShowYouTube = { x, y, w, h, scale, stageX, stageY ->
+                runOnUiThread { showYouTube(x, y, w, h, scale, stageX, stageY) }
+            },
             onHideYouTube = { runOnUiThread { hideYouTube() } },
-            onShowGnav = { x, y, w, h -> runOnUiThread { gnavOverlay?.show(x, y, w, h) } },
+            onShowGnav = { x, y, w, h, scale, stageX, stageY ->
+                runOnUiThread { gnavOverlay?.show(x, y, w, h, scale, stageX, stageY) }
+            },
             onHideGnav = { runOnUiThread { gnavOverlay?.hide() } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
         )
@@ -158,9 +161,9 @@ class AppsPreviewActivity : ComponentActivity() {
      * reloads the WebView and drops the YouTube view (audio survives: the
      * session is a shared object).
      */
-    private fun showYouTube(x: Double, y: Double, w: Double, h: Double) {
+    private fun showYouTube(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
         val wasVisible = youTubeOverlay?.isVisible == true
-        youTubeOverlay?.show(x, y, w, h)
+        youTubeOverlay?.show(x, y, w, h, scale, stageX, stageY)
         if (!wasVisible) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 

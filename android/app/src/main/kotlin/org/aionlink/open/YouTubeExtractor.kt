@@ -19,6 +19,10 @@ import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.Stream
@@ -38,7 +42,8 @@ import org.schabi.newpipe.extractor.stream.VideoStream
  * nothing here touches the main thread or any Android class except OkHttp.
  */
 
-/** One search/trending result: everything the results list needs, nothing more. */
+/** One search/trending result: everything the results list needs, nothing more.
+ * [uploaderUrl] is the channel's URL — the screen opens the channel view from it. */
 data class YtVideo(
     val id: String,
     val title: String,
@@ -46,6 +51,44 @@ data class YtVideo(
     val durationSec: Long,
     val thumbnailUrl: String,
     val viewCountText: String,
+    val uploaderUrl: String = "",
+)
+
+/**
+ * What the player screen shows under the video: the description, the like /
+ * dislike counts YouTube reports (-1 when it reports none — the screen shows
+ * nothing rather than a made-up 0), the channel link, and the related videos
+ * ("Up next"). All of it comes from the same StreamInfo the stream URLs do.
+ */
+data class YtDetails(
+    val description: String,
+    val likeCount: Long,
+    val dislikeCount: Long,
+    val viewCount: Long,
+    val uploaderUrl: String,
+    val uploaderSubscriberCount: Long,
+    val related: List<YtVideo>,
+)
+
+/** One top-level comment, read-only: posting needs a signed-in account. */
+data class YtComment(
+    val author: String,
+    val text: String,
+    /** -1 ([CommentsInfoItem.NO_LIKE_COUNT]) when YouTube reports none. */
+    val likeCount: Int,
+    val dateText: String,
+    val pinned: Boolean,
+)
+
+/** A channel page: header + its videos. No subscribe button: subscribing
+ * needs a signed-in account, so the screen never shows one. */
+data class YtChannel(
+    val name: String,
+    /** -1 when YouTube does not report a subscriber count. */
+    val subscriberCount: Long,
+    val description: String,
+    val avatarUrl: String,
+    val videos: List<YtVideo>,
 )
 
 /** One stream URL from the extractor, in extractor-agnostic form (testable without it). */
@@ -217,6 +260,15 @@ fun formatDuration(seconds: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+/** A count (likes, subscribers) to "1.2K" / "3.4M"; -1 (not reported) renders
+ * as "" — the screen shows nothing rather than a made-up 0. Pure, unit-tested. */
+fun formatShortCount(count: Long): String = when {
+    count < 0 -> ""
+    count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)
+    count >= 1_000 -> "%.1fK".format(count / 1_000.0)
+    else -> "$count"
+}
+
 /** "https://www.youtube.com/watch?v=abc123&…" → "abc123". Pure, unit-tested. */
 fun videoIdFromUrl(url: String): String {
     val query = url.substringAfter("?", "")
@@ -306,6 +358,14 @@ interface YouTubeDataSource {
     fun trending(): List<YtVideo>
     /** Video streams first, audio streams second, for one video id. */
     fun streams(videoId: String): Pair<List<YtStream>, List<YtStream>>
+    /** Description, counts, channel link and related videos for one video id. */
+    fun details(videoId: String): YtDetails
+    /** Top-level comments, newest first as YouTube returns them (max 20). */
+    fun comments(videoId: String): List<YtComment>
+    /** A channel's header and videos, from its channel URL. */
+    fun channel(channelUrl: String): YtChannel
+    /** Search suggestions for the typed query (YouTube's own list). */
+    fun suggestions(query: String): List<String>
 }
 
 /** Real [YouTubeDataSource] on NewPipeExtractor. Call only from Dispatchers.IO. */
@@ -347,6 +407,71 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         val audio = info.audioStreams.mapNotNull { it.toYtStream(durationSec) }
         return video to audio
     }
+
+    override fun details(videoId: String): YtDetails {
+        val service = ServiceList.YouTube
+        val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
+        return YtDetails(
+            description = info.description.content(),
+            likeCount = info.likeCount,
+            dislikeCount = info.dislikeCount,
+            viewCount = info.viewCount,
+            uploaderUrl = info.uploaderUrl ?: "",
+            uploaderSubscriberCount = info.uploaderSubscriberCount,
+            related = info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .mapNotNull { it.toYtVideo() }
+                .take(12),
+        )
+    }
+
+    override fun comments(videoId: String): List<YtComment> {
+        val service = ServiceList.YouTube
+        val handler = service.commentsLHFactory
+            .fromUrl("https://www.youtube.com/watch?v=$videoId")
+        val extractor = service.getCommentsExtractor(handler)
+        val info = CommentsInfo.getInfo(extractor)
+        return info.relatedItems
+            .filterIsInstance<CommentsInfoItem>()
+            .map {
+                YtComment(
+                    author = it.uploaderName ?: "",
+                    text = it.commentText.content(),
+                    likeCount = it.likeCount,
+                    dateText = it.textualUploadDate ?: "",
+                    pinned = it.isPinned,
+                )
+            }
+            .take(20)
+    }
+
+    override fun channel(channelUrl: String): YtChannel {
+        val service = ServiceList.YouTube
+        val info = ChannelInfo.getInfo(service, channelUrl)
+        // ChannelInfo carries no videos itself: they live on the channel's
+        // "videos" tab. A tab that fails to load leaves the header standing
+        // with an empty list rather than failing the whole channel view.
+        val videos = runCatching {
+            val tabs = info.tabs
+            val videosTab = tabs.firstOrNull { it.url.contains("/videos") }
+                ?: tabs.firstOrNull()
+                ?: return@runCatching emptyList<YtVideo>()
+            ChannelTabInfo.getInfo(service, videosTab).relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .mapNotNull { it.toYtVideo() }
+                .take(12)
+        }.getOrElse { emptyList() }
+        return YtChannel(
+            name = info.name ?: "",
+            subscriberCount = info.subscriberCount,
+            description = info.description ?: "",
+            avatarUrl = info.avatars.maxByOrNull { it.height }?.url ?: "",
+            videos = videos,
+        )
+    }
+
+    override fun suggestions(query: String): List<String> =
+        ServiceList.YouTube.suggestionExtractor.suggestionList(query)
 
     /**
      * One extractor [Stream] → one [YtStream], or null when it cannot be played.
@@ -402,7 +527,7 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         if (id.isBlank()) return null
         val thumb = thumbnails.maxByOrNull { it.height }?.url ?: ""
         val views = viewCount.let { if (it < 0) "" else formatViewCount(it) }
-        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views)
+        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views, uploaderUrl ?: "")
     }
 
     private fun formatViewCount(count: Long): String = when {

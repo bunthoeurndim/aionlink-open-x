@@ -64,14 +64,32 @@ class CarInfoListener : NotificationListenerService() {
          * tap, via DashboardBridge.mediaPlayIndex). False when there is no queue, the
          * row is out of range, or the session refuses the jump — the page treats the
          * result as the answer, so a silent no-op is not an option here.
+         *
+         * The jump follows what the session actually supports ([queueJumpStrategy]):
+         * skipToQueueItem when the session advertises it, playFromMediaId when the
+         * row carries an id and that is advertised, and false otherwise. The old
+         * code called skipToQueueItem and returned true unconditionally — that call
+         * is fire-and-forget and many media apps leave the base callback a no-op,
+         * so the tap silently did nothing while the dashboard reported success.
          */
         fun playQueueIndex(index: Int): Boolean {
             val c = controller ?: return false
             val items = c.queue ?: return false
             if (index !in items.indices) return false
+            val actions = c.playbackState?.actions ?: 0L
+            val mediaId = items[index].description?.mediaId
             return try {
-                c.transportControls.skipToQueueItem(items[index].queueId)
-                true
+                when (queueJumpStrategy(actions, !mediaId.isNullOrBlank())) {
+                    QueueJump.SKIP_TO_QUEUE_ITEM -> {
+                        c.transportControls.skipToQueueItem(items[index].queueId)
+                        true
+                    }
+                    QueueJump.PLAY_FROM_MEDIA_ID -> {
+                        c.transportControls.playFromMediaId(mediaId, null)
+                        true
+                    }
+                    QueueJump.NO_JUMP -> false
+                }
             } catch (_: Exception) { false }
         }
         fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
@@ -85,7 +103,7 @@ class CarInfoListener : NotificationListenerService() {
             val tracks = items.map { item ->
                 val d = item.description
                 val durMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                QueueTrack(d.title?.toString() ?: "", d.subtitle?.toString() ?: "", (durMs / 1000L).coerceAtLeast(0L))
+                QueueTrack(d.title?.toString() ?: "", d.subtitle?.toString() ?: "", (durMs / 1000L).coerceAtLeast(0L), d.mediaId ?: "")
             }
             return tracks to items.indexOfFirst { it.queueId == activeId }.coerceAtLeast(0)
         }

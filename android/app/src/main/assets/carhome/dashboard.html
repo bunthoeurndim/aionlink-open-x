@@ -2139,7 +2139,7 @@ body.rail-labels .test-panel{ left:324px; }
        view must sit in (CSS px == dp on Android) and the full-page
        Google Maps URLs; the view itself is a separate unbridged
        WebView that never sees AndroidBridge. */
-    gnavShow: function(x, y, w, h){ if (nativeBridge && nativeBridge.gnavShow){ try { nativeBridge.gnavShow(x, y, w, h); return true; } catch(e){} } return false; },
+    gnavShow: function(x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.gnavShow){ try { nativeBridge.gnavShow(x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
     gnavHide: function(){ if (nativeBridge && nativeBridge.gnavHide){ try { nativeBridge.gnavHide(); } catch(e){} } },
     gnavNavigate: function(url){ if (nativeBridge && nativeBridge.gnavNavigate){ try { nativeBridge.gnavNavigate(url); return true; } catch(e){} } return false; },
     /* Native YouTube screen + preview exit (real bridge methods, same
@@ -2147,10 +2147,24 @@ body.rail-labels .test-panel{ left:324px; }
        the rail ✕ button calls exitPreview() in the phone preview. */
     ytAvailable: function(){ if (nativeBridge && nativeBridge.ytAvailable) { try { return !!nativeBridge.ytAvailable(); } catch(e){} } return false; },
     /* YouTube is embedded in the stage too (build 61): the rail tap
-       passes the rect the native screen must sit in, same geometry
-       as GNav's (right of the rail, below the top chrome). */
-    ytShow: function(x, y, w, h){ if (nativeBridge && nativeBridge.ytShow){ try { nativeBridge.ytShow(x, y, w, h); return true; } catch(e){} } return false; },
+       passes the design rect the native screen must sit in, same geometry
+       as GNav's (right of the rail, below the top chrome) — plus the fit
+       scale and the stage origin, so the native view is laid out at design
+       size and scaled like the stage itself (build 62). */
+    ytShow: function(x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.ytShow){ try { nativeBridge.ytShow(x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
     ytHide: function(){ if (nativeBridge && nativeBridge.ytHide) nativeBridge.ytHide(); },
+    /* YouTube as a media source (build 62, fix #4): the Home pill and the
+       Media screen read and drive the shared YouTube player through these,
+       the same way they drive the phone session and the radio stream. */
+    ytNowPlaying: function(){
+      if (nativeBridge && nativeBridge.ytNowPlaying){ try { return JSON.parse(nativeBridge.ytNowPlaying()); } catch(e){} }
+      return { title:'', app:'YouTube', isPlaying:false, positionSec:0, durationSec:0, hasVideo:false };
+    },
+    ytPlayPause: function(){ if (nativeBridge && nativeBridge.ytPlayPause){ try { nativeBridge.ytPlayPause(); } catch(e){} } },
+    ytPause: function(){ if (nativeBridge && nativeBridge.ytPause){ try { nativeBridge.ytPause(); } catch(e){} } },
+    ytNext: function(){ if (nativeBridge && nativeBridge.ytNext){ try { return !!nativeBridge.ytNext(); } catch(e){} } return false; },
+    ytPrev: function(){ if (nativeBridge && nativeBridge.ytPrev){ try { return !!nativeBridge.ytPrev(); } catch(e){} } return false; },
+    ytSeek: function(sec){ if (nativeBridge && nativeBridge.ytSeek){ try { nativeBridge.ytSeek(sec); } catch(e){} } },
     isPreview: function(){ if (nativeBridge && nativeBridge.isPreview) { try { return !!nativeBridge.isPreview(); } catch(e){} } return false; },
     exitPreview: function(){ if (nativeBridge && nativeBridge.exitPreview) nativeBridge.exitPreview(); },
     /* Queue / calls come from the real bridge: the queue is the phone
@@ -2164,7 +2178,11 @@ body.rail-labels .test-panel{ left:324px; }
       return { queue:[{ title:m.title||'', artist:m.artist||'', durationSec:m.durationSec||0 }], index:0 };
     },
     playIndex: function(i){
-      if (nativeBridge && nativeBridge.mediaPlayIndex){ nativeBridge.mediaPlayIndex(i); return true; }
+      /* The native answer IS the answer: a void return used to read as
+         "nothing happened" for every queue tap, and the old wrapper made
+         it worse by returning true unconditionally. False means the phone's
+         media app will not let the dashboard pick that track. */
+      if (nativeBridge && nativeBridge.mediaPlayIndex){ try { return !!nativeBridge.mediaPlayIndex(i); } catch(e){} }
       return false;
     },
     getCalls: function(){
@@ -2421,12 +2439,20 @@ body.rail-labels .test-panel{ left:324px; }
      view keeps hugging the stage across rotation, rail-style
      change and resize. */
   function stageViewRect(bottomInset){
+    /* DESIGN rect for the native views (build 62): the rect in the
+       dashboard's own 1920x960 coordinates, plus the fit scale and the
+       stage origin in the page. The native side lays the view out at
+       design size and scales it by [scale] about (stageX, stageY) — the
+       same placement as the stage itself — so Google and YouTube render
+       at the dashboard's own scale instead of native screen pixels
+       (the "too big" of build 61). lastFit.stageLeft/stageTop are CSS
+       px of the stage's top-left in this WebView, and CSS px == dp here. */
     if(!lastFit || !(lastFit.scale>0)) return null;
-    var s=lastFit.scale;
     var insetX=document.body.classList.contains('rail-labels')? 324:160;
-    return { x:(lastFit.stageLeft||0)+insetX*s, y:(lastFit.stageTop||0)+130*s,
-             w:Math.max(50, (DESIGN_W-insetX)*s),
-             h:Math.max(50, (DESIGN_H-130-bottomInset)*s) };
+    return { x:insetX, y:130,
+             w:Math.max(50, DESIGN_W-insetX),
+             h:Math.max(50, DESIGN_H-130-bottomInset),
+             scale:lastFit.scale, stageX:lastFit.stageLeft||0, stageY:lastFit.stageTop||0 };
   }
   function gnavBottomInset(){
     /* How far the GNav native view must stop above the stage bottom:
@@ -2450,18 +2476,22 @@ body.rail-labels .test-panel{ left:324px; }
     var r=stageViewRect(gnavBottomInset()); if(!r) return false;
     if(!force && lastGnavRect
        && Math.abs(lastGnavRect.x-r.x)<0.5 && Math.abs(lastGnavRect.y-r.y)<0.5
-       && Math.abs(lastGnavRect.w-r.w)<0.5 && Math.abs(lastGnavRect.h-r.h)<0.5) return true;
+       && Math.abs(lastGnavRect.w-r.w)<0.5 && Math.abs(lastGnavRect.h-r.h)<0.5
+       && Math.abs(lastGnavRect.scale-r.scale)<0.001
+       && Math.abs(lastGnavRect.stageX-r.stageX)<0.5 && Math.abs(lastGnavRect.stageY-r.stageY)<0.5) return true;
     lastGnavRect=r;
-    return !!PhoneBridge.gnavShow(r.x, r.y, r.w, r.h);
+    return !!PhoneBridge.gnavShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function ytSendRect(force){
     if(currentScreen!=='youtube') return false;
     var r=stageViewRect(0); if(!r) return false;
     if(!force && lastYtRect
        && Math.abs(lastYtRect.x-r.x)<0.5 && Math.abs(lastYtRect.y-r.y)<0.5
-       && Math.abs(lastYtRect.w-r.w)<0.5 && Math.abs(lastYtRect.h-r.h)<0.5) return true;
+       && Math.abs(lastYtRect.w-r.w)<0.5 && Math.abs(lastYtRect.h-r.h)<0.5
+       && Math.abs(lastYtRect.scale-r.scale)<0.001
+       && Math.abs(lastYtRect.stageX-r.stageX)<0.5 && Math.abs(lastYtRect.stageY-r.stageY)<0.5) return true;
     lastYtRect=r;
-    return !!PhoneBridge.ytShow(r.x, r.y, r.w, r.h);
+    return !!PhoneBridge.ytShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function sendNativeViewRects(){
     gnavSendRect(false);
@@ -3169,7 +3199,13 @@ body.rail-labels .test-panel{ left:324px; }
      which source is playing: the dashboard's own stream player
      ("Radio — Live" for a station, "Radio — Podcast" for an
      episode) or the phone's media session ("Phone — <app>"). */
+  /* YouTube takeover bookkeeping (renderMediaFromBridge): when the shared
+     player last started playing, and whether it was playing on the last
+     poll — the 1 s grace that keeps a just-started video from being
+     mistaken for the phone taking the session back. */
+  var ytStartAt=0, ytWasPlaying=false;
   function sourceLabel(m){
+    if(m && m.source==='youtube') return 'YouTube — '+(m.title||'Video');
     if(streamSt) return streamSt.live? 'Radio — Live' : 'Radio — Podcast';
     return 'Phone — '+((m && m.app)||'Music');
   }
@@ -3180,6 +3216,19 @@ body.rail-labels .test-panel{ left:324px; }
        playing something else, which takes the session back. */
     var bm=PhoneBridge.getMedia();
     if(streamSt && bm && bm.isPlaying && bm.app!=='Radio & Podcasts' && bm.title && bm.title!==streamSt.title && (Date.now()-streamStartAt>1000)){ stopStream(); }
+    /* YouTube, same one-source rule: a video starting owns the sound, so
+       a loaded stream stops for it; the phone starting playback pauses
+       YouTube (the native session also pauses the phone when a video
+       starts, so the two sides agree). The 1 s grace is the same one the
+       stream check has — a just-started video must not be mistaken for
+       the phone taking the session back while the old phone playback
+       still reports playing. */
+    var ym=PhoneBridge.ytNowPlaying();
+    var ytPlaying=!!(ym && ym.hasVideo && ym.isPlaying);
+    if(ytPlaying && !ytWasPlaying) ytStartAt=Date.now();
+    ytWasPlaying=ytPlaying;
+    if(ytPlaying && streamSt && (Date.now()-streamStartAt>1000)) stopStream();
+    if(ytPlaying && bm && bm.isPlaying && bm.title && bm.title!==ym.title && (Date.now()-ytStartAt>1000)) PhoneBridge.ytPause();
     var m=currentMedia();
     $('pillTitle').textContent=m.title||'Nothing playing';
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
@@ -3207,7 +3256,8 @@ body.rail-labels .test-panel{ left:324px; }
   function renderPos(m){
     /* Each play surface's progress bar follows its OWN source:
        the Home pill follows the current source, the Media
-       screen's bar follows the phone session, and the Radio
+       screen's bar follows the current source too (phone session,
+       or the YouTube player while a video is current), and the Radio
        bar follows the stream. (They used to all follow the
        current source, so the Media screen's bar moved with a
        radio stream while its queue showed phone tracks — part
@@ -3220,7 +3270,7 @@ body.rail-labels .test-panel{ left:324px; }
     bar.setAttribute('aria-valuemax', String(m.durationSec||0));
     bar.setAttribute('aria-valuenow', String(Math.round(m.positionSec||0)));
     $('pillSprog').classList.toggle('is-playing', !!m.isPlaying);
-    var pm=PhoneBridge.getMedia();
+    var pm=ytCurrent()? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
     var mf=(pm.durationSec>0)? clamp(pm.positionSec/pm.durationSec,0,1):0;
     $('msSpPlayed').style.width=(mf*100)+'%';
     $('msCur').textContent=fmt(pm.positionSec||0);
@@ -3248,22 +3298,27 @@ body.rail-labels .test-panel{ left:324px; }
   })();
   /* The HOME PILL's transport drives whichever source is
      current: the dashboard's stream player while a station or
-     episode is loaded, otherwise the phone's media session
+     episode is loaded, the YouTube player while a video is the
+     current source, otherwise the phone's media session
      through the bridge. The play screens do NOT share these —
      each has its own source's controls (rule 5): the Media
-     screen's buttons are phone-only (phoneCtl below) and the
+     screen's buttons drive the same current source (phone or
+     YouTube — see the msPlay/msPrev/msNext handlers below) and the
      Radio bar's are stream-only, so a control never acts on a
      different source than the screen it sits on. */
   function ctlPlayPause(){
     if(streamSt){ streamToggle(); return; }
+    if(ytCurrent()){ PhoneBridge.ytPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlPrev(){
     if(streamSt){ streamStep(-1); return; }
+    if(ytCurrent()){ if(!PhoneBridge.ytPrev()) toast('No previous video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlNext(){
     if(streamSt){ streamStep(1); return; }
+    if(ytCurrent()){ if(!PhoneBridge.ytNext()) toast('No next video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlSeekFrac(frac){
@@ -3271,6 +3326,7 @@ body.rail-labels .test-panel{ left:324px; }
     if(!m.durationSec) return;
     var sec=Math.round(clamp(frac,0,1)*m.durationSec);
     if(streamSt && streamAudio){ try{ streamAudio.currentTime=sec; }catch(e){} setTimeout(renderMediaFromBridge, 120); return; }
+    if(ytCurrent()){ PhoneBridge.ytSeek(sec); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaSeek(sec); setTimeout(renderMediaFromBridge, 120);
   }
   $('pillPlay').addEventListener('click', function(e){ e.stopPropagation(); ctlPlayPause(); });
@@ -3335,10 +3391,15 @@ body.rail-labels .test-panel{ left:324px; }
     renderMediaFromBridge();
   }
   function renderMediaScreen(){
-    var m=PhoneBridge.getMedia();
+    /* The Media screen shows and drives the CURRENT source: the YouTube
+       player while a video is current (same transport as the Home pill),
+       otherwise the phone session. The queue below stays the phone's
+       queue — tapping a row is the phone taking the session back. */
+    var yt=ytCurrent();
+    var m=yt? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
     $('msTitle').textContent=m.title||'Nothing playing';
     $('msSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
-    $('mediaScrApp').textContent='Phone — '+((m && m.app)||'Music');
+    $('mediaScrApp').textContent=yt? 'YouTube — '+((m && m.title)||'Video') : 'Phone — '+((m && m.app)||'Music');
     var art=$('msArt'), idle=$('msArtIdle');
     if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
     else { art.hidden=true; idle.hidden=false; }
@@ -3380,36 +3441,49 @@ body.rail-labels .test-panel{ left:324px; }
     Array.prototype.forEach.call($('queueList').querySelectorAll('[data-qidx]'), function(b){
       b.addEventListener('click', function(){
         var i=parseInt(b.getAttribute('data-qidx'), 10);
-        if(PhoneBridge.playIndex(i)){ stopStream(); queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        if(PhoneBridge.playIndex(i)){ stopStream(); PhoneBridge.ytPause(); queueSig=''; setTimeout(renderMediaFromBridge, 150); }
         else toast('The phone can\'t start a queue item from here yet');
       });
     });
   }
-  /* Media screen transport: PHONE-only (rule 5). Pressing play
-     here while a stream owns the sound is the phone taking the
-     session back (rule 3), so the stream is stopped first and
-     the phone's own playback starts — the same end state the
-     takeover check in renderMediaFromBridge would reach, made
-     immediate and explicit. */
+  /* Media screen transport: drives the CURRENT source (rule 5, extended
+     to YouTube in build 62). Pressing play here while a stream owns the
+     sound is the phone taking the session back (rule 3), so the stream
+     is stopped first and the phone's own playback starts — the same end
+     state the takeover check in renderMediaFromBridge would reach, made
+     immediate and explicit. While YouTube is current the same buttons
+     drive the YouTube player instead, and the phone takeover below
+     pauses YouTube first. */
   function phoneTakeover(){
     if(streamSt) stopStream();
+    PhoneBridge.ytPause();
   }
   $('msPlay').addEventListener('click', function(){
+    if(ytCurrent()){ PhoneBridge.ytPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msPrev').addEventListener('click', function(){
+    if(ytCurrent()){ if(!PhoneBridge.ytPrev()) toast('No previous video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msNext').addEventListener('click', function(){
+    if(ytCurrent()){ if(!PhoneBridge.ytNext()) toast('No next video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msSpBar').addEventListener('click', function(e){
+    var r=this.getBoundingClientRect();
+    if(ytCurrent()){
+      var ym=PhoneBridge.ytNowPlaying();
+      if(!ym.durationSec) return;
+      PhoneBridge.ytSeek(Math.round(clamp((e.clientX-r.left)/r.width,0,1)*ym.durationSec));
+      setTimeout(renderMediaFromBridge, 120);
+      return;
+    }
     var pm=PhoneBridge.getMedia();
     if(!pm.durationSec) return;
-    var r=this.getBoundingClientRect();
     var sec=Math.round(clamp((e.clientX-r.left)/r.width,0,1)*pm.durationSec);
     PhoneBridge.mediaSeek(sec); setTimeout(renderMediaFromBridge, 120);
   });
@@ -3603,18 +3677,26 @@ body.rail-labels .test-panel{ left:324px; }
      build 59. FerrostarNav (ferrostar-bundle.js, module script) exposes
      window.FerrostarNav plus the raw MapLibre map on the #ferrostarMap
      element (.map) — route line, maneuver card and ETA come from
-     Ferrostar/Valhalla, not OSRM. Satellite / Both have no Ferrostar
-     style in this build, so the mode control stays on Road and says so
-     honestly. Two-finger twist/pinch are MapLibre's native gestures;
-     the compass needle follows the bearing. ---------- */
+     Ferrostar/Valhalla, not OSRM (OSRM is only the fallback when
+     Ferrostar cannot route — see startNextLeg). Map modes (build 62):
+     the style carries an Esri satellite raster layer ('satellite',
+     below the vector layers, hidden by default): Road hides it, Both
+     shows it under the roads/labels, Satellite shows it alone. Two-finger
+     twist/pinch are MapLibre's native gestures; the compass needle
+     follows the bearing. ---------- */
   var HOME_LL=[104.92, 11.55]; /* [lng, lat], as the routing code below uses */
   var HOME_LATLNG=[11.55, 104.92];
   var map=null, mapReady=false, mapLayersReady=false, mapLoadTimer=null;
   var mapStatus='loading';
-  /* Road is the only car style (Naomi's pick for the real app is Ferrostar
-     + custom style); a saved session's sat/both mode is NOT restored. */
+  /* The saved mode IS restored now (build 62): Road / Satellite / Both
+     all work on the Ferrostar map (see setBasemap). */
   var mapMode='road';
   var MAP_MODE_NAMES={ road:'Road', sat:'Satellite', both:'Both' };
+  /* The style's own vector layer ids (roads, labels, buildings…),
+     captured when the style first loads — setBasemap hides them for
+     pure Satellite and shows them for Road/Both. Runtime layers
+     (Ferrostar's 'route', nightmap-*) are never in this list. */
+  var styleLayerIds=[];
   var bearing=(typeof savedMapState().bearing==='number' && isFinite(savedMapState().bearing))
     ? ((savedMapState().bearing%360)+360)%360 : 0;
   /* map rotation, degrees clockwise from north-up; a saved bearing is
@@ -3659,6 +3741,16 @@ body.rail-labels .test-panel{ left:324px; }
     if(!map || mapLayersReady) return;
     if(!map.isStyleLoaded || !map.isStyleLoaded()) return;
     try{
+      /* Capture the style's own vector layer ids once, for the map-mode
+         control (setBasemap hides them for pure Satellite). The satellite
+         raster and the opaque background stay out of this list. */
+      if(!styleLayerIds.length && map.getStyle){
+        var st=map.getStyle();
+        if(st && st.layers){
+          styleLayerIds=st.layers.map(function(l){ return l.id; })
+            .filter(function(id){ return id!=='satellite' && id!=='background'; });
+        }
+      }
       if(!map.getSource('nightmap-loc')){
         map.addSource('nightmap-loc', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
         map.addLayer({id:'nightmap-loc-halo', type:'circle', source:'nightmap-loc', paint:{'circle-radius':20, 'circle-color':GPS_BLUE, 'circle-opacity':0.22, 'circle-stroke-width':0}});
@@ -3671,6 +3763,12 @@ body.rail-labels .test-panel{ left:324px; }
       if(!map.getSource('nightmap-stops')){
         map.addSource('nightmap-stops', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
         map.addLayer({id:'nightmap-stops-mark', type:'circle', source:'nightmap-stops', paint:{'circle-radius':9, 'circle-color':'#9aa0a6', 'circle-stroke-width':2, 'circle-stroke-color':'#ffffff'}});
+      }
+      /* OSRM fallback route line (build 62, fix #1): drawn when Ferrostar/
+         Valhalla cannot route, in the app accent like Ferrostar's own line. */
+      if(!map.getSource('nightmap-osrm-route')){
+        map.addSource('nightmap-osrm-route', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
+        map.addLayer({id:'nightmap-osrm-route', type:'line', source:'nightmap-osrm-route', paint:{'line-color':accentColor(), 'line-width':5, 'line-opacity':0.95}});
       }
       mapLayersReady=true;
     }catch(e){ /* style not ready yet — initMap retries */ }
@@ -3689,7 +3787,7 @@ body.rail-labels .test-panel{ left:324px; }
     }
   }
   /* GPS dot + Ferrostar location, once a second while the map is live. */
-  setInterval(function(){ if(mapReady) updateLocMarker(); }, 1000);
+  setInterval(function(){ if(mapReady){ updateLocMarker(); checkOsrmArrival(); } }, 1000);
   function centerOnLocation(){
     var ll=currentLatLng();
     if(!mapReady || !map) return;
@@ -3712,10 +3810,6 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function setBasemap(mode){
     if(['road','sat','both'].indexOf(mode)<0) mode='road';
-    if(mode!=='road'){
-      toast(MAP_MODE_NAMES[mode]+' is not available in the car map yet — staying on Road.');
-      mode='road';
-    }
     mapMode=mode;
     Array.prototype.forEach.call(document.querySelectorAll('[data-map-mode]'), function(b){
       var on=b.getAttribute('data-map-mode')===mode;
@@ -3723,6 +3817,22 @@ body.rail-labels .test-panel{ left:324px; }
       b.setAttribute('aria-selected', String(on));
     });
     var lbl=$('mcModeLbl'); if(lbl) lbl.textContent=MAP_MODE_NAMES[mode];
+    /* The style's Esri satellite raster ('satellite', below the vector
+       layers): Road hides it, Both shows it under the roads/labels,
+       Satellite shows it alone — the vector style layers are hidden for
+       Satellite and shown otherwise. Runtime layers (Ferrostar's route
+       line, the GPS dot, dest/stop pins) are never touched, so a live
+       route stays visible in every mode. */
+    if(mapReady && map){
+      try{
+        if(map.getLayer && map.getLayer('satellite'))
+          map.setLayoutProperty('satellite', 'visibility', mode==='road' ? 'none' : 'visible');
+        var showVectors=mode!=='sat';
+        styleLayerIds.forEach(function(id){
+          try{ if(map.getLayer(id)) map.setLayoutProperty(id, 'visibility', showVectors ? 'visible' : 'none'); }catch(e){}
+        });
+      }catch(e){}
+    }
     saveSessionSoon();
   }
   var pendingDest=null;
@@ -3775,6 +3885,7 @@ body.rail-labels .test-panel{ left:324px; }
     if(window.FerrostarNav){
       try{ window.FerrostarNav.stop(); }catch(e){}
     }
+    clearOsrmRouteLine();
     if(mapLayersReady && map){
       var s1=map.getSource('nightmap-dest'); if(s1) s1.setData({type:'FeatureCollection', features:[]});
       var s2=map.getSource('nightmap-stops'); if(s2) s2.setData({type:'FeatureCollection', features:[]});
@@ -3829,8 +3940,8 @@ body.rail-labels .test-panel{ left:324px; }
     if(mapLoadTimer){ clearTimeout(mapLoadTimer); mapLoadTimer=null; }
     $('schematicMap').style.display='none';
     setMapStatus('live');
-    /* Restore the saved map view (position/zoom/bearing from the session
-       save); the mode is always Road in the car build. */
+    /* Restore the saved map view (position/zoom/bearing/mode from the session
+       save — build 62 restores the mode too, now that all three work). */
     var sv=savedMapState() || {};
     var startLatLng=(typeof sv.lat==='number' && typeof sv.lng==='number') ? [sv.lat, sv.lng] : currentLatLng();
     var startZoom=(typeof sv.zoom==='number' && isFinite(sv.zoom)) ? clamp(Math.round(sv.zoom), 3, 18) : 13;
@@ -3838,8 +3949,8 @@ body.rail-labels .test-panel{ left:324px; }
       map.jumpTo({center:[startLatLng[1], startLatLng[0]], zoom:startZoom, bearing:bearing});
     }catch(e){}
     syncNeedle();
-    var lbl=$('mcModeLbl'); if(lbl) lbl.textContent='Road';
     ensureMapLayers();
+    setBasemap(['road','sat','both'].indexOf(sv.mode)>=0 ? sv.mode : 'road');
     map.on('load', ensureMapLayers);
     map.on('styledata', ensureMapLayers);
     map.on('rotate', function(){
@@ -3992,10 +4103,18 @@ body.rail-labels .test-panel{ left:324px; }
   function renderPlaces(){
     var html='';
     html+='<div class="pl-sec">Home &amp; work</div>';
+    /* Edit is explicit once a place is set (the row itself navigates, so
+       "Set" alone never read as editable); "Here" sets it to the phone's
+       GPS with one tap — no typing, so it works in the car, where the
+       virtual display has no keyboard. ✕ clears it. */
     html+=plMainRow('home', -1, IC.home, 'Home', places.home? places.home.name : 'Not set',
-      '<button type="button" class="pl-act" data-pl="home" data-idx="-1" data-act="set">Set</button>');
+      '<button type="button" class="pl-act" data-pl="home" data-idx="-1" data-act="set">'+(places.home?'Edit':'Set')+'</button>'
+      +'<button type="button" class="pl-act" data-pl="home" data-idx="-1" data-act="here">Here</button>'
+      +(places.home? '<button type="button" class="pl-act" data-pl="home" data-idx="-1" data-act="clear" aria-label="Clear home">✕</button>' : ''));
     html+=plMainRow('work', -1, IC.work, 'Work', places.work? places.work.name : 'Not set',
-      '<button type="button" class="pl-act" data-pl="work" data-idx="-1" data-act="set">Set</button>');
+      '<button type="button" class="pl-act" data-pl="work" data-idx="-1" data-act="set">'+(places.work?'Edit':'Set')+'</button>'
+      +'<button type="button" class="pl-act" data-pl="work" data-idx="-1" data-act="here">Here</button>'
+      +(places.work? '<button type="button" class="pl-act" data-pl="work" data-idx="-1" data-act="clear" aria-label="Clear work">✕</button>' : ''));
     if(places.saved.length){
       html+='<div class="pl-sec">Saved</div>';
       places.saved.forEach(function(p, i){
@@ -4032,6 +4151,22 @@ body.rail-labels .test-panel{ left:324px; }
     else if(kind==='saved') p=places.saved[idx];
     else if(kind==='recent') p=places.recents[idx];
     if(act==='set'){ beginSetPlace(kind); return; }
+    if(act==='here' && (kind==='home' || kind==='work')){
+      /* One tap, no typing: the phone's GPS fix becomes Home/Work. A
+         missing fix refuses rather than saving the Phnom Penh default
+         as if it were the driver's home. */
+      var loc=PhoneBridge.getLocation();
+      if(!loc.lat || !loc.lng){ toast('No GPS fix yet — wait a moment and try again'); return; }
+      places[kind]={ name:(kind==='home'?'Home':'Work')+' · here', lat:loc.lat, lng:loc.lng };
+      savePlaces(); renderPlaces();
+      toast((kind==='home'?'Home':'Work')+' set to your current location');
+      return;
+    }
+    if(act==='clear' && (kind==='home' || kind==='work')){
+      places[kind]=null; savePlaces(); renderPlaces();
+      toast((kind==='home'?'Home':'Work')+' cleared');
+      return;
+    }
     if(act==='unsave'){ places.saved.splice(idx, 1); savePlaces(); renderPlaces(); return; }
     if(act==='save' && p){ toggleSaved(p); renderPlaces(); return; }
     if(act==='go'){
@@ -4139,17 +4274,38 @@ body.rail-labels .test-panel{ left:324px; }
   var routeLegs=null, legDest=null;
   function routeToAll(){
     if(!navDest) return;
-    if(!mapReady || !window.FerrostarNav){ toast('Live map is not running — route to '+navDest.name+' unavailable'); return; }
+    if(!mapReady){ toast('Live map is not running — route to '+navDest.name+' unavailable'); return; }
     routeLegs=stops.map(function(s){ return { name:s.name, lat:s.lat, lng:s.lng }; });
     routeLegs.push({ name:navDest.name, lat:navDest.lat, lng:navDest.lng });
     addRecent(navDest);
+    if(!window.FerrostarNav){
+      /* The Ferrostar bundle never loaded: the OSRM fallback only needs the
+         raw MapLibre map, so the trip still routes. */
+      legDest=routeLegs[0];
+      routeOsrmFallback(legDest);
+      return;
+    }
     startNextLeg();
   }
   function startNextLeg(){
     if(!routeLegs || !routeLegs.length){ legDest=null; return false; }
     legDest=routeLegs[0];
     toast('Getting a route to '+legDest.name+'…');
+    var settled=false;
+    /* Ferrostar/Valhalla sometimes never answers on the phone (the
+       direction failure of build 61): give it 15 s, then fall back to
+       OSRM instead of leaving the driver with no route at all. stop()
+       on timeout keeps a late Ferrostar answer from drawing a second
+       route over the fallback one. */
+    var timer=setTimeout(function(){
+      if(settled) return;
+      settled=true;
+      try{ window.FerrostarNav.stop(); }catch(e){}
+      routeOsrmFallback(legDest);
+    }, 15000);
     window.FerrostarNav.routeTo(legDest.lat, legDest.lng).then(function(res){
+      if(settled) return;
+      settled=true; clearTimeout(timer);
       routesData=[{ duration:0, distance:(res && res.distanceM)||0 }];
       activeRouteIdx=0;
       applyRouteSelection(true);
@@ -4158,10 +4314,79 @@ body.rail-labels .test-panel{ left:324px; }
         +((routeLegs.length>1) ? ' · '+(routeLegs.length-1)+' more to go' : ''));
       syncRouteColor();
     }, function(e){
-      toast('No route to '+legDest.name+': '+(e && e.message ? e.message : e));
-      legDest=null; routeLegs=null;
+      if(settled) return;
+      settled=true; clearTimeout(timer);
+      routeOsrmFallback(legDest);
     });
     return true;
+  }
+  /* OSRM fallback route (build 62, fix #1): when Ferrostar/Valhalla cannot
+     route — or hangs past the 15 s above — route with OSRM on the raw
+     MapLibre map, the same service the Nearby Places distances already
+     use. Draws the route line in the app accent, fills the maneuver card
+     from the first OSRM step, and watches the GPS fix for arrival. No
+     turn-by-turn voice or live maneuver updates on this path: the card
+     shows the destination, distance and ETA, and arrival clears it. */
+  var osrmRouteActive=false;
+  function routeOsrmFallback(dest){
+    if(!mapReady || !map || typeof fetch!=='function'){
+      toast('No route to '+dest.name+' — navigation is unavailable');
+      legDest=null; routeLegs=null; return;
+    }
+    var from=currentLatLng();
+    var url='https://router.project-osrm.org/route/v1/driving/'+from[1]+','+from[0]+';'+dest.lng+','+dest.lat+'?overview=full&geometries=geojson&steps=true';
+    toast('Ferrostar could not route — trying the fallback route to '+dest.name+'…');
+    fetch(url).then(function(r){ return r.json(); }).then(function(data){
+      var route=data && data.routes && data.routes[0];
+      if(!route || !route.geometry){
+        toast('No route to '+dest.name+' — try a closer place');
+        legDest=null; routeLegs=null; return;
+      }
+      if(mapLayersReady){
+        var src=map.getSource('nightmap-osrm-route');
+        if(src) src.setData({type:'Feature', geometry:route.geometry, properties:{}});
+      }
+      try{ if(map.getLayer && map.getLayer('nightmap-osrm-route')) map.setPaintProperty('nightmap-osrm-route', 'line-color', accentColor()); }catch(e){}
+      routesData=[{ duration:route.duration||0, distance:route.distance||0 }];
+      activeRouteIdx=0;
+      osrmRouteActive=true;
+      var firstStep=route.legs && route.legs[0] && route.legs[0].steps && route.legs[0].steps[0];
+      var instr=(firstStep && firstStep.maneuver && firstStep.maneuver.instruction) ? firstStep.maneuver.instruction : 'Follow the route';
+      applyRouteSelection(true);
+      setRouteUI(dest.name, fmtNavDist(route.distance||0).replace(' ', ' <span>')+'</span>', instr, '',
+        fmtNavEta(route.duration||0)+' · '+fmtNavDist(route.distance||0)+' · '+dest.name
+        +((routeLegs.length>1) ? ' · '+(routeLegs.length-1)+' more to go' : ''));
+    }).catch(function(){
+      toast('No route to '+dest.name+' — check the connection and try again');
+      legDest=null; routeLegs=null;
+    });
+  }
+  /* Arrival on the OSRM fallback path: the GPS fix is polled once a
+     second, so a fix within ~60 m of the leg destination counts as
+     arrived — then the next leg starts, or the route clears. */
+  function checkOsrmArrival(){
+    if(!osrmRouteActive || !legDest) return;
+    var ll=currentLatLng();
+    if(haversineKm(ll[0], ll[1], legDest.lat, legDest.lng)*1000 < 60){
+      osrmRouteActive=false;
+      if(routeLegs && routeLegs.length>1){
+        var done=routeLegs.shift();
+        if(stops.length && stops[0].lat===done.lat && stops[0].lng===done.lng) stops.shift();
+        renderStopsPanel();
+        toast('Arrived at '+done.name+' — continuing to '+routeLegs[0].name);
+        startNextLeg();
+        return;
+      }
+      toast('Arrived'+(navDest ? ' at '+navDest.name : '')+'.');
+      clearRoute();
+    }
+  }
+  function clearOsrmRouteLine(){
+    osrmRouteActive=false;
+    if(mapLayersReady && map){
+      var s=map.getSource('nightmap-osrm-route');
+      if(s) s.setData({type:'FeatureCollection', features:[]});
+    }
   }
   function applyRouteSelection(fitView){
     if(!navDest) return;
@@ -4678,7 +4903,37 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function currentMedia(){
     if(streamSt) return streamMedia();
+    /* YouTube is the current source when a video is loaded and the phone
+       is not itself playing something else (the phone starting playback
+       takes the session back — see the takeover check in
+       renderMediaFromBridge, which pauses YouTube for it). A paused
+       video still counts: the pill shows it so the driver can resume it. */
+    var y=ytMedia();
+    if(y){
+      var bm=PhoneBridge.getMedia();
+      if(!(bm && bm.isPlaying)) return ytMediaShape(y);
+    }
     return PhoneBridge.getMedia();
+  }
+  /** The shared YouTube player, or null when no video is loaded. */
+  function ytMedia(){
+    var y=PhoneBridge.ytNowPlaying();
+    return (y && y.hasVideo) ? y : null;
+  }
+  /** The YouTube player in the common media shape (title/artist/app/
+   * isPlaying/positionSec/durationSec/art), labelled "YouTube — [title]". */
+  function ytMediaShape(y){
+    return { title:y.title||'', artist:'YouTube', album:'', app:'YouTube',
+      isPlaying:!!y.isPlaying, positionSec:y.positionSec||0,
+      durationSec:y.durationSec||0, route:'', art:y.art||'', source:'youtube' };
+  }
+  /** True when YouTube is the source the pill and the Media screen drive. */
+  function ytCurrent(){
+    if(streamSt) return false;
+    var y=ytMedia();
+    if(!y) return false;
+    var bm=PhoneBridge.getMedia();
+    return !(bm && bm.isPlaying);
   }
   function stopStream(){
     if(streamAudio){
@@ -4703,6 +4958,9 @@ body.rail-labels .test-panel{ left:324px; }
        playback for the phone taking the session back.) */
     var bm=PhoneBridge.getMedia();
     if(bm && bm.isPlaying && bm.app!=='Radio & Podcasts') PhoneBridge.mediaPlayPause();
+    /* Audio focus: a station starting pauses YouTube too — one source
+       at a time, same rule as the phone pause above. */
+    PhoneBridge.ytPause();
     streamSt=s; streamIdx=i; streamList=list; streamStartAt=Date.now(); streamPending=true;
     if(a.getAttribute('src')!==s.url) a.src=s.url;
     var p=a.play();
@@ -5701,9 +5959,9 @@ body.rail-labels .test-panel{ left:324px; }
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
-    gnavRect:function(){ return lastGnavRect? { x:lastGnavRect.x, y:lastGnavRect.y, w:lastGnavRect.w, h:lastGnavRect.h } : null; },
+    gnavRect:function(){ return lastGnavRect? { x:lastGnavRect.x, y:lastGnavRect.y, w:lastGnavRect.w, h:lastGnavRect.h, scale:lastGnavRect.scale, stageX:lastGnavRect.stageX, stageY:lastGnavRect.stageY } : null; },
     gnavBottomInset:gnavBottomInset,
-    ytRect:function(){ return lastYtRect? { x:lastYtRect.x, y:lastYtRect.y, w:lastYtRect.w, h:lastYtRect.h } : null; },
+    ytRect:function(){ return lastYtRect? { x:lastYtRect.x, y:lastYtRect.y, w:lastYtRect.w, h:lastYtRect.h, scale:lastYtRect.scale, stageX:lastYtRect.stageX, stageY:lastYtRect.stageY } : null; },
     routeLegs:function(){ return (routeLegs||[]).map(function(l){ return { name:l.name, lat:l.lat, lng:l.lng }; }); },
     legDest:function(){ return legDest? { name:legDest.name, lat:legDest.lat, lng:legDest.lng } : null; },
     gnavLoaded:function(){ return gnavLoaded; },

@@ -1,11 +1,17 @@
 package org.aionlink.open
 
+import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,11 +38,24 @@ import java.net.URL
  * phone preview alike). Classic views — no Compose here, the dashboard hosts are plain
  * FrameLayouts and the car display draws whatever view is on top.
  *
- * Layout, top to bottom: back button + search box, preset chips (the car has no
- * keyboard, so a tap on a chip searches without typing), the player, the now-playing
- * line, and a scrolling results list with thumbnails. In landscape (the car
- * virtual display is 1920x960, and the phone preview can rotate) it becomes
- * two-pane — player left, results right — via [relayout]; portrait stays stacked.
+ * Layout, like the official YouTube app: search at the top with category chips
+ * underneath, then the player on the left and the video list on the right
+ * ("Up next" — the related videos — once something plays). Under the player:
+ * title, channel row (tap the name for the channel's videos), actions (Like,
+ * Watch Later, Share), Quality / Speed, the description, and the comments.
+ * There is NO "Back to dashboard" button: this screen already sits inside the
+ * dashboard, and the rail beside it is the way back.
+ *
+ * What works WITHOUT a Google account (there is no sign-in in this build, by
+ * design): search + suggestions, Trending and the preset chips, related
+ * videos, comments (read-only), channel view, description, like/dislike
+ * counts (shown, not posted), quality, playback speed, fullscreen, search
+ * history on the phone, and a local Watch Later / liked list on the phone.
+ * What is deliberately NOT here: Subscribe (needs an account), posting a
+ * comment or a like (needs an account), and any synced history or liked
+ * videos — those would need sign-in, so they are left out rather than
+ * shown as dead buttons. A like here is a local bookmark only.
+ *
  * The host puts this view on top of the WebView inside the dashboard's fitted stage
  * (right of the rail, below the top chrome), positioned by [StageOverlay] from a rect
  * the page passes over the bridge — the rail stays visible and tappable beside it, so
@@ -48,10 +68,9 @@ import java.net.URL
  */
 class YouTubeScreenView(
     context: Context,
-    /** Called when the user taps "‹ Dashboard". The host hides this view. */
-    private val onBack: () -> Unit,
 ) : FrameLayout(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val uiHandler = Handler(Looper.getMainLooper())
     private val playerView = PlayerView(context).apply {
         useController = true
         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
@@ -65,6 +84,11 @@ class YouTubeScreenView(
         setBackgroundColor(Color.parseColor("#222329"))
         setPadding(dp(16), dp(10), dp(16), dp(10))
     }
+    private val suggestBox = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+        setBackgroundColor(Color.parseColor("#1A1B20"))
+    }
     private val statusText = TextView(context).apply {
         textSize = 16f
         setTextColor(Color.parseColor("#B9BCC6"))
@@ -74,14 +98,118 @@ class YouTubeScreenView(
         setTypeface(null, Typeface.BOLD)
         setTextColor(Color.WHITE)
     }
+    private val channelRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+    }
+    private val channelNameText = TextView(context).apply {
+        textSize = 17f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+    }
+    private val channelSubsText = TextView(context).apply {
+        textSize = 15f
+        setTextColor(Color.parseColor("#B9BCC6"))
+    }
+    private val actionsRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+    }
+    private val likeButton = Button(context).apply {
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val dislikeText = TextView(context).apply {
+        textSize = 16f
+        setTextColor(Color.parseColor("#B9BCC6"))
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+    }
+    private val watchLaterButton = Button(context).apply {
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val shareButton = Button(context).apply {
+        text = "Share"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val optionsRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+    }
+    private val qualityButton = Button(context).apply {
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val speedButton = Button(context).apply {
+        text = "Speed: 1x"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val fullscreenButton = Button(context).apply {
+        text = "Fullscreen"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val descText = TextView(context).apply {
+        textSize = 15f
+        setTextColor(Color.parseColor("#D7D9DF"))
+        maxLines = 3
+    }
+    private val descToggle = Button(context).apply {
+        text = "Show more"
+        textSize = 15f
+        setTextColor(Color.parseColor("#8AB4F8"))
+        setBackgroundColor(Color.TRANSPARENT)
+        visibility = View.GONE
+    }
+    private val commentsHeader = Button(context).apply {
+        textSize = 16f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.TRANSPARENT)
+        gravity = Gravity.START
+        visibility = View.GONE
+    }
+    private val commentsBox = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+    }
+    private val channelBackButton = Button(context).apply {
+        text = "‹ Back to video"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        visibility = View.GONE
+    }
+    private val rightHeader = TextView(context).apply {
+        textSize = 18f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+    }
     private val resultsBox = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
     private var trendingLoaded = false
+    private var isFullscreen = false
+    private var commentsLoaded = false
+    private var commentsOpen = false
+    private var descOpen = false
+    private var inChannel = false
+    private var suggestRunnable: Runnable? = null
     private lateinit var bodyRow: LinearLayout
     private lateinit var leftCol: LinearLayout
     private lateinit var rightCol: LinearLayout
+    private lateinit var infoScroll: ScrollView
     private lateinit var resultsScroll: ScrollView
+    private lateinit var playerWrap: FrameLayout
+    private lateinit var exitFullscreenButton: Button
 
     init {
         setBackgroundColor(Color.parseColor("#101012"))
@@ -90,15 +218,9 @@ class YouTubeScreenView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setPadding(dp(20), dp(16), dp(20), dp(16))
         }
-        // Header: back + search.
+        // Header: search only — no back button: this screen IS inside the
+        // dashboard, and the rail beside it is the way back.
         val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val back = Button(context).apply {
-            text = "‹ Dashboard"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#222329"))
-            setOnClickListener { onBack() }
-        }
         val go = Button(context).apply {
             text = "Search"
             textSize = 20f
@@ -108,10 +230,34 @@ class YouTubeScreenView(
         }
         searchBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         searchBox.setOnEditorActionListener { _, _, _ -> runSearch(searchBox.text.toString()); true }
-        header.addView(back)
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                suggestRunnable?.let { uiHandler.removeCallbacks(it) }
+                val q = s?.toString() ?: ""
+                if (q.isEmpty()) {
+                    renderHistoryRows()
+                    return
+                }
+                val r = Runnable {
+                    YouTubeSession.suggest(q) { list -> renderSuggestRows(list) }
+                }
+                suggestRunnable = r
+                uiHandler.postDelayed(r, 300)
+            }
+        })
+        searchBox.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                if (searchBox.text.isEmpty()) renderHistoryRows() else renderSuggestRows(emptyList())
+            } else {
+                suggestRunnable?.let { uiHandler.removeCallbacks(it) }
+            }
+        }
         header.addView(searchBox)
         header.addView(go)
         root.addView(header)
+        root.addView(suggestBox)
         // Preset chips: the car has no keyboard, so these search without typing.
         val chips = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -124,17 +270,26 @@ class YouTubeScreenView(
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.parseColor("#222329"))
                 setOnClickListener {
+                    hideSuggestBox()
                     if (query == null) loadTrending() else runSearch(query)
                 }
             }
             chipRow.addView(chip)
         }
+        val libraryChip = Button(context).apply {
+            text = "Library"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#222329"))
+            setOnClickListener { hideSuggestBox(); showLibrary() }
+        }
+        chipRow.addView(libraryChip)
         chips.addView(chipRow)
         root.addView(chips)
         root.addView(statusText)
-        // Body: player + now-playing in the left pane, results in the right pane.
+        // Body: player + video details on the left, the list on the right.
         // relayout() switches it between stacked (portrait) and two-pane
-        // (landscape) — see below.
+        // (landscape) — see below — and fullscreen (player only).
         bodyRow = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -142,18 +297,86 @@ class YouTubeScreenView(
             )
         }
         leftCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        // Player: fixed height in portrait; fills the left pane in landscape
-        // (the 16:9 video letterboxes inside it).
-        playerView.layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(320),
-        ).apply { topMargin = dp(12) }
-        leftCol.addView(playerView)
-        leftCol.addView(nowPlayingText.apply {
+        playerWrap = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(320),
+            ).apply { topMargin = dp(12) }
+        }
+        playerWrap.addView(playerView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        exitFullscreenButton = Button(context).apply {
+            text = "Exit fullscreen"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#222329"))
+            visibility = View.GONE
+            setOnClickListener { setFullscreen(false) }
+        }
+        playerWrap.addView(exitFullscreenButton, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        leftCol.addView(playerWrap)
+        // Video details, scrollable under the player: title, channel, actions,
+        // quality/speed/fullscreen, description, comments.
+        val infoBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        infoBox.addView(nowPlayingText.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
+        channelRow.addView(channelNameText.apply {
+            setOnClickListener { openChannel() }
+        })
+        channelRow.addView(channelSubsText.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(8) }
+        })
+        infoBox.addView(channelRow)
+        infoBox.addView(channelBackButton.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { exitChannel() }
+        })
+        actionsRow.addView(likeButton)
+        actionsRow.addView(dislikeText)
+        actionsRow.addView(watchLaterButton)
+        actionsRow.addView(shareButton)
+        infoBox.addView(actionsRow.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
+        optionsRow.addView(qualityButton)
+        optionsRow.addView(speedButton)
+        optionsRow.addView(fullscreenButton)
+        infoBox.addView(optionsRow.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
+        infoBox.addView(descText.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) }
+        })
+        infoBox.addView(descToggle)
+        infoBox.addView(commentsHeader.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) }
+            setOnClickListener { toggleComments() }
+        })
+        infoBox.addView(commentsBox)
+        infoScroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            ).apply { topMargin = dp(4) }
+            addView(infoBox)
+        }
+        leftCol.addView(infoScroll)
         rightCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        rightCol.addView(rightHeader)
         resultsScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -165,20 +388,48 @@ class YouTubeScreenView(
         bodyRow.addView(rightCol)
         root.addView(bodyRow)
         addView(root)
+        likeButton.setOnClickListener { toggleLike() }
+        watchLaterButton.setOnClickListener { toggleWatchLater() }
+        shareButton.setOnClickListener { shareCurrent() }
+        qualityButton.setOnClickListener { pickQuality() }
+        speedButton.setOnClickListener { pickSpeed() }
+        fullscreenButton.setOnClickListener { setFullscreen(true) }
+        descToggle.setOnClickListener {
+            descOpen = !descOpen
+            descText.maxLines = if (descOpen) Int.MAX_VALUE else 3
+            descToggle.text = if (descOpen) "Show less" else "Show more"
+        }
         relayout()
         YouTubeSession.onStateChanged = { renderNowPlaying() }
     }
 
     /**
-     * Landscape two-pane (player left, results right); portrait stays stacked as
-     * before. Called from init, from [show] (the configuration may have changed
-     * while hidden) and from [onConfigurationChanged] (when the host handles
-     * rotation instead of recreating — the manifest line for that is reported
-     * with the build, not set here).
+     * Landscape two-pane (player left, list right); portrait stays stacked.
+     * Fullscreen hides everything but the player. Called from init, from
+     * [show] (the configuration may have changed while hidden) and from
+     * [onConfigurationChanged] (when the host handles rotation instead of
+     * recreating — the manifest line for that is reported with the build,
+     * not set here).
      */
     private fun relayout() {
         val landscape =
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isFullscreen) {
+            bodyRow.orientation = LinearLayout.VERTICAL
+            leftCol.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            playerWrap.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ).apply { topMargin = 0 }
+            infoScroll.visibility = View.GONE
+            rightCol.visibility = View.GONE
+            exitFullscreenButton.visibility = View.VISIBLE
+            return
+        }
+        infoScroll.visibility = View.VISIBLE
+        rightCol.visibility = View.VISIBLE
+        exitFullscreenButton.visibility = View.GONE
         if (landscape) {
             bodyRow.orientation = LinearLayout.HORIZONTAL
             leftCol.layoutParams = LinearLayout.LayoutParams(
@@ -187,9 +438,13 @@ class YouTubeScreenView(
             rightCol.layoutParams = LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f,
             ).apply { leftMargin = dp(16) }
-            playerView.layoutParams = LinearLayout.LayoutParams(
+            playerWrap.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f,
+            ).apply { topMargin = dp(12) }
+            // The details scroll takes the column's remaining third.
+            infoScroll.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
-            )
+            ).apply { topMargin = dp(4) }
         } else {
             bodyRow.orientation = LinearLayout.VERTICAL
             leftCol.layoutParams = LinearLayout.LayoutParams(
@@ -198,14 +453,24 @@ class YouTubeScreenView(
             rightCol.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
             ).apply { topMargin = dp(8) }
-            playerView.layoutParams = LinearLayout.LayoutParams(
+            playerWrap.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(320),
             ).apply { topMargin = dp(12) }
+            /* The column is WRAP_CONTENT in portrait, so a weighted scroll
+               would measure 0 — give the details a fixed scrolling height. */
+            infoScroll.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(300),
+            ).apply { topMargin = dp(4) }
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        relayout()
+    }
+
+    private fun setFullscreen(on: Boolean) {
+        isFullscreen = on
         relayout()
     }
 
@@ -234,7 +499,7 @@ class YouTubeScreenView(
         trendingLoaded = true
         statusText.text = "Loading trending…"
         YouTubeSession.loadTrending(
-            onResult = { renderResults(it) },
+            onResult = { renderResults(it, "Trending") },
             onError = { statusText.text = "YouTube is unavailable right now (${it}). Try a search." },
         )
     }
@@ -242,16 +507,74 @@ class YouTubeScreenView(
     private fun runSearch(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
+        hideSuggestBox()
+        searchBox.clearFocus()
+        YouTubeSession.recordSearch(q)
         statusText.text = "Searching for “$q”…"
         resultsBox.removeAllViews()
         YouTubeSession.search(
             q,
-            onResult = { renderResults(it) },
+            onResult = { renderResults(it, "Results for “$q”") },
             onError = { statusText.text = "Search failed (${it}). Check the connection and try again." },
         )
     }
 
-    private fun renderResults(videos: List<YtVideo>) {
+    /** Suggestions under the search box (YouTube's own list); empty when none. */
+    private fun renderSuggestRows(list: List<String>) {
+        if (!searchBox.hasFocus()) return
+        suggestBox.removeAllViews()
+        if (list.isEmpty()) { suggestBox.visibility = View.GONE; return }
+        list.take(6).forEach { s ->
+            suggestBox.addView(suggestRow(s) { runSearch(s) })
+        }
+        suggestBox.visibility = View.VISIBLE
+    }
+
+    /** Past searches on this phone, under the search box while it is empty. */
+    private fun renderHistoryRows() {
+        if (!searchBox.hasFocus()) return
+        suggestBox.removeAllViews()
+        val history = YouTubeSession.searchHistory()
+        if (history.isEmpty()) { suggestBox.visibility = View.GONE; return }
+        history.forEach { h ->
+            suggestBox.addView(suggestRow(h) { runSearch(h) })
+        }
+        val clear = TextView(context).apply {
+            text = "Clear search history"
+            textSize = 16f
+            setTextColor(Color.parseColor("#8AB4F8"))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener {
+                YouTubeSession.clearSearchHistory()
+                suggestBox.visibility = View.GONE
+            }
+        }
+        suggestBox.addView(clear)
+        suggestBox.visibility = View.VISIBLE
+    }
+
+    private fun suggestRow(text: String, onTap: () -> Unit): View {
+        return TextView(context).apply {
+            this.text = text
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { onTap() }
+        }
+    }
+
+    private fun hideSuggestBox() {
+        suggestRunnable?.let { uiHandler.removeCallbacks(it) }
+        suggestBox.visibility = View.GONE
+    }
+
+    private fun renderResults(videos: List<YtVideo>, header: String) {
+        // Leaving the channel view re-renders the video details (which also
+        // re-points the Next/Prev list at the related videos) — so drop the
+        // channel first, THEN claim the list for this render.
+        exitChannel()
+        YouTubeSession.currentList = videos
+        rightHeader.text = header
         resultsBox.removeAllViews()
         if (videos.isEmpty()) {
             statusText.text = "No results."
@@ -261,6 +584,41 @@ class YouTubeScreenView(
         videos.forEach { video ->
             resultsBox.addView(resultRow(video))
         }
+    }
+
+    /** The local Library: Watch Later and liked videos, both on this phone only. */
+    private fun showLibrary() {
+        exitChannel()
+        rightHeader.text = "Library — on this phone"
+        resultsBox.removeAllViews()
+        statusText.text = "Saved on this phone — nothing leaves the device"
+        val later = YouTubeSession.watchLaterVideos()
+        val liked = YouTubeSession.likedVideos()
+        if (later.isEmpty() && liked.isEmpty()) {
+            resultsBox.addView(TextView(context).apply {
+                text = "Nothing saved yet — tap “+ Watch Later” or “Like” on a video."
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+            return
+        }
+        if (later.isNotEmpty()) {
+            resultsBox.addView(sectionLabel("Watch Later"))
+            later.forEach { resultsBox.addView(resultRow(it)) }
+        }
+        if (liked.isNotEmpty()) {
+            resultsBox.addView(sectionLabel("Liked"))
+            liked.forEach { resultsBox.addView(resultRow(it)) }
+        }
+    }
+
+    private fun sectionLabel(text: String): View = TextView(context).apply {
+        this.text = text
+        textSize = 17f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        setPadding(dp(4), dp(16), dp(4), dp(4))
     }
 
     private fun resultRow(video: YtVideo): View {
@@ -274,19 +632,7 @@ class YouTubeScreenView(
             setBackgroundColor(Color.parseColor("#222329"))
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        if (video.thumbnailUrl.isNotBlank()) {
-            scope.launch {
-                val bitmap = withContext(Dispatchers.IO) {
-                    runCatching {
-                        URL(video.thumbnailUrl).openConnection().apply {
-                            connectTimeout = 8000
-                            readTimeout = 8000
-                        }.getInputStream().use { BitmapFactory.decodeStream(it) }
-                    }.getOrNull()
-                }
-                if (bitmap != null) thumb.setImageBitmap(bitmap)
-            }
-        }
+        loadThumb(thumb, video.thumbnailUrl)
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -312,18 +658,300 @@ class YouTubeScreenView(
         return row
     }
 
+    private fun loadThumb(thumb: ImageView, url: String) {
+        if (url.isBlank()) return
+        scope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    URL(url).openConnection().apply {
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                    }.getInputStream().use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()
+            }
+            if (bitmap != null) thumb.setImageBitmap(bitmap)
+        }
+    }
+
     private fun play(video: YtVideo) {
+        hideSuggestBox()
+        // Playing from the channel view leaves it (the new video's details
+        // take over the under-player area when they load).
+        inChannel = false
+        channelBackButton.visibility = View.GONE
         nowPlayingText.text = video.title
         statusText.text = "Loading “${video.title}”…"
+        commentsLoaded = false
+        commentsOpen = false
+        commentsBox.visibility = View.GONE
+        commentsHeader.visibility = View.GONE
+        descOpen = false
+        descText.maxLines = 3
+        descToggle.visibility = View.GONE
         YouTubeSession.playVideo(context, video) { error ->
             statusText.text = "Could not play this video ($error)."
         }
+        // Details (description, counts, related) load behind the video.
+        YouTubeSession.loadDetails(video,
+            onResult = { renderDetails(video, it) },
+            onError = { statusText.text = "Video details unavailable (${it})." },
+        )
+    }
+
+    /** Fill the under-player area from the loaded details. */
+    private fun renderDetails(video: YtVideo, details: YtDetails) {
+        if (YouTubeSession.currentVideo?.id != video.id) return
+        statusText.text = ""
+        nowPlayingText.text = video.title
+        // Channel row: name opens the channel view; subs only when reported.
+        channelNameText.text = video.uploader.ifBlank { "YouTube" }
+        val subs = formatShortCount(details.uploaderSubscriberCount)
+        channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
+        channelRow.visibility = View.VISIBLE
+        // Like is a LOCAL bookmark (no account): the count is YouTube's own,
+        // the toggle only saves the video on this phone.
+        refreshLikeButton(video, details.likeCount)
+        val dis = formatShortCount(details.dislikeCount)
+        dislikeText.text = if (dis.isBlank()) "Dislike" else "Dislike · $dis"
+        watchLaterButton.text =
+            if (YouTubeSession.isWatchLater(video.id)) "Saved" else "+ Watch Later"
+        actionsRow.visibility = View.VISIBLE
+        refreshQualityButton()
+        speedButton.text = "Speed: ${speedLabel(YouTubeSession.playbackSpeed)}"
+        optionsRow.visibility = View.VISIBLE
+        // Description, collapsed to 3 lines with a Show more toggle.
+        val d = details.description.trim()
+        descText.text = if (d.isBlank()) "No description." else d
+        descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
+        descToggle.text = "Show more"
+        // Comments header: the count comes from the load below, so the header
+        // reads "Comments" until the list arrives.
+        commentsHeader.text = "Comments"
+        commentsHeader.visibility = View.VISIBLE
+        // "Up next": the related videos take over the right column, and
+        // Next/Prev step through them.
+        if (details.related.isNotEmpty()) {
+            YouTubeSession.currentList = details.related
+            rightHeader.text = "Up next"
+            resultsBox.removeAllViews()
+            details.related.forEach { resultsBox.addView(resultRow(it)) }
+        }
+    }
+
+    private fun refreshLikeButton(video: YtVideo, likeCount: Long) {
+        val count = formatShortCount(likeCount)
+        val liked = YouTubeSession.isLiked(video.id)
+        likeButton.text = when {
+            liked && count.isNotBlank() -> "Liked · $count"
+            liked -> "Liked"
+            count.isNotBlank() -> "Like · $count"
+            else -> "Like"
+        }
+    }
+
+    /** Like toggles the LOCAL liked list only — it never posts to YouTube. */
+    private fun toggleLike() {
+        val video = YouTubeSession.currentVideo ?: return
+        YouTubeSession.toggleLiked(video)
+        val details = YouTubeSession.currentDetails
+        if (details != null) refreshLikeButton(video, details.likeCount)
+        else likeButton.text = if (YouTubeSession.isLiked(video.id)) "Liked" else "Like"
+    }
+
+    private fun toggleWatchLater() {
+        val video = YouTubeSession.currentVideo ?: return
+        val saved = YouTubeSession.toggleWatchLater(video)
+        watchLaterButton.text = if (saved) "Saved" else "+ Watch Later"
+        toast(if (saved) "Saved to Watch Later on this phone" else "Removed from Watch Later")
+    }
+
+    private fun shareCurrent() {
+        val video = YouTubeSession.currentVideo ?: return
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${video.id}")
+            }
+            context.startActivity(Intent.createChooser(send, "Share video"))
+        } catch (_: Exception) {
+            toast("Sharing is not available here")
+        }
+    }
+
+    private fun refreshQualityButton() {
+        val choices = YouTubeSession.availableQualities()
+        qualityButton.text = if (choices.isEmpty()) {
+            val res = YouTubeSession.videoResolution
+            if (res > 0) "Quality: ${res}p" else "Quality: Auto"
+        } else {
+            "Quality: ${YouTubeSession.qualityLabel()}"
+        }
+    }
+
+    private fun pickQuality() {
+        val choices = YouTubeSession.availableQualities()
+        if (choices.isEmpty()) {
+            toast("Only one quality is available for this video")
+            return
+        }
+        val labels = choices.map { if (it == 0) "Auto" else "${it}p" }.toTypedArray()
+        val checked = choices.indexOf(YouTubeSession.qualityCap).coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle("Quality")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                YouTubeSession.setQuality(choices[which])
+                refreshQualityButton()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun speedLabel(speed: Float): String =
+        if (speed == 1f) "1x" else speed.toString().removeSuffix(".0") + "x"
+
+    private fun pickSpeed() {
+        val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val labels = speeds.map { "Speed: ${speedLabel(it)}" }.toTypedArray()
+        val checked = speeds.indexOfFirst { it == YouTubeSession.playbackSpeed }.coerceAtLeast(3)
+        AlertDialog.Builder(context)
+            .setTitle("Playback speed")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                YouTubeSession.setPlaybackSpeed(speeds[which])
+                speedButton.text = "Speed: ${speedLabel(YouTubeSession.playbackSpeed)}"
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun toggleComments() {
+        val video = YouTubeSession.currentVideo ?: return
+        if (commentsOpen) {
+            commentsOpen = false
+            commentsBox.visibility = View.GONE
+            commentsHeader.text = "Comments (${YouTubeSession.currentComments.size})"
+            return
+        }
+        commentsOpen = true
+        commentsBox.visibility = View.VISIBLE
+        if (commentsLoaded) {
+            commentsHeader.text = "Comments (${YouTubeSession.currentComments.size})"
+            return
+        }
+        commentsHeader.text = "Comments — loading…"
+        YouTubeSession.loadComments(video,
+            onResult = {
+                commentsLoaded = true
+                commentsHeader.text = "Comments (${it.size})"
+                renderComments(it)
+            },
+            onError = {
+                commentsHeader.text = "Comments"
+                commentsBox.removeAllViews()
+                commentsBox.addView(TextView(context).apply {
+                    text = "Comments are turned off for this video, or could not be loaded."
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#B9BCC6"))
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                })
+            },
+        )
+    }
+
+    private fun renderComments(comments: List<YtComment>) {
+        commentsBox.removeAllViews()
+        if (comments.isEmpty()) {
+            commentsBox.addView(TextView(context).apply {
+                text = "No comments yet."
+                textSize = 15f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            })
+            return
+        }
+        comments.forEach { c ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+            }
+            val head = TextView(context).apply {
+                text = listOf(c.author, c.dateText).filter { it.isNotBlank() }.joinToString(" · ") +
+                    if (c.likeCount >= 0) " · ${formatShortCount(c.likeCount.toLong())} likes" else ""
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            }
+            val body = TextView(context).apply {
+                text = (if (c.pinned) "Pinned — " else "") + c.text
+                textSize = 15f
+                setTextColor(Color.parseColor("#D7D9DF"))
+            }
+            row.addView(head)
+            row.addView(body)
+            commentsBox.addView(row)
+        }
+    }
+
+    /** Open the channel view: header info under the player, its videos on the right. */
+    private fun openChannel() {
+        val video = YouTubeSession.currentVideo ?: return
+        val url = YouTubeSession.currentDetails?.uploaderUrl?.takeIf { it.isNotBlank() }
+            ?: video.uploaderUrl.takeIf { it.isNotBlank() }
+            ?: return
+        statusText.text = "Loading channel…"
+        YouTubeSession.loadChannel(url,
+            onResult = { renderChannel(it) },
+            onError = { statusText.text = "Channel unavailable (${it})." },
+        )
+    }
+
+    private fun renderChannel(channel: YtChannel) {
+        inChannel = true
+        statusText.text = ""
+        channelBackButton.visibility = View.VISIBLE
+        val subs = formatShortCount(channel.subscriberCount)
+        channelNameText.text = channel.name
+        channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
+        channelRow.visibility = View.VISIBLE
+        val d = channel.description.trim()
+        descText.text = if (d.isBlank()) "No channel description." else d
+        descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
+        rightHeader.text = channel.name
+        resultsBox.removeAllViews()
+        if (channel.videos.isEmpty()) {
+            resultsBox.addView(TextView(context).apply {
+                text = "No videos listed for this channel."
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+            return
+        }
+        channel.videos.forEach { resultsBox.addView(resultRow(it)) }
+    }
+
+    private fun exitChannel() {
+        if (!inChannel) return
+        inChannel = false
+        channelBackButton.visibility = View.GONE
+        // The video details return under the player on the next render.
+        val video = YouTubeSession.currentVideo ?: return
+        val details = YouTubeSession.currentDetails ?: return
+        renderDetails(video, details)
     }
 
     private fun renderNowPlaying() {
         val video = YouTubeSession.currentVideo ?: return
         val state = if (YouTubeSession.isPlaying) "Playing" else "Paused"
         nowPlayingText.text = "$state — ${video.title}"
+    }
+
+    private fun toast(msg: String) {
+        try {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

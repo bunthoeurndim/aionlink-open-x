@@ -337,4 +337,73 @@ class YouTubePlaybackTest {
             assertTrue(e.message!!.contains("400"))
         }
     }
+
+    // Build 62: official-functions data — counts, the local library, history.
+
+    @Test
+    fun shortCountsFormat() {
+        assertEquals("", formatShortCount(-1))
+        assertEquals("0", formatShortCount(0))
+        assertEquals("999", formatShortCount(999))
+        assertEquals("1.5K", formatShortCount(1500))
+        assertEquals("2.5M", formatShortCount(2_500_000))
+    }
+
+    @Test
+    fun videoCarriesUploaderUrl() {
+        val bare = YtVideo("id1", "Title", "Channel", 100, "thumb", "1K views")
+        assertEquals("", bare.uploaderUrl)
+        val withChannel = bare.copy(uploaderUrl = "https://www.youtube.com/channel/UCx")
+        assertEquals("https://www.youtube.com/channel/UCx", withChannel.uploaderUrl)
+    }
+
+    private fun sampleVideo(id: String = "abc") =
+        YtVideo(id, "Die With A Smile", "Lady Gaga", 243, "https://i.ytimg.com/vi/abc/hq.jpg", "1.2M views", "https://www.youtube.com/channel/UCx")
+
+    @Test
+    fun libraryEntryRoundTrips() {
+        val video = sampleVideo()
+        val decoded = YouTubeLibrary.decodeVideo(YouTubeLibrary.encodeVideo(video))
+        assertEquals(video, decoded)
+    }
+
+    @Test
+    fun libraryDecodeDropsBlankId() {
+        assertNull(YouTubeLibrary.decodeVideo(""))
+        assertNull(YouTubeLibrary.decodeVideo("title"))
+    }
+
+    @Test
+    fun libraryListRoundTrips() {
+        val videos = listOf(sampleVideo("a"), sampleVideo("b"))
+        assertEquals(videos, YouTubeLibrary.decodeList(YouTubeLibrary.encodeList(videos)))
+        assertEquals(emptyList<YtVideo>(), YouTubeLibrary.decodeList(""))
+    }
+
+    @Test
+    fun libraryToggleAddsThenRemoves() {
+        val video = sampleVideo()
+        val (added, nowIn) = YouTubeLibrary.toggleInList(emptyList(), video)
+        assertTrue(nowIn)
+        assertEquals(listOf(video), added)
+        val (removed, nowOut) = YouTubeLibrary.toggleInList(added, video)
+        assertTrue(!nowOut)
+        assertEquals(emptyList<YtVideo>(), removed)
+    }
+
+    @Test
+    fun libraryToggleKeepsMostRecentFirstAndCaps() {
+        val videos = (1..3).map { sampleVideo("v$it") }
+        val (list, _) = YouTubeLibrary.toggleInList(videos, sampleVideo("new"), max = 3)
+        assertEquals(listOf("new", "v1", "v2"), list.map { it.id })
+    }
+
+    @Test
+    fun searchHistoryDedupesAndCaps() {
+        val history = YouTubeLibrary.pushHistory(listOf("khmer", "music"), "KHMER")
+        assertEquals(listOf("KHMER", "music"), history)
+        val capped = YouTubeLibrary.pushHistory(listOf("a", "b"), "c", max = 2)
+        assertEquals(listOf("c", "a"), capped)
+        assertEquals(listOf("a"), YouTubeLibrary.pushHistory(listOf("a"), "   "))
+    }
 }

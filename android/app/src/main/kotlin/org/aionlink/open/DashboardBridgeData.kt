@@ -1,5 +1,6 @@
 package org.aionlink.open
 
+import android.media.session.PlaybackState
 import android.provider.CallLog
 import java.time.Instant
 import java.time.LocalDate
@@ -133,8 +134,41 @@ fun featuredStations(): List<Station> = listOf(
     ),
 )
 
-/** One queue row: title, artist, duration in seconds. */
-data class QueueTrack(val title: String, val artist: String, val durationSec: Long)
+/** One queue row: title, artist, duration in seconds. [mediaId] is the
+ * session's stable id for the row (MediaDescriptionCompat.getMediaId) — the
+ * jump-by-id fallback needs it, and an empty id means "no id to jump by". */
+data class QueueTrack(
+    val title: String,
+    val artist: String,
+    val durationSec: Long,
+    val mediaId: String = "",
+)
+
+/**
+ * How the dashboard should play queue row [index], given what the session
+ * actually supports — [PlaybackState.getActions] and whether the row carries
+ * a media id. Pure, unit-tested; [CarInfoListener.playQueueIndex] is the
+ * thin Android shell around it.
+ *
+ * The old code called skipToQueueItem and returned true unconditionally:
+ * skipToQueueItem is fire-and-forget and many media apps do not implement
+ * it (the base callback is a no-op), so the tap silently did nothing while
+ * the dashboard reported success. Now the session's own capability flags
+ * decide: direct jump when supported, play-by-id when that is supported,
+ * and an honest NO_JUMP otherwise — the page then says the app won't let
+ * the dashboard pick a track, instead of pretending it played.
+ */
+enum class QueueJump { SKIP_TO_QUEUE_ITEM, PLAY_FROM_MEDIA_ID, NO_JUMP }
+
+fun queueJumpStrategy(
+    actions: Long,
+    hasMediaId: Boolean,
+): QueueJump = when {
+    actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM != 0L -> QueueJump.SKIP_TO_QUEUE_ITEM
+    hasMediaId && actions and PlaybackState.ACTION_PLAY_FROM_MEDIA_ID != 0L ->
+        QueueJump.PLAY_FROM_MEDIA_ID
+    else -> QueueJump.NO_JUMP
+}
 
 /**
  * Shape the media-session queue the way the page expects: the session's queue

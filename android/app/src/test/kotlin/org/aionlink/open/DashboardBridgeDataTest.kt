@@ -1,5 +1,6 @@
 package org.aionlink.open
 
+import android.media.session.PlaybackState
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -162,6 +163,36 @@ class DashboardBridgeDataTest {
         val shared = listOf(QueueTrack("One", "A", 100), QueueTrack("Two", "B", 200))
         assertEquals(1, buildQueue(null, shared, 9).second)
         assertEquals(0, buildQueue(null, shared, -3).second)
+    }
+
+    // --- queue jump strategy (build 62, fix #5) ---
+
+    @Test
+    fun queueTrackCarriesMediaId() {
+        assertEquals("", QueueTrack("One", "A", 100).mediaId)
+        assertEquals("spotify:track:1", QueueTrack("One", "A", 100, "spotify:track:1").mediaId)
+    }
+
+    @Test
+    fun queueJumpPrefersSkipToQueueItem() {
+        val actions = PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM or
+            PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
+        assertEquals(QueueJump.SKIP_TO_QUEUE_ITEM, queueJumpStrategy(actions, true))
+        assertEquals(QueueJump.SKIP_TO_QUEUE_ITEM, queueJumpStrategy(actions, false))
+    }
+
+    @Test
+    fun queueJumpFallsBackToPlayFromMediaId() {
+        val actions = PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
+        assertEquals(QueueJump.PLAY_FROM_MEDIA_ID, queueJumpStrategy(actions, true))
+        // No id to jump by: an honest no-jump, not a silent no-op.
+        assertEquals(QueueJump.NO_JUMP, queueJumpStrategy(actions, false))
+    }
+
+    @Test
+    fun queueJumpIsHonestWhenUnsupported() {
+        assertEquals(QueueJump.NO_JUMP, queueJumpStrategy(0L, true))
+        assertEquals(QueueJump.NO_JUMP, queueJumpStrategy(PlaybackState.ACTION_PLAY, true))
     }
 
     // --- calendar shaping ---

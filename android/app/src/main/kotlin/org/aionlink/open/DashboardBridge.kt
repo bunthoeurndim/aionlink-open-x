@@ -55,12 +55,14 @@ class DashboardBridge(
     /** Open a URL as the WebView's main document, without the bridge (dashboard browser). */
     private val onOpenBrowser: (String) -> Unit = {},
     /** Show the native YouTube screen (branch feature/native-youtube), embedded in the
-     * dashboard's fitted stage at the rect the page passes (CSS px == dp: x, y, w, h). */
-    private val onShowYouTube: (Double, Double, Double, Double) -> Unit = { _, _, _, _ -> },
+     * dashboard's fitted stage at the rect the page passes (CSS px == dp: x, y, w, h),
+     * scaled by the fit scale about the stage origin (stageX, stageY) — the native
+     * view is laid out at design size and scaled, the same way the stage itself is. */
+    private val onShowYouTube: (Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _ -> },
     /** Hide the native YouTube screen; playback continues as audio. */
     private val onHideYouTube: () -> Unit = {},
     /** Show the native GNav WebView (full Google Maps page) at the rect the page passes. */
-    private val onShowGnav: (Double, Double, Double, Double) -> Unit = { _, _, _, _ -> },
+    private val onShowGnav: (Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _ -> },
     /** Hide the native GNav WebView (the page keeps its place while hidden). */
     private val onHideGnav: () -> Unit = {},
     /** Navigate the native GNav WebView to a full google.com/maps URL. */
@@ -353,7 +355,8 @@ class DashboardBridge(
             arr.put(JSONObject()
                 .put("title", t.title)
                 .put("artist", t.artist)
-                .put("durationSec", t.durationSec))
+                .put("durationSec", t.durationSec)
+                .put("mediaId", t.mediaId))
         }
         return JSONObject().put("queue", arr).put("index", index).toString()
     }
@@ -456,11 +459,52 @@ class DashboardBridge(
      */
     @JavascriptInterface fun ytAvailable(): Boolean = true
 
-    /** Show the native YouTube screen embedded in the stage at (x, y, w, h) in dp. */
+    /** Show the native YouTube screen embedded in the stage at the design rect
+     * (x, y, w, h) in dp, scaled by the fit [scale] about the stage origin
+     * ([stageX], [stageY]) — the same design-size + scale placement as GNav. */
     @JavascriptInterface
-    fun ytShow(x: Double, y: Double, w: Double, h: Double) = onShowYouTube(x, y, w, h)
+    fun ytShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) =
+        onShowYouTube(x, y, w, h, scale, stageX, stageY)
 
     @JavascriptInterface fun ytHide() = onHideYouTube()
+
+    /**
+     * YouTube as a media source for the dashboard's Home pill and Media screen
+     * (build 62, fix #4): the same transport the phone session and the radio
+     * stream get. [ytNowPlaying] is what the page's currentMedia() reads when
+     * YouTube is the current source; the rest drive the shared YouTubeSession.
+     * Next/Prev step through the list the screen last rendered (search results
+     * / Trending / Up next) and report honestly when there is nothing in that
+     * direction. [ytPause] is the audio-focus side of the same rule: starting
+     * phone music or radio pauses YouTube, and starting a video pauses the phone.
+     */
+    @JavascriptInterface
+    fun ytNowPlaying(): String {
+        val video = YouTubeSession.nowPlaying
+        return JSONObject()
+            .put("title", video?.title ?: "")
+            .put("app", "YouTube")
+            .put("isPlaying", YouTubeSession.isPlaying)
+            .put("positionSec", (YouTubeSession.positionMs / 1000L).coerceAtLeast(0L))
+            .put("durationSec", (YouTubeSession.durationMs / 1000L).coerceAtLeast(0L))
+            .put("hasVideo", video != null)
+            .put("art", video?.thumbnailUrl ?: "")
+            .toString()
+    }
+
+    @JavascriptInterface fun ytPlayPause() {
+        if (YouTubeSession.isPlaying) YouTubeSession.pause() else YouTubeSession.play()
+    }
+
+    @JavascriptInterface fun ytPause() = YouTubeSession.pause()
+
+    @JavascriptInterface
+    fun ytNext(): Boolean = YouTubeSession.playNext(appContext)
+
+    @JavascriptInterface
+    fun ytPrev(): Boolean = YouTubeSession.playPrev(appContext)
+
+    @JavascriptInterface fun ytSeek(seconds: Int) = YouTubeSession.seekTo(seconds.coerceAtLeast(0))
 
     /**
      * GNav (build 61): the full google.com/maps page in its OWN separate WebView
@@ -474,7 +518,8 @@ class DashboardBridge(
      * keeps only its Find-a-place pill, Directions sheet and Your-location pill.
      */
     @JavascriptInterface
-    fun gnavShow(x: Double, y: Double, w: Double, h: Double) = onShowGnav(x, y, w, h)
+    fun gnavShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) =
+        onShowGnav(x, y, w, h, scale, stageX, stageY)
 
     @JavascriptInterface fun gnavHide() = onHideGnav()
 

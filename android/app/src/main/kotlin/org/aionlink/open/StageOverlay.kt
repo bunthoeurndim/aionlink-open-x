@@ -5,52 +5,82 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 
 /**
- * Build 61: a native view positioned inside the dashboard's fitted stage.
+ * Build 62: a native view positioned inside the dashboard's fitted stage.
  *
  * GNav (full Google Maps page) and YouTube are native views ABOVE the dashboard WebView,
- * so only the page knows where they belong: it passes each one a rect in CSS px, which
- * on Android is 1:1 with dp, and this class turns it into layout params on the host's
- * FrameLayout (density converts dp to physical px). The host adds the view itself, in
- * z-order (dashboard WebView < GNav view < YouTube view < home overlay) — this class
- * never adds or removes it, it only positions it and tracks visibility.
+ * so only the page knows where they belong. Build 61 laid them out at the FITTED size
+ * (design size x the fit scale) — but a native view renders its own content at native
+ * scale, so on the phone preview Google's UI and the YouTube screen both came out ~2x
+ * the dashboard's scale ("too big", "not fully display fit"): the dashboard's text is
+ * drawn at design size and scaled down by fit(), while the native view's text was drawn
+ * at fitted size and not scaled at all.
  *
- * Showing is idempotent: a re-show with the same rect does nothing, and a re-show with
- * a moved rect only repositions (no reload, no re-attach) — the page re-sends the rect
- * from fit() on rotation, rail-style change and resize, and that must not disturb the
- * view. [onShow] fires only on the hidden -> visible transition (YouTube's show()
- * re-attaches the player, so it must not run on a mere reposition); [onHide] fires
- * only on the visible -> hidden transition.
+ * Build 62 is the v0.6.4 embed fix, for native views: the view is laid out at the
+ * DESIGN size (the dashboard's own 1920x960 coordinates, treated as dp) and scaled by
+ * the fit scale about its top-left corner — exactly like the dashboard stage itself.
+ * Google then renders at the dashboard's own scale (1760 CSS px wide, not 750), and
+ * the YouTube screen's layout fits the viewpoint fully with nothing cut off. The host
+ * adds the view itself, in z-order (dashboard WebView < GNav view < YouTube view <
+ * home overlay) — this class never adds or removes it, it only positions it and tracks
+ * visibility.
+ *
+ * Showing is idempotent: a re-show with the same design rect, scale and stage origin
+ * does nothing, and a re-show with a moved rect only repositions (no reload, no
+ * re-attach) — the page re-sends the rect from fit() on rotation, rail-style change
+ * and resize, and that must not disturb the view. [onShow] fires only on the
+ * hidden -> visible transition (YouTube's show() re-attaches the player, so it must
+ * not run on a mere reposition); [onHide] fires only on the visible -> hidden
+ * transition.
  */
 class StageOverlay(
     private val view: View,
     private val onShow: () -> Unit = {},
     private val onHide: () -> Unit = {},
 ) {
-    data class Rect(val x: Double, val y: Double, val w: Double, val h: Double) {
-        fun sameAs(other: Rect) =
+    /**
+     * One placement: the rect in the dashboard's DESIGN coordinates (dp), the fit
+     * scale to apply, and the stage's top-left in the host's dp (the page's
+     * lastFit.stageLeft/stageTop). The view's on-screen box is
+     * (stage + designRect) * scale.
+     */
+    data class Placement(
+        val x: Double, val y: Double, val w: Double, val h: Double,
+        val scale: Double, val stageX: Double, val stageY: Double,
+    ) {
+        fun sameAs(other: Placement) =
             abs(x - other.x) < 0.5 && abs(y - other.y) < 0.5 &&
-            abs(w - other.w) < 0.5 && abs(h - other.h) < 0.5
+            abs(w - other.w) < 0.5 && abs(h - other.h) < 0.5 &&
+            abs(scale - other.scale) < 0.001 &&
+            abs(stageX - other.stageX) < 0.5 && abs(stageY - other.stageY) < 0.5
     }
 
-    /** Last rect applied, in dp; null while hidden. */
-    private var lastRect: Rect? = null
+    /** Last placement applied; null while hidden. */
+    private var lastPlacement: Placement? = null
 
-    val isVisible: Boolean get() = lastRect != null
+    val isVisible: Boolean get() = lastPlacement != null
 
-    /** Show the view at the rect, or reposition it if already shown. */
-    fun show(x: Double, y: Double, w: Double, h: Double) {
-        val rect = Rect(x, y, w, h)
+    /**
+     * Show the view at the design rect, scaled by [scale] about its top-left corner
+     * and offset by the stage origin — or reposition it if already shown.
+     */
+    fun show(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        val placement = Placement(x, y, w, h, scale, stageX, stageY)
         val wasVisible = isVisible
-        if (wasVisible && lastRect?.sameAs(rect) == true) return
+        if (wasVisible && lastPlacement?.sameAs(placement) == true) return
         val density = view.resources.displayMetrics.density
+        val s = scale.toFloat().takeIf { it > 0f && it.isFinite() } ?: 1f
         view.layoutParams = FrameLayout.LayoutParams(
             (w * density).toInt().coerceAtLeast(1),
             (h * density).toInt().coerceAtLeast(1),
         ).apply {
-            leftMargin = (x * density).toInt()
-            topMargin = (y * density).toInt()
+            leftMargin = ((stageX + x) * density).toInt()
+            topMargin = ((stageY + y) * density).toInt()
         }
-        lastRect = rect
+        view.pivotX = 0f
+        view.pivotY = 0f
+        view.scaleX = s
+        view.scaleY = s
+        lastPlacement = placement
         if (!wasVisible) {
             view.visibility = View.VISIBLE
             onShow()
@@ -59,11 +89,11 @@ class StageOverlay(
 
     fun hide() {
         if (!isVisible) return
-        lastRect = null
+        lastPlacement = null
         view.visibility = View.GONE
         onHide()
     }
 
     /** Drop the bookkeeping without touching the view (the host owns removal). */
-    fun release() { lastRect = null }
+    fun release() { lastPlacement = null }
 }

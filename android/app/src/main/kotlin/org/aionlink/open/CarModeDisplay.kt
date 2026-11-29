@@ -234,9 +234,7 @@ class CarDashboardView(
      * visible and tappable beside it and the user can jump to another menu while
      * YouTube keeps playing as audio. The view starts GONE with dummy params; the
      * overlay sets real ones on show. */
-    private val youTubeView: YouTubeScreenView = YouTubeScreenView(context) {
-        main.post { hideYouTube() }
-    }.apply {
+    private val youTubeView: YouTubeScreenView = YouTubeScreenView(context).apply {
         visibility = View.GONE
     }
     /** GNav's own WebView (build 61): the full Google Maps page, no bridge. Below the
@@ -257,9 +255,13 @@ class CarDashboardView(
             AppsWebView.enterBrowserMode(webView, bridge, url)
             homeOverlay.visibility = View.VISIBLE
         },
-        onShowYouTube = { x, y, w, h -> main.post { youTubeOverlay.show(x, y, w, h) } },
+        onShowYouTube = { x, y, w, h, scale, stageX, stageY ->
+            main.post { youTubeOverlay.show(x, y, w, h, scale, stageX, stageY) }
+        },
         onHideYouTube = { main.post { hideYouTube() } },
-        onShowGnav = { x, y, w, h -> main.post { gnavOverlay.show(x, y, w, h) } },
+        onShowGnav = { x, y, w, h, scale, stageX, stageY ->
+            main.post { gnavOverlay.show(x, y, w, h, scale, stageX, stageY) }
+        },
         onHideGnav = { main.post { gnavOverlay.hide() } },
         onGnavNavigate = { url -> main.post { navigateGnav(url) } },
     )
