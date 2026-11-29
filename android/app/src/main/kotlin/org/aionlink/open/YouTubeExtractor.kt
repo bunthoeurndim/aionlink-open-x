@@ -168,11 +168,15 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
     override fun streams(videoId: String): Pair<List<YtStream>, List<YtStream>> {
         val service = ServiceList.YouTube
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
-        val video = info.videoStreams.map {
-            YtStream(it.url, it.format.mimeType, resolutionOf(it.resolution), it.isVideoOnly, 0)
+        // url and format are @Nullable on the extractor's Java API: a stream with no
+        // URL is unplayable, so drop it; a missing format just means "unknown type".
+        val video = info.videoStreams.mapNotNull {
+            val url = it.url ?: return@mapNotNull null
+            YtStream(url, it.format?.mimeType ?: "", resolutionOf(it.resolution), it.isVideoOnly, 0)
         }
-        val audio = info.audioStreams.map {
-            YtStream(it.url, it.format.mimeType, 0, false, it.averageBitrate)
+        val audio = info.audioStreams.mapNotNull {
+            val url = it.url ?: return@mapNotNull null
+            YtStream(url, it.format?.mimeType ?: "", 0, false, it.averageBitrate)
         }
         return video to audio
     }

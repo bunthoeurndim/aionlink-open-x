@@ -224,6 +224,10 @@ class CarDashboardView(
     private val audioRoute: () -> String = { "Car speakers via Bluetooth" },
 ) : FrameLayout(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Main-thread handler for the bridge callbacks (onShowYouTube/onHideYouTube can
+     * arrive off the main thread). Same pattern as CarModeDisplay's `main` above —
+     * this class is a separate View and has no access to that one. */
+    private val main = Handler(Looper.getMainLooper())
     /** Native YouTube screen (branch feature/native-youtube): a native view on top of
      * the WebView. Left margin 104dp leaves the dashboard rail visible and tappable —
      * the rail column is 84 CSS px starting after 20 px of page padding — so the user
