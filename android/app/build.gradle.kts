@@ -11,7 +11,7 @@ android {
         // Build tracking: bump both on every delivered build. versionName is 0.42.0.<code>-research
         // so the home screen (which shows up to the first "-") and the diagnostics export both
         // carry the build number; the workflow names the APK file from this versionName.
-        versionCode = 56; versionName = "0.42.0.56-research"
+        versionCode = 57; versionName = "0.42.0.57-research"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Optional fixed signing key (android/keystore.properties, never committed) so every PC produces APKs that update
@@ -31,7 +31,13 @@ android {
         buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("shared") } }
     }
     buildFeatures { compose = true }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21
+        // NewPipeExtractor needs java.nio APIs below API 33: core library desugaring.
+        isCoreLibraryDesugaringEnabled = true
+    }
+    // ProGuard rules for NewPipeExtractor (only matter if a build type ever minifies).
+    buildTypes { getByName("debug") { proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") } }
 }
 kotlin { jvmToolchain(21) }
 dependencies {
@@ -46,6 +52,15 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    // Native YouTube screen (branch feature/native-youtube): NewPipeExtractor is only a
+    // data pipe — search results and stream URLs, no account, no Google API key. GPLv3,
+    // same as this repo. Playback is ExoPlayer (Media3).
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    implementation("androidx.media3:media3-exoplayer:1.7.1")
+    implementation("androidx.media3:media3-ui:1.7.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")

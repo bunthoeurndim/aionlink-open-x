@@ -49,6 +49,10 @@ class DashboardBridge(
     private val onExitPreview: () -> Unit = {},
     /** Open a URL as the WebView's main document, without the bridge (dashboard browser). */
     private val onOpenBrowser: (String) -> Unit = {},
+    /** Show the native YouTube screen (branch feature/native-youtube). */
+    private val onShowYouTube: () -> Unit = {},
+    /** Hide the native YouTube screen; playback continues as audio. */
+    private val onHideYouTube: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
@@ -202,6 +206,19 @@ class DashboardBridge(
         if (url.isBlank()) return
         onOpenBrowser(url)
     }
+
+    /**
+     * Native YouTube screen (branch feature/native-youtube): the dashboard YouTube tile
+     * calls [ytShow] instead of loading youtube.com in a frame — YouTube refuses framing
+     * and the Materialious/Piped frontends kept failing. The screen is a native view on
+     * top of the WebView; the rail stays visible beside it on the car, and hiding the
+     * screen never stops playback (audio continues, video resumes on return).
+     */
+    @JavascriptInterface fun ytAvailable(): Boolean = true
+
+    @JavascriptInterface fun ytShow() = onShowYouTube()
+
+    @JavascriptInterface fun ytHide() = onHideYouTube()
 
     private fun deviceName(): String {
         val named = try {

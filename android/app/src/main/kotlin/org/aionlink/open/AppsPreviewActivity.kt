@@ -31,6 +31,7 @@ class AppsPreviewActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var bridge: DashboardBridge? = null
     private var homeOverlay: TextView? = null
+    private var youTubeView: YouTubeScreenView? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -38,6 +39,13 @@ class AppsPreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // Native YouTube screen up: back hides it (playback continues as
+                // audio) instead of finishing the preview.
+                val yt = youTubeView
+                if (yt != null && yt.visibility == View.VISIBLE) {
+                    yt.hide()
+                    return
+                }
                 this@AppsPreviewActivity.finish()
             }
         })
@@ -51,6 +59,18 @@ class AppsPreviewActivity : ComponentActivity() {
             setBackgroundColor(0xFF0B0F14.toInt())
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        // Native YouTube screen (branch feature/native-youtube): full-screen overlay
+        // here — in the phone preview the rail becomes a top row in portrait, so no
+        // left margin; the screen's own "‹ Dashboard" button is the way back.
+        val ytView = YouTubeScreenView(this) {
+            runOnUiThread { youTubeView?.hide() }
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            visibility = View.GONE
+        }
+        youTubeView = ytView
         val dashBridge = DashboardBridge(
             this,
             isPreviewMode = true,
@@ -59,6 +79,8 @@ class AppsPreviewActivity : ComponentActivity() {
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }
                 homeOverlay?.visibility = View.VISIBLE
             },
+            onShowYouTube = { runOnUiThread { youTubeView?.show() } },
+            onHideYouTube = { runOnUiThread { youTubeView?.hide() } },
         )
         bridge = dashBridge
         val web = AppsWebView.createDashboard(this, dashBridge).apply {
@@ -66,6 +88,7 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         webView = web
         root.addView(web)
+        root.addView(ytView)
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"
             textSize = 22f
@@ -94,6 +117,8 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onDestroy() {
         bridge?.stop()
+        youTubeView?.release()
+        youTubeView = null
         DashboardHttpServer.stop()
         webView?.let { web ->
             web.stopLoading()

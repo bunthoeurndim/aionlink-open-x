@@ -224,12 +224,26 @@ class CarDashboardView(
     private val audioRoute: () -> String = { "Car speakers via Bluetooth" },
 ) : FrameLayout(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Native YouTube screen (branch feature/native-youtube): a native view on top of
+     * the WebView. Left margin 104dp leaves the dashboard rail visible and tappable —
+     * the rail column is 84 CSS px starting after 20 px of page padding — so the user
+     * can jump to another menu while YouTube keeps playing as audio. */
+    private val youTubeView: YouTubeScreenView = YouTubeScreenView(context) {
+        main.post { youTubeView.hide() }
+    }.apply {
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+        ).apply { leftMargin = dp(104) }
+        visibility = View.GONE
+    }
     private val bridge: DashboardBridge = DashboardBridge(
         context, audioRoute,
         onOpenBrowser = { url ->
             AppsWebView.enterBrowserMode(webView, bridge, url)
             homeOverlay.visibility = View.VISIBLE
         },
+        onShowYouTube = { main.post { youTubeView.show() } },
+        onHideYouTube = { main.post { youTubeView.hide() } },
     )
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -258,6 +272,7 @@ class CarDashboardView(
     init {
         addView(webView)
         addView(homeOverlay)
+        addView(youTubeView)
         AppsWebView.loadDashboard(webView)
         bridge.start()
         onAppsNote("Web dashboard opened")
@@ -276,6 +291,7 @@ class CarDashboardView(
     fun release() {
         scope.cancel()
         bridge.stop()
+        youTubeView.release()
         DashboardHttpServer.stop()
         webView.stopLoading()
         (webView.parent as? ViewGroup)?.removeView(webView)
