@@ -3184,3 +3184,14 @@ Límites conocidos: el sonido del coche en espejo necesita una prueba en el coch
 Versión 55 → 56 (`0.42.0.56-research`); CHANGELOG y esta sección actualizados.
 
 Límites conocidos: el motivo exacto del fallo de conexión en el teléfono de Naomi sigue sin confirmarse sin la exportación de diagnóstico; la píldora movida a 88px no se ha probado aún en el coche (la prueba del navegador es la que sigue); YouTube en la vista previa pura del navegador sigue cayendo al marco (YouTube rechaza marcos) — la ruta real es el navegador del panel en el teléfono.
+
+## Botones del coche — build 58 (2026-11-29)
+
+La píldora flotante de atrás + home (los botones del coche del servicio de accesibilidad, `TouchInjectionService.showCarButtons()`, código heredado de upstream) era dos botones de texto apilados en vertical sobre rectángulos negros planos, sentados encima de la baldosa Home del panel — Naomi lo señaló con foto el 2026-11-29. El primer diagnóstico («es un overlay del coche») era ERRÓNEO: se buscó solo en el código de la pantalla y la página, y el panel vive en el servicio de accesibilidad, no en `CarModeDisplay` ni en `dashboard.html`. Naomi lo corrigió: es de AionLink, integrado, para salir del modo, en espejo y en panel.
+
+1. La píldora pasa a ser una sola píldora horizontal redondeada en la esquina inferior derecha, fuera del riel: atrás (←) a la izquierda, home (⌂, abre el lanzador del coche) a la derecha, un divisor fino entre ambos, fondo `0xCC17181C` (el mismo oscuro del overlay ⌂ Home del navegador del panel), radio 24dp, márgenes de 16dp. Una pulsación oscurece brevemente su botón (alfa 0,55). Mismas dos acciones, mismos disparadores de mostrar/ocultar (inicio de sesión vía `openLauncherOnce()`, parada vía `stopStream`) — solo cambia el aspecto y el lugar.
+2. Versión 58, no 57: la rama `feature/native-youtube` ya usa 57 para su build de YouTube nativo, así que main la salta para no tener dos builds distintas con el mismo número. Cuando esa rama se fusione, necesitará su propio salto de versión.
+
+Versión 56 → 58 (`0.42.0.58-research`); CHANGELOG y esta sección actualizados.
+
+Límites conocidos: la píldora es un overlay nativo del servicio de accesibilidad — no se puede probar desde el navegador; solo la prueba en el coche (o en la vista previa del teléfono, donde el overlay también flota) confirma el aspecto y la posición. Instalar esta build reemplaza la build 57 de la rama (YouTube nativo) en el teléfono de Naomi; la pantalla de YouTube nativo vuelve solo cuando esa rama aterrice en main.

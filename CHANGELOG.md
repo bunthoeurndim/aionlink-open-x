@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.58-research — 2026-11-29
+
+- Car back/home buttons restyled and moved: the floating back + home pill (the accessibility service's car buttons, shown during mirror and dashboard sessions) was two plain text buttons stacked vertically on flat black rectangles, sitting over the Home tile. It is now one small horizontal rounded pill at the bottom-right corner, clear of the rail: back (←) on the left, home (⌂, opens the car launcher) on the right, a thin divider between them, same dark as the dashboard's ⌂ Home overlay, and a press dims its button briefly. Same two actions, same show/hide triggers (session start / stop), only the look and the place changed. Version is 58, not 57 — the native-YouTube branch already uses 57, so main skips it to avoid two different builds sharing a version number.
+
 ## 0.42.0.56-research — 2026-11-28
 
 - Media pill no longer covers the top bar: the pill is fixed, and at `top:14px` it sat over the phone-status bar while music played, hiding the phone name, the "via Bridge" text, the signal and most of the Wi-Fi. It now sits at `top:88px`, below the top bar (body top padding 26px + ~49px bar height ≈ 75px). The expanded player is unchanged — it is a deliberate overlay when opened by tapping.
