@@ -1,6 +1,8 @@
 package org.aionlink.open
 
 import android.content.Context
+import android.webkit.GeolocationPermissions
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -133,6 +135,50 @@ object AppsWebView {
                     }
                     // Dashboard: the bridge lives on the local page, so only it may load here.
                     return url != dashboardUrl()
+                }
+            }
+        }
+    }
+
+    /**
+     * Build 61: GNav's OWN WebView for the FULL Google Maps page. The framed
+     * output=embed iframe this replaces answered ERR_BLOCKED_BY_RESPONSE in the car's
+     * WebView, and the full page cannot live in a frame at all (X-Frame-Options:
+     * SAMEORIGIN). Same security pattern as the dashboard browser: NO JavascriptInterface
+     * anywhere — the bridge is never exposed to Google. JavaScript and DOM storage on
+     * (Maps needs both), mobile user agent, navigation kept inside the view (an
+     * intent:// link is rewritten to its https address, as in [create]), and a
+     * WebChromeClient that grants geolocation to google.com so Google draws its own
+     * real blue dot. The host positions the view from the rect the page passes over
+     * the bridge (StageOverlay) and loads URLs only through [DashboardBridge.gnavNavigate].
+     */
+    fun createGnavWebView(context: Context): WebView {
+        mobileAgent = WebSettings.getDefaultUserAgent(context)
+        return WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = false
+            useMobileAgent(this)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    rewriteIntentUrl(url)?.let { view.loadUrl(it); return true }
+                    // Only web pages stay in the view; anything else (tel:, geo:, …)
+                    // is not loaded here — the dashboard's deeplink guard already
+                    // intercepts Maps links in the page itself.
+                    val scheme = request.url.scheme
+                    if (scheme != "http" && scheme != "https") return true
+                    return false
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                    // Google's own blue dot: grant geolocation to the Maps origin only.
+                    if (origin.contains("google.com")) callback.invoke(origin, true, false)
+                    else callback.invoke(origin, false, false)
                 }
             }
         }

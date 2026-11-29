@@ -229,25 +229,39 @@ class CarDashboardView(
      * this class is a separate View and has no access to that one. */
     private val main = Handler(Looper.getMainLooper())
     /** Native YouTube screen (branch feature/native-youtube): a native view on top of
-     * the WebView. Left margin 104dp leaves the dashboard rail visible and tappable —
-     * the rail column is 84 CSS px starting after 20 px of page padding — so the user
-     * can jump to another menu while YouTube keeps playing as audio. */
+     * the WebView, embedded in the dashboard's fitted stage by [youTubeOverlay] from the
+     * rect the page passes — right of the rail, below the top chrome — so the rail stays
+     * visible and tappable beside it and the user can jump to another menu while
+     * YouTube keeps playing as audio. The view starts GONE with dummy params; the
+     * overlay sets real ones on show. */
     private val youTubeView: YouTubeScreenView = YouTubeScreenView(context) {
-        main.post { youTubeView.hide() }
+        main.post { hideYouTube() }
     }.apply {
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
-        ).apply { leftMargin = dp(104) }
         visibility = View.GONE
     }
+    /** GNav's own WebView (build 61): the full Google Maps page, no bridge. Below the
+     * YouTube view in z-order, above the dashboard WebView; positioned by [gnavOverlay]
+     * from the rect the page passes. [gnavUrl] is the last URL the page asked for —
+     * navigating to the same URL again is a no-op, so re-showing GNav never yanks the
+     * user back to the start of the page they were panning. */
+    private val gnavView: WebView = AppsWebView.createGnavWebView(context).apply {
+        visibility = View.GONE
+    }
+    private var gnavUrl: String? = null
+    private val youTubeOverlay = StageOverlay(youTubeView,
+        onShow = { youTubeView.show() }, onHide = { youTubeView.hide() })
+    private val gnavOverlay = StageOverlay(gnavView)
     private val bridge: DashboardBridge = DashboardBridge(
         context, audioRoute,
         onOpenBrowser = { url ->
             AppsWebView.enterBrowserMode(webView, bridge, url)
             homeOverlay.visibility = View.VISIBLE
         },
-        onShowYouTube = { main.post { youTubeView.show() } },
-        onHideYouTube = { main.post { youTubeView.hide() } },
+        onShowYouTube = { x, y, w, h -> main.post { youTubeOverlay.show(x, y, w, h) } },
+        onHideYouTube = { main.post { hideYouTube() } },
+        onShowGnav = { x, y, w, h -> main.post { gnavOverlay.show(x, y, w, h) } },
+        onHideGnav = { main.post { gnavOverlay.hide() } },
+        onGnavNavigate = { url -> main.post { navigateGnav(url) } },
     )
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -274,10 +288,20 @@ class CarDashboardView(
     private var lastPlaying = false
     private var lastNotificationsVersion = 0
 
+    /** Load a GNav URL, unless the view already shows it (see [gnavUrl]). Main thread. */
+    private fun navigateGnav(url: String) {
+        if (gnavUrl == url) return
+        gnavUrl = url
+        gnavView.loadUrl(url)
+    }
+
+    private fun hideYouTube() { youTubeOverlay.hide() }
+
     init {
         addView(webView)
-        addView(homeOverlay)
+        addView(gnavView)
         addView(youTubeView)
+        addView(homeOverlay)
         AppsWebView.loadDashboard(webView)
         bridge.start()
         onAppsNote("Web dashboard opened")
@@ -300,7 +324,13 @@ class CarDashboardView(
     fun release() {
         scope.cancel()
         bridge.stop()
+        youTubeOverlay.release()
+        gnavOverlay.release()
+        gnavUrl = null
         youTubeView.release()
+        gnavView.stopLoading()
+        (gnavView.parent as? ViewGroup)?.removeView(gnavView)
+        gnavView.destroy()
         DashboardHttpServer.stop()
         webView.stopLoading()
         (webView.parent as? ViewGroup)?.removeView(webView)

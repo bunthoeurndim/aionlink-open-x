@@ -36,7 +36,10 @@ import java.net.URL
  * line, and a scrolling results list with thumbnails. In landscape (the car
  * virtual display is 1920x960, and the phone preview can rotate) it becomes
  * two-pane — player left, results right — via [relayout]; portrait stays stacked.
- * The host puts this view on top of the WebView with a left margin that leaves the
+ * The host puts this view on top of the WebView inside the dashboard's fitted stage
+ * (right of the rail, below the top chrome), positioned by [StageOverlay] from a rect
+ * the page passes over the bridge — the rail stays visible and tappable beside it, so
+ * the user can jump to another menu while a video plays and come back to it.
  *
  * Hiding the view never stops playback: [YouTubeSession] keeps the ExoPlayer, the
  * PlayerView is detached (audio continues), and showing the view again re-attaches

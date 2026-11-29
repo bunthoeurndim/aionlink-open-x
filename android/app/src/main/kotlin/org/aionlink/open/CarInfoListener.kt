@@ -58,6 +58,22 @@ class CarInfoListener : NotificationListenerService() {
         }
         fun next() = controller?.transportControls?.skipToNext()
         fun previous() = controller?.transportControls?.skipToPrevious()
+
+        /**
+         * Play the media session queue row at [index] (the dashboard Media page's queue
+         * tap, via DashboardBridge.mediaPlayIndex). False when there is no queue, the
+         * row is out of range, or the session refuses the jump — the page treats the
+         * result as the answer, so a silent no-op is not an option here.
+         */
+        fun playQueueIndex(index: Int): Boolean {
+            val c = controller ?: return false
+            val items = c.queue ?: return false
+            if (index !in items.indices) return false
+            return try {
+                c.transportControls.skipToQueueItem(items[index].queueId)
+                true
+            } catch (_: Exception) { false }
+        }
         fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
 
         /** The media session's queue, if it shares one, with the active row's index; null otherwise. */

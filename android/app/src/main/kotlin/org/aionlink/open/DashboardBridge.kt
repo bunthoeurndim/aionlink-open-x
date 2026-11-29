@@ -34,9 +34,10 @@ import java.io.ByteArrayOutputStream
  * object it talks to, through the `window.AndroidBridge` the page wraps as PhoneBridge.
  *
  * Only the local dashboard page ever sees it: the dashboard WebView pins its main frame
- * to the local file (AppsWebView), so no third-party page can load there, and the pages
- * the dashboard opens (YouTube, Maps, …) run in the dashboard's own iframe, which is a
- * different origin and cannot reach the bridge. The bridge exposes reads and media
+ * to the local file (AppsWebView), so no third-party page can load there. The pages the
+ * dashboard opens run in the dashboard's own iframe, a different origin that cannot reach
+ * the bridge — and Maps and YouTube run in their own native views with NO bridge at all
+ * (AppsWebView.createGnavWebView, YouTubeScreenView). The bridge exposes reads and media
  * controls only — it never runs code, opens the car session, or touches the car.
  *
  * Methods are synchronous getters returning JSON, because the page polls them every few
@@ -53,10 +54,17 @@ class DashboardBridge(
     private val onExitPreview: () -> Unit = {},
     /** Open a URL as the WebView's main document, without the bridge (dashboard browser). */
     private val onOpenBrowser: (String) -> Unit = {},
-    /** Show the native YouTube screen (branch feature/native-youtube). */
-    private val onShowYouTube: () -> Unit = {},
+    /** Show the native YouTube screen (branch feature/native-youtube), embedded in the
+     * dashboard's fitted stage at the rect the page passes (CSS px == dp: x, y, w, h). */
+    private val onShowYouTube: (Double, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     /** Hide the native YouTube screen; playback continues as audio. */
     private val onHideYouTube: () -> Unit = {},
+    /** Show the native GNav WebView (full Google Maps page) at the rect the page passes. */
+    private val onShowGnav: (Double, Double, Double, Double) -> Unit = { _, _, _, _ -> },
+    /** Hide the native GNav WebView (the page keeps its place while hidden). */
+    private val onHideGnav: () -> Unit = {},
+    /** Navigate the native GNav WebView to a full google.com/maps URL. */
+    private val onGnavNavigate: (String) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
@@ -170,6 +178,15 @@ class DashboardBridge(
     @JavascriptInterface fun mediaNext() = CarInfoListener.next()
     @JavascriptInterface fun mediaPrev() = CarInfoListener.previous()
     @JavascriptInterface fun mediaSeek(seconds: Int) = CarInfoListener.seekTo(seconds.coerceAtLeast(0) * 1000L)
+
+    /**
+     * Play the media session queue row at [i]. False when there is no queue or the
+     * row is out of range — the page's PhoneBridge.playIndex treats the result as
+     * the answer, so a void return used to read as "nothing happened" for every
+     * queue tap (the same void-returns-false trap [dial] had below).
+     */
+    @JavascriptInterface
+    fun mediaPlayIndex(i: Int): Boolean = CarInfoListener.playQueueIndex(i)
 
     /**
      * Recent phone notifications, newest first: [{id, app, pkg, sender, text, when}].
@@ -394,15 +411,21 @@ class DashboardBridge(
         } catch (_: Exception) { false }
     }
 
-    /** Open the phone's dialer with the number typed on the dashboard keypad. */
+    /**
+     * Open the phone's dialer with the number typed on the dashboard keypad.
+     * Returns true when the dialer was opened: the page's dialNumber wraps the
+     * result in `!!`, so a void return read as false and the page toasted
+     * "Couldn't open the phone dialer" even though ACTION_DIAL had fired.
+     */
     @JavascriptInterface
-    fun dial(number: String) {
+    fun dial(number: String): Boolean {
         val digits = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-        if (digits.isBlank()) return
-        try {
+        if (digits.isBlank()) return false
+        return try {
             appContext.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { }
+            true
+        } catch (_: Exception) { false }
     }
 
     /** True only in the on-phone preview; the car dashboard is never a preview. */
@@ -423,17 +446,43 @@ class DashboardBridge(
     }
 
     /**
-     * Native YouTube screen (branch feature/native-youtube): the dashboard YouTube tile
-     * calls [ytShow] instead of loading youtube.com in a frame — YouTube refuses framing
-     * and the Materialious/Piped frontends kept failing. The screen is a native view on
-     * top of the WebView; the rail stays visible beside it on the car, and hiding the
-     * screen never stops playback (audio continues, video resumes on return).
+     * Native YouTube screen (branch feature/native-youtube): the dashboard's YouTube rail
+     * item calls [ytShow] with the rect the page passes (CSS px == dp), so the screen
+     * sits embedded in the dashboard's fitted stage — right of the rail, below the top
+     * chrome — instead of covering the whole display. The rail stays visible and
+     * tappable beside it, so the user can jump to another menu while a video plays.
+     * Hiding the screen never stops playback (audio continues, video resumes on return).
+     * The GNav screen below is the same pattern for the full Google Maps page.
      */
     @JavascriptInterface fun ytAvailable(): Boolean = true
 
-    @JavascriptInterface fun ytShow() = onShowYouTube()
+    /** Show the native YouTube screen embedded in the stage at (x, y, w, h) in dp. */
+    @JavascriptInterface
+    fun ytShow(x: Double, y: Double, w: Double, h: Double) = onShowYouTube(x, y, w, h)
 
     @JavascriptInterface fun ytHide() = onHideYouTube()
+
+    /**
+     * GNav (build 61): the full google.com/maps page in its OWN separate WebView
+     * (AppsWebView.createGnavWebView) — the framed output=embed iframe answered
+     * ERR_BLOCKED_BY_RESPONSE in the car's WebView. That view has NO JavascriptInterface:
+     * these methods only position it and tell it where to go; Google never sees the
+     * bridge. The rect is the stage's viewable area (right of the rail, below the top
+     * chrome, above the bottom stack), in CSS px == dp, re-sent from the page's fit()
+     * while GNav is open. Google draws its own blue dot from the geolocation the
+     * native view grants it, and its own place cards / Directions — the dashboard
+     * keeps only its Find-a-place pill, Directions sheet and Your-location pill.
+     */
+    @JavascriptInterface
+    fun gnavShow(x: Double, y: Double, w: Double, h: Double) = onShowGnav(x, y, w, h)
+
+    @JavascriptInterface fun gnavHide() = onHideGnav()
+
+    @JavascriptInterface
+    fun gnavNavigate(url: String) {
+        if (url.isBlank()) return
+        onGnavNavigate(url)
+    }
 
     private fun deviceName(): String {
         val named = try {

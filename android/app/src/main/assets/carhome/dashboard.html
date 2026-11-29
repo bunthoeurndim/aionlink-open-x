@@ -15,8 +15,9 @@
   The map is the REAL Ferrostar bundle (ferrostar-bundle.js) with the
   CUSTOM Night Map style in ./style.json (derived from OpenFreeMap DARK).
   Weather photos live in ./weather/wx-*.webp (10 conditions).
-  YouTube while driving is allowed: the YouTube tile and rail item call
-  ytShow() with no parked lock.
+  YouTube while driving is allowed: the YouTube rail item calls
+  ytShow(rect) with no parked lock, and the native screen sits
+  embedded in the stage (right of the rail, below the top chrome).
 -->
 
 <html lang="en">
@@ -86,6 +87,8 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    so a map inside the scaled stage pans/zooms with the wrong maths (at
    phone scale a full swipe moved the map ~1/5 of the swipe); in this
    untransformed layer the drag maths is exact. */
+.map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; overflow:hidden; }
+.map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #ferrostarMap{ position:absolute; inset:0; display:block; width:100%; height:100%; z-index:1; }
 #ferrostarMap canvas{ width:100%; height:100%; border:0; display:block; }
 #ferroCore{ display:none; }
@@ -360,35 +363,20 @@ body.rail-labels .eta-chip{ left:1292px; }
   max-width:80%; text-align:center; box-shadow:0 14px 30px rgba(0,0,0,.3); }
 .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
-/* GNav screen — Google Maps (the keyless embed endpoint, the
-   only Google map Google allows inside a frame: the full web
-   page answers X-Frame-Options: SAMEORIGIN and showed as a
-   broken page on the phone — see the GNav script note) in a
-   frame inset to the stage's viewable area, with the
-   dashboard's Google-style chrome over it: floating dark "Find a place" pill,
-   "Your location" pill, Directions sheet with Drive / Two-wheeler /
-   Walk as big blue circles and Public transport as an outlined
-   row. The map, the searched place and the routes are Google's
-   own, drawn by the embed (see the GNav script note). The frame lives in its own
-   fixed layer (.gnav-map-fixed, z-1) OUTSIDE the scaled stage —
-   the layer is positioned by fit() to the stage box exactly like
-   the Home map layer, and fit() insets the frame INSIDE the layer
-   to the viewable area (right of the rail, below this top chrome
-   band) and scales it with the stage — the frame is laid out at
-   its design size, so Google's map renders at the dashboard's own
-   scale on every screen instead of native size — because Google anchors its own search box and
-   directions panel at the frame's top-left: at the stage corner
-   that panel hid behind the rail and the pill. This section is
-   only the chrome: it is transparent and
-   pointer-transparent except for its own controls, so touches
-   elsewhere fall through the stage to the frame beneath. The
-   frame is sandboxed without popup/top-navigation permission, so
-   Google's "Open app" button cannot hand over to the native app,
-   and every maps deeplink in this page is intercepted (see the
-   GNav script note). The rail (z-40) stays on top; floating
-   elements offset past it like the other Home chrome. */
-.gnav-map-fixed{ position:fixed; left:0; top:0; z-index:1; overflow:hidden; background:#17181a; }
-.gnav-frame{ position:absolute; left:0; top:0; width:100%; height:100%; border:0; display:block; background:#17181a; transform-origin:0 0; }
+/* GNav screen — Google Maps in its OWN native WebView (build 61):
+   the framed embed is gone — Google answers it ERR_BLOCKED_BY_RESPONSE
+   in the car's WebView, and the full page refuses framing outright
+   (X-Frame-Options: SAMEORIGIN). The native view sits ABOVE this page
+   in the FrameLayout, in a rect this page passes to native (see
+   stageViewRect): right of the rail, below the top chrome band, above
+   the bottom stack. This CSS is only the dashboard's own chrome around
+   that rect — the floating "Find a place" pill on top, the "Your
+   location" pill and Directions button/sheet along the bottom — plus
+   the screen that hides the Home chrome while GNav is open. Google's
+   own page draws its search box, blue dot, place cards and Directions
+   inside its rect; this page does not duplicate any of them. The rail
+   (z-40) stays on top; floating elements offset past it like the other
+   Home chrome. */
 .gnav-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:transparent; }
 #gnavScreen{ pointer-events:none; }
 #gnavScreen .gnav-search, #gnavScreen .gnav-side, #gnavScreen .gnav-loc,
@@ -443,36 +431,6 @@ body.rail-labels .gnav-bottom{ left:324px; }
 .gnav-dirbtn{ display:inline-flex; align-items:center; gap:12px; background:#1a56db; color:#fff;
   border-radius:999px; padding:18px 28px; font-size:22px; font-weight:800;
   box-shadow:0 14px 34px rgba(0,0,0,.45); }
-/* Place card — the dashboard's own, standing at the frame's
-   top-left where Google's embed card appears after a search.
-   Google's in-frame card cannot be used: its Directions button
-   (the small blue diamond beside "Open in Maps") is a new-tab
-   link, and the frame's sandbox — the same one that blocks the
-   Maps app deeplink — grants no popup permission, so the
-   browser swallows taps on it (see the GNav script note). This
-   card is real dashboard chrome, so its Directions button
-   works: it opens the sheet with the destination filled in and
-   routes at once. It is shown only for a place the dashboard
-   itself searched for and geocoded; the frame then shows the
-   pin view (a coordinates query), which draws no card of
-   Google's own, so the two never stack. */
-.gnav-place{ position:absolute; top:146px; left:176px; z-index:3; max-width:660px;
-  display:flex; align-items:center; gap:18px;
-  background:rgba(23,24,28,.96); border:1px solid var(--line); border-radius:24px;
-  padding:20px 22px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
-body.rail-labels .gnav-place{ left:340px; }
-.gnav-place .gp-main{ flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
-.gnav-place .gp-name{ font-size:27px; font-weight:800; color:#fff;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gnav-place .gp-addr{ font-size:19px; font-weight:600; color:var(--mut);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.gnav-place .gp-dir{ flex:none; display:inline-flex; align-items:center; gap:10px;
-  background:#1a56db; color:#fff; border-radius:999px; padding:14px 22px;
-  font-size:20px; font-weight:800; }
-.gnav-place .gp-dir .gp-dir-ic{ display:flex; flex:none; }
-.gnav-place .gp-x{ flex:none; width:44px; height:44px; border-radius:50%;
-  background:rgba(255,255,255,.07); color:var(--mut); font-size:18px;
-  display:flex; align-items:center; justify-content:center; }
 /* Directions sheet — the screenshot's bottom sheet: dark panel,
    centred title, three big blue mode circles, then Public
    transport as a centred label over outlined circles. Origin and
@@ -1013,27 +971,6 @@ body.rail-labels .test-panel{ left:324px; }
              small at the map's bottom edge at any bearing. -->
   </div>
 
-<!-- GNav frame layer: a SECOND fixed layer, above the Home map
-     layer and below the stage, positioned by fit() to the same
-     stage box. Inside it, fit() insets the frame to the viewable
-     area — right of the rail, below the GNav top chrome — so the
-     embed's own top-left corner is fully on screen, never hidden
-     behind the rail or the pill. It holds Google Maps in a frame
-     via the keyless embed endpoint (see the GNav CSS/script
-     notes: the FULL web page cannot be framed at all — Google
-     answers it with X-Frame-Options: SAMEORIGIN, and the frame
-     showed Chrome's broken-page icon on the phone). The frame
-     is sandboxed WITHOUT allow-popups and WITHOUT
-     allow-top-navigation, so Google's "Open app" button cannot
-     hand over to the native Maps app. Hidden except while the
-     GNav screen is open; its src is set on first open. -->
-<div class="gnav-map-fixed" id="gnavFixed" hidden>
-        <iframe class="gnav-frame" id="gnavFrame" title="Google Maps" loading="lazy"
-          sandbox="allow-scripts allow-same-origin allow-forms"
-          allow="geolocation; fullscreen"
-          referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
-</div>
-
 <div class="stage-wrap" id="stageWrap">
   <div class="stage" id="stage">
     <div class="dash rail-icons" id="dash">
@@ -1140,22 +1077,18 @@ body.rail-labels .test-panel{ left:324px; }
         <span class="bp" id="bpLink">Bridge</span>
       </div>
 
-      <!-- GNav screen: Google Maps (the keyless embed — the full
-           web page refuses framing, X-Frame-Options: SAMEORIGIN,
-           and showed as a broken page on the phone; see the GNav
-           script note) fills the stage's viewable area, in the
-           #gnavFixed layer under this chrome, the frame inset
-           right of the rail and below the top chrome so the
-           embed's own top-left corner stays fully visible. This
-           chrome is the dashboard's own: a floating "Find a
-           place" pill on top and a Directions sheet along the
-           bottom offering Drive / Two-wheeler / Walk / Public
-           transport, both driving the embed in the frame (search
-           via q=, routes via saddr/daddr). There is NO "Open
-           app" button here and the frame is sandboxed without
-           popup/top-navigation permission, so the Google Maps app
-           deeplink cannot fire. Hidden until the rail's GNav item
-           is tapped; the frame's src is set on first open. -->
+      <!-- GNav screen: Google Maps in its own native WebView (build
+           61 — the framed embed answered ERR_BLOCKED_BY_RESPONSE on
+           the phone). The native view sits above this page in a rect
+           this page passes to native: right of the rail, below the
+           top chrome, above the bottom stack — so this chrome (the
+           "Find a place" pill on top, "Your location" pill and
+           Directions sheet along the bottom) stays visible and
+           tappable around it. Google's page handles its own search
+           box, blue dot, place cards and Directions inside its
+           rect; the dashboard does not duplicate them. Hidden until
+           the rail's GNav item is tapped; the native view is shown
+           on first open. -->
       <section class="gnav-screen" id="gnavScreen" hidden aria-label="GNav — Google Maps">
         <div class="gnav-note" id="gnavNote" hidden>Loading Google Maps…</div>
         <div class="gnav-top">
@@ -1169,23 +1102,6 @@ body.rail-labels .test-panel{ left:324px; }
             <span class="gnav-chip"><span class="g-dot"></span>GNav · Google Maps</span>
             <button class="gnav-close" id="gnavClose" type="button">Back to Home</button>
           </div>
-        </div>
-        <!-- Place card: the dashboard's own card for the place a
-             search found, standing at the frame's top-left where
-             Google's embed card would appear. Google's card is
-             not used — its Directions button is a new-tab link
-             the frame's sandbox (the deeplink block) silently
-             swallows, so taps on it did nothing. This card's
-             Directions button is dashboard chrome and works: it
-             opens the sheet with the destination filled in and
-             routes at once. Filled and shown by gnavSearch. -->
-        <div class="gnav-place" id="gnavPlace" hidden>
-          <div class="gp-main">
-            <span class="gp-name" id="gnavPlaceName"></span>
-            <span class="gp-addr" id="gnavPlaceAddr"></span>
-          </div>
-          <button class="gp-dir" id="gnavPlaceDir" type="button"><span class="gp-dir-ic" id="gnavPlaceDirIc"></span>Directions</button>
-          <button class="gp-x" id="gnavPlaceX" type="button" aria-label="Dismiss place">✕</button>
         </div>
         <div class="gnav-bottom">
           <button class="gnav-loc" id="gnavLoc" type="button">
@@ -1366,9 +1282,9 @@ body.rail-labels .test-panel{ left:324px; }
            v0.5.1): prototype tile grid; tapping a tile opens the
            site in a separate in-page WebView frame that never gets
            the phone bridge (the bridge lives only on this local
-           page). YouTube opens the native player (no frame, no URL
-           box) and plays while driving; the other tiles keep their
-           URL box. -->
+           page). The tiles keep their URL box. YouTube is not a
+           tile here any more (build 61): it is its own rail menu
+           and opens the native screen embedded in the stage. -->
       <section class="full-screen" id="appsScreen" hidden aria-label="Apps and web">
         <div class="fs-inner">
           <div class="fs-head">
@@ -1379,12 +1295,6 @@ body.rail-labels .test-panel{ left:324px; }
             </div>
           </div>
           <div class="app-grid" id="appGrid">
-            <button class="app-tile" type="button" data-app="youtube">
-              <span class="a-ic" style="background:#e5484d" id="appIcYt"></span>
-              <span class="a-t">YouTube</span>
-              <span class="a-s">Native player — no account, plays while driving</span>
-              <span class="a-badge">Plays while driving</span>
-            </button>
             <button class="app-tile" type="button" data-app="maps">
               <span class="a-ic" style="background:var(--grn)" id="appIcMaps"></span>
               <span class="a-t">Web Maps</span>
@@ -2031,50 +1941,6 @@ body.rail-labels .test-panel{ left:324px; }
       mf.style.left=left+'px'; mf.style.top=top+'px';
       mf.style.width=w+'px'; mf.style.height=h+'px';
       mf.style.right='auto'; mf.style.bottom='auto';
-      /* GNav's map layer rides the same box (see .gnav-map-fixed):
-         same position and size every pass, hidden or not, so it is
-         already exactly under the stage when GNav opens. */
-      var gf=$('gnavFixed');
-      if(gf){
-        gf.style.left=left+'px'; gf.style.top=top+'px';
-        gf.style.width=w+'px'; gf.style.height=h+'px';
-        gf.style.right='auto'; gf.style.bottom='auto';
-        /* The frame INSIDE the layer is inset to the viewable
-           area. Google's page anchors its own search box and its
-           directions / place panel at the frame's TOP-LEFT corner;
-           when the frame started at the stage corner, that panel
-           sat hidden behind the rail on the left and the
-           dashboard's own "Find a place" pill on top — only
-           slivers of it peeked out. So the frame starts right of
-           the rail (160 design px, 324 with rail labels — the
-           same clearance the GNav chrome uses) and below the top
-           chrome band (130 design px: the pill's 30 top + 84
-           height + a gap). The layer's dark background fills the
-           strips outside the frame.
-           The frame is laid out at its DESIGN size — the inset
-           area of the 1920x960 stage — and scaled by this pass's
-           s, exactly like the stage itself. Google lays out its
-           map, labels, pin and controls for the frame's layout
-           size, so when the frame was sized in screen px the map
-           rendered at native size on every screen: on the car
-           screen (s=1) that happened to match, but on a portrait
-           phone (s around 0.21) Google drew a full phone-sized
-           map inside a dashboard shrunk to a fifth — giant
-           labels, a giant pin, hardly any map (Naomi,
-           2026-11-29: "it's too big"). At design size + scale(s)
-           the rendered footprint is the same inset box as
-           before, but Google's content is drawn at the
-           dashboard's own scale on every screen. */
-        var gfr=$('gnavFrame');
-        if(gfr){
-          var insetX=document.body.classList.contains('rail-labels')? 324:160;
-          var insetY=130;
-          gfr.style.left=(insetX*s)+'px'; gfr.style.top=(insetY*s)+'px';
-          gfr.style.width=Math.max(50, DESIGN_W-insetX)+'px';
-          gfr.style.height=Math.max(50, DESIGN_H-insetY)+'px';
-          gfr.style.transform='scale('+s+')';
-        }
-      }
       /* Ferrostar/MapLibre sizes its own canvas to its container; there
          is no oversized tile square to size on a refit. */
       var r, mr;
@@ -2120,8 +1986,13 @@ body.rail-labels .test-panel{ left:324px; }
     /* Ferrostar/MapLibre owns the map transform; there is no
        preview state to clear on a refit. */
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
-      corrected:corrected, stageW:W, stageH:H, mode:'fixed' };
+      corrected:corrected, stageW:W, stageH:H, mode:'fixed', stageLeft:left, stageTop:top };
     renderFitInfo();
+    /* The native views (GNav, YouTube) live outside this page, in rects
+       computed from this fit — re-send the rect whenever the fit moves
+       while one of them is open (rotation, rail-style change, resize),
+       so the native view keeps hugging the stage. */
+    sendNativeViewRects();
     if(map){ try { map.resize(); } catch(e){} }
     updateRailHint();
   }
@@ -2187,6 +2058,7 @@ body.rail-labels .test-panel{ left:324px; }
     prev:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg>',
     next:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.5v13l10.5-6.5z"/></svg>',
     play:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    youtube:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.4l4.8 2.6-4.8 2.6z" fill="currentColor" stroke="none"/></svg>',
     pause:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>',
     target:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
     rotL:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.7L3 8"/><path d="M3 3v5h5"/></svg>',
@@ -2263,11 +2135,21 @@ body.rail-labels .test-panel{ left:324px; }
       return false;
     },
     openBrowser: function(url){ if (nativeBridge && nativeBridge.openBrowser) return !!nativeBridge.openBrowser(url); return false; },
+    /* GNav's native view (build 61): the dashboard passes the rect the
+       view must sit in (CSS px == dp on Android) and the full-page
+       Google Maps URLs; the view itself is a separate unbridged
+       WebView that never sees AndroidBridge. */
+    gnavShow: function(x, y, w, h){ if (nativeBridge && nativeBridge.gnavShow){ try { nativeBridge.gnavShow(x, y, w, h); return true; } catch(e){} } return false; },
+    gnavHide: function(){ if (nativeBridge && nativeBridge.gnavHide){ try { nativeBridge.gnavHide(); } catch(e){} } },
+    gnavNavigate: function(url){ if (nativeBridge && nativeBridge.gnavNavigate){ try { nativeBridge.gnavNavigate(url); return true; } catch(e){} } return false; },
     /* Native YouTube screen + preview exit (real bridge methods, same
        shape as build 59): the YouTube tile/rail item calls ytShow(),
        the rail ✕ button calls exitPreview() in the phone preview. */
     ytAvailable: function(){ if (nativeBridge && nativeBridge.ytAvailable) { try { return !!nativeBridge.ytAvailable(); } catch(e){} } return false; },
-    ytShow: function(){ if (nativeBridge && nativeBridge.ytShow) nativeBridge.ytShow(); },
+    /* YouTube is embedded in the stage too (build 61): the rail tap
+       passes the rect the native screen must sit in, same geometry
+       as GNav's (right of the rail, below the top chrome). */
+    ytShow: function(x, y, w, h){ if (nativeBridge && nativeBridge.ytShow){ try { nativeBridge.ytShow(x, y, w, h); return true; } catch(e){} } return false; },
     ytHide: function(){ if (nativeBridge && nativeBridge.ytHide) nativeBridge.ytHide(); },
     isPreview: function(){ if (nativeBridge && nativeBridge.isPreview) { try { return !!nativeBridge.isPreview(); } catch(e){} } return false; },
     exitPreview: function(){ if (nativeBridge && nativeBridge.exitPreview) nativeBridge.exitPreview(); },
@@ -2352,6 +2234,7 @@ body.rail-labels .test-panel{ left:324px; }
     home:{name:'Home', icon:'home'},
     nav:{name:'GNav', icon:'pin'},
     media:{name:'Media', icon:'media'},
+    youtube:{name:'YouTube', icon:'youtube'},
     radio:{name:'Radio & Podcasts', icon:'radio'},
     phone:{name:'Phone', icon:'phone'},
     calendar:{name:'Calendar', icon:'cal'},
@@ -2363,14 +2246,16 @@ body.rail-labels .test-panel{ left:324px; }
     status:{name:'Phone Status', icon:'status'},
     settings:{name:'Settings', icon:'settings'}
   };
-  /* Default order (Naomi's pick): Home, GNav, Media, Phone, Weather,
-     Nearby Places, Apps & Web (middle), Radio & Podcasts,
-     Notifications, Voice, Calendar, Phone Status; Settings is
-     pinned last and never takes part in reordering. (Messages was
-     removed entirely — not wanted in the rail, the editor, or the
-     defaults. Apps & Web was removed by mistake in v0.5.1 and is
-     restored here, in the middle, as approved.) */
-  var DEFAULT_ORDER=['home','nav','media','phone','weather','nearby','apps','radio','alerts','voice','calendar','status'];
+  /* Default order (Naomi's pick, build 61): Home, GNav, Media,
+     YouTube, Phone, Weather, Nearby Places, Apps & Web (middle),
+     Radio & Podcasts, Notifications, Voice, Calendar, Phone Status;
+     Settings is pinned last and never takes part in reordering.
+     (Messages was removed entirely — not wanted in the rail, the
+     editor, or the defaults. Apps & Web was removed by mistake in
+     v0.5.1 and is restored here, in the middle, as approved.
+     YouTube is its own rail menu again, as in build 59 — not a
+     tile inside Apps & Web.) */
+  var DEFAULT_ORDER=['home','nav','media','youtube','phone','weather','nearby','apps','radio','alerts','voice','calendar','status'];
   var PINNED_LAST='settings';
   /* Menu order and the last open screen come back from the
      saved session (see the persistence section): a reload
@@ -2452,104 +2337,136 @@ body.rail-labels .test-panel{ left:324px; }
   }
   rail.addEventListener('scroll', updateRailHint);
   buildRail();
-  /* ---------- GNav: the second map app — Google Maps, embed endpoint ----------
+  /* ---------- GNav: the second map app — Google Maps, full page ----------
      Home is this page's own map and stays exactly as it is. GNav is
-     a real screen inside the dashboard whose map is Google Maps in
-     a frame, driven by the dashboard's own chrome: a floating
-     "Find a place" pill and a Directions sheet carrying Drive /
-     Two-wheeler / Walk / Public transport.
-
-     GNav has been four things across builds. First Google's
-     keyless output=embed frame. Then the dashboard's own Leaflet
-     map wearing Google-style chrome. Then the FULL Google Maps
-     web page (google.com/maps), because Naomi's Samsung Browser
-     screenshot showed that page doing everything asked for —
+     a real screen inside the dashboard whose map is the FULL Google
+     Maps web page (google.com/maps) — because Naomi's Samsung Browser
+     screenshot showed that page doing everything asked for:
      long-press pin drops with place cards (Directions / Start /
      Save / Share), tap-a-place cards, search with Directions,
-     one-finger pan. But that is the page as a browser TAB: inside
-     a frame Google refuses to serve it. The response headers for
-     www.google.com/maps carry "X-Frame-Options: SAMEORIGIN"
-     (verified live), so the framed navigation is blocked and the
-     frame rendered Chrome's broken-page icon on Naomi's phone —
-     the "broken link" in her 2026-11-29 video. A page cannot
-     talk its way around a framing refusal, so GNav is back on
-     the one endpoint Google serves FOR framing, the keyless
-     embed (output=embed), and the dashboard chrome supplies the
-     interactions the embed leaves out, through the embed's own
-     URL modes:
-       plain view / your location: ?ll=<lat>,<lng>&z=14
-       search:                     ?q=<place>
-       directions:                 ?saddr=<from>&daddr=<to>&dirflg=<mode>
-     The map, the searched place's pin and the drawn routes are
-     Google's own. What the embed cannot restore is the full
-     page's in-frame place cards and long-press pin drops — those
-     exist only on the page Google will not frame.
+     one-finger pan, and its own blue dot.
 
-     The embed does draw a small place card of its own for a
-     searched place — and its Directions button (the small blue
-     diamond beside "Open in Maps", top-left of the frame) is
-     dead by construction: inside the frame it is a link that
-     opens the route in a NEW TAB, and the sandbox below grants
-     no popup permission — the very permission whose absence
-     blocks the Maps app deeplink — so the browser swallows the
-     tap and nothing at all happens (Naomi, 2026-11-29: "Why
-     this direction button can't be clicked?"). The frame is
-     cross-origin, so this page cannot see, intercept or repair
-     clicks inside it, and the sandbox cannot be relaxed for
-     that one button without opening the deeplink too. So a
-     search now also geocodes the place (Nominatim, as elsewhere
-     in this page): when a result comes back, the frame swaps to
-     the pin view at the place's coordinates — a coordinates
-     query, which draws no card of Google's — and the dashboard
-     shows its OWN place card at the same top-left spot, whose
-     Directions button is real chrome: it fills the sheet's
-     destination with the place and routes at once. If geocoding
-     fails, the embed's own search (and its card) stays as it
-     was, and the sheet still pre-fills the searched name. A
-     place tapped inside the map still raises Google's card —
-     the page cannot know which place was tapped across the
-     frame boundary — but the dashboard's Directions button and
-     sheet remain the working route from there.
+     The full page CANNOT live in a frame: Google answers it with
+     X-Frame-Options: SAMEORIGIN, and the keyless output=embed frame
+     this screen used before answered ERR_BLOCKED_BY_RESPONSE in the
+     car's WebView (Naomi's screenshot, build 60). So GNav now runs
+     in its OWN separate native WebView (AppsWebView.createGnavWebView):
+     JavaScript on, DOM storage on, mobile user agent, NO
+     JavascriptInterface — the bridge is never exposed to Google —
+     a WebViewClient that rewrites intent:// links to https and keeps
+     navigation inside the view, and a WebChromeClient that grants
+     geolocation, so Google draws its own real blue dot.
 
-     The Google Maps app deeplink stays BLOCKED, three ways:
-     1. The frame is sandboxed WITHOUT allow-popups and WITHOUT
-        allow-top-navigation, so nothing inside Google's page —
-        its "Open app" button included — can pop a new window,
-        navigate this page away, or fire an intent at the phone.
-     2. GNav itself never calls window.open or the bridge browser
-        with a maps URL; the only URLs it ever sets are
-        google.com/maps embed URLs in its own frame.
-     3. Any link clicked anywhere in this page whose href is a
-        maps deeplink (intent:, geo:, comgooglemaps:,
-        maps.app.goo.gl, or a google.com/maps page) is
-        intercepted: the click is cancelled and the place is
-        shown inside GNav instead. window.open is guarded the
-        same way.
-     The frame lives in its own fixed layer (#gnavFixed,
-     positioned by fit() like the Home map layer) under the GNav
-     chrome; fit() insets the frame inside that layer to the
-     viewable area — right of the rail and below the top chrome
-     band — so the embed's own top-left corner renders fully on
-     screen instead of hidden behind the rail and the dashboard's
-     pill. Its src is set on first open only, so page load never
-     touches Google. Tapping Home (or Back) closes the screen;
-     the frame keeps its place while hidden. */
+     The native view sits ABOVE this page in the FrameLayout, in a
+     rect this page passes to native (stageViewRect, re-sent from
+     fit() whenever the fit moves while GNav is open): right of the
+     rail, below the top chrome band, above the bottom stack (the
+     rect's bottom inset is measured from the stack itself, so the
+     open Directions sheet shrinks the view instead of hiding
+     under it). The dashboard keeps its own "Find a place" pill,
+     Directions sheet and "Your location" pill around that rect;
+     they call gnavNavigate(url) with the full-page URLs:
+       plain view / your location: /@<lat>,<lng>,14z
+       search:                     /search/<place>
+       directions:                 /dir/?api=1&origin=..&destination=..&travelmode=..
+     What the full page handles itself — its own search box, its own
+     blue dot, its own place cards and Directions — this page does
+     NOT duplicate: the dashboard's own place card is gone (it stood
+     inside the native rect, where the native view would cover it),
+     and the Directions sheet closes on Go so the route is visible
+     in the full rect. The geocode behind a search (Nominatim, as
+     elsewhere in this page) still runs: it feeds the sheet's
+     pre-fill and precise routing, not a card.
+
+     The Google Maps app deeplink stays BLOCKED: the native view's
+     client rewrites intent:// to https, and any maps deeplink
+     clicked in THIS page (intent:, geo:, comgooglemaps:,
+     maps.app.goo.gl, or a google.com/maps page) is intercepted:
+     the click is cancelled and the place is shown inside GNav
+     instead. window.open is guarded the same way. Tapping Home
+     (or Back) closes the screen and hides the native view; the
+     view keeps its place while hidden. */
   var GNAV_WEB='https://www.google.com/maps';
-  /* The embed's travel modes: the dirflg values of the classic
-     maps URL. Two-wheeler has no flag of its own, so it rides
-     the bicycling profile, as the first embed build did. */
-  var GNAV_DIRFLG={ drive:'d', two:'b', walk:'w', transit:'r' };
+  /* The full page's travel modes (dir/?api=1). Two-wheeler has no
+     mode of its own, so it rides the bicycling profile, as the
+     embed build did. */
+  var GNAV_TRAVELMODE={ drive:'driving', two:'bicycling', walk:'walking', transit:'transit' };
   var gnavMode='drive', gnavLoaded=false;
-  /* The place the current GNav card is about: set by every
+  /* The place the current GNav search is about: set by every
      search, geocoded when Nominatim answers (see the section
      note). lat/lng stay null until then; the name alone still
      lets the Directions sheet pre-fill its destination. */
   var gnavPlace=null;
-  /* Bumped by every frame load GNav requests, so a slow geocode
-     answer can tell whether the frame has since been asked for
+  /* Bumped by every navigation GNav requests, so a slow geocode
+     answer can tell whether the view has since been asked for
      something else (a route, a re-centre) and must not be
      swapped back to a pin view over the top of it. */
-  var gnavFrameSeq=0;
+  var gnavNavSeq=0;
+  /* Last full-page URL sent to the native view (test hook), and the
+     last rects sent for the native views (dedupe: fit() re-sends
+     only when the rect moved). */
+  var gnavLastUrl='';
+  var lastGnavRect=null, lastYtRect=null;
+  /* ---------- Native-view rects: this page owns the geometry ----------
+     GNav and YouTube are native views above this page, so the page —
+     the only side that knows the fitted stage box — passes each one
+     its rect in CSS px (on Android 1 CSS px == 1 dp, so native uses
+     the numbers directly as dp). The rect is the stage's viewable
+     area: right of the rail (160 design px, 324 with rail labels),
+     below the top chrome band (130 design px: the pill's 30 top +
+     84 height + a gap), stopping bottomInset design px above the
+     stage's bottom edge (GNav: above its bottom stack, measured;
+     YouTube: to the bottom edge, 0). fit() re-sends the rect of
+     whichever native view is open whenever the fit moves, so the
+     view keeps hugging the stage across rotation, rail-style
+     change and resize. */
+  function stageViewRect(bottomInset){
+    if(!lastFit || !(lastFit.scale>0)) return null;
+    var s=lastFit.scale;
+    var insetX=document.body.classList.contains('rail-labels')? 324:160;
+    return { x:(lastFit.stageLeft||0)+insetX*s, y:(lastFit.stageTop||0)+130*s,
+             w:Math.max(50, (DESIGN_W-insetX)*s),
+             h:Math.max(50, (DESIGN_H-130-bottomInset)*s) };
+  }
+  function gnavBottomInset(){
+    /* How far the GNav native view must stop above the stage bottom:
+       the bottom stack's own top, measured in design px (the stack
+       lives in the scaled stage, so divide its rendered top by the
+       fit scale). Closed it is the Your-location pill + Directions
+       button (~170); open, the Directions sheet (~510 tall) plus
+       the pill (~610). Measured, so a font/size change cannot leave
+       the stack covered by the native view; the constants are only
+       the fallback while layout is unavailable (screen just opened). */
+    try{
+      var bb=$('gnavBottom').getBoundingClientRect();
+      var s=(lastFit && lastFit.scale>0)? lastFit.scale : 1;
+      var top=(bb.top-((lastFit && lastFit.stageTop)||0))/s;
+      if(isFinite(top) && top>0 && top<DESIGN_H) return Math.max(120, Math.ceil(DESIGN_H-top)+8);
+    }catch(e){}
+    return $('gnavSheet').hidden? 180 : 630;
+  }
+  function gnavSendRect(force){
+    if(!document.body.classList.contains('gnav-open')) return false;
+    var r=stageViewRect(gnavBottomInset()); if(!r) return false;
+    if(!force && lastGnavRect
+       && Math.abs(lastGnavRect.x-r.x)<0.5 && Math.abs(lastGnavRect.y-r.y)<0.5
+       && Math.abs(lastGnavRect.w-r.w)<0.5 && Math.abs(lastGnavRect.h-r.h)<0.5) return true;
+    lastGnavRect=r;
+    return !!PhoneBridge.gnavShow(r.x, r.y, r.w, r.h);
+  }
+  function ytSendRect(force){
+    if(currentScreen!=='youtube') return false;
+    var r=stageViewRect(0); if(!r) return false;
+    if(!force && lastYtRect
+       && Math.abs(lastYtRect.x-r.x)<0.5 && Math.abs(lastYtRect.y-r.y)<0.5
+       && Math.abs(lastYtRect.w-r.w)<0.5 && Math.abs(lastYtRect.h-r.h)<0.5) return true;
+    lastYtRect=r;
+    return !!PhoneBridge.ytShow(r.x, r.y, r.w, r.h);
+  }
+  function sendNativeViewRects(){
+    gnavSendRect(false);
+    ytSendRect(false);
+  }
   function gnavStatus(t){
     var n=$('gnavNote');
     if(t){ n.textContent=t; n.hidden=false; } else { n.hidden=true; }
@@ -2559,48 +2476,57 @@ body.rail-labels .test-panel{ left:324px; }
     return (loc.lat && loc.lng)? [loc.lat, loc.lng] : HOME_LATLNG;
   }
   /* The plain map view, centred on the phone's GPS (or Phnom
-     Penh before a fix). Centring uses ll=<lat>,<lng>, NOT
-     q=<lat>,<lng>: a q= query makes Google drop a red pin at
-     the coordinates, which reads as a searched place, not as
-     "you are here". ll= centres the map on the spot and drops
-     no pin. Honest limit: Google's keyless embed has no
-     blue-dot location layer of its own, so the embed itself
-     cannot draw a blue dot — centring without a pin is the
-     closest it gets. The real Google-style blue dot lives on
-     the Home map, which this page draws itself from the
-     phone's GPS. */
+     Penh before a fix): the full page's @lat,lng,zoom form. The
+     full page draws its own blue dot from the geolocation the
+     native view grants it — no pin, no dashboard dot needed
+     here. (The keyless embed this replaced had no blue-dot
+     layer of its own, so it centred without a pin and the
+     closest it got was no dot at all.) */
   function gnavViewUrl(){
     var ll=gnavHomeLL();
-    return GNAV_WEB+'?ll='+ll[0]+','+ll[1]+'&z=14&output=embed';
+    return GNAV_WEB+'/@'+ll[0]+','+ll[1]+',14z';
   }
-  function gnavSetFrame(url){
-    gnavFrameSeq++;
-    gnavStatus('Loading Google Maps…');
-    $('gnavFrame').src=url;
-    gnavLoaded=true;
+  function gnavNavigate(url){
+    if(!url) return;
+    gnavNavSeq++;
+    gnavLastUrl=url;
+    /* No loading pill: it sits inside the native view's rect
+       (top:140) and the native view covers it. Google's page
+       shows its own loading state; the dashboard only keeps
+       the status hidden. */
+    gnavStatus(null);
+    PhoneBridge.gnavNavigate(url);
   }
   function showGNav(){
     $('gnavScreen').hidden=false;
-    $('gnavFixed').hidden=false;
     document.body.classList.add('gnav-open');
     markRail('nav');
-    if(!gnavLoaded) gnavSetFrame(gnavViewUrl());
+    /* The native view goes up first (rect from this fit); then the
+       centre URL, once — the view keeps its place while hidden. */
+    var shown=gnavSendRect(true);
+    if(!shown){
+      gnavStatus('Google Maps needs the app native view — open this dashboard on the phone to see it.');
+    } else if(!gnavLoaded){
+      gnavNavigate(gnavViewUrl());
+      gnavLoaded=true;
+    }
     gnavRefreshBottom();
   }
   function hideGNav(){
     $('gnavScreen').hidden=true;
-    $('gnavFixed').hidden=true;
     document.body.classList.remove('gnav-open');
     gnavStatus(null);
+    PhoneBridge.gnavHide();
   }
   /* The bottom stack: the "Your location" pill is always
      visible — tapping it re-centres Google's map on the phone's
      GPS at any time, sheet open or not — while the Directions
      button swaps for the sheet itself. The searched place's pin
-     and the routes are Google's own, drawn by the embed; the
-     sheet — or the place card at the frame's top-left — is how
-     directions are asked for, the embed's own Directions
-     button being a new-tab link the sandbox leaves dead. */
+     and the routes are Google's own, drawn by the full page;
+     the sheet is how directions are asked for from the
+     dashboard side, and Google's own place card (with its
+     working Directions button) is how they are asked for from
+     the map side. */
   function gnavRefreshBottom(){
     var sheetOpen=!$('gnavSheet').hidden;
     $('gnavLoc').hidden=false;
@@ -2611,59 +2537,49 @@ body.rail-labels .test-panel{ left:324px; }
   function gnavSheet(open){
     $('gnavSheet').hidden=!open;
     gnavRefreshBottom();
+    /* The open sheet is ~510 tall: the native view must shrink to
+       end above it, or the sheet would sit under the view,
+       untappable. Re-send the rect (it re-measures the stack). */
+    if(document.body.classList.contains('gnav-open')) gnavSendRect(true);
   }
-  /* The dashboard's own place card (see the section note):
-     shown for the place a search geocoded, at the frame's
-     top-left, where Google's embed card would have stood. */
-  function gnavPlaceCardShow(show){
-    var card=$('gnavPlace');
-    if(show && gnavPlace){
-      $('gnavPlaceName').textContent=gnavPlace.name;
-      var addr=$('gnavPlaceAddr');
-      addr.textContent=gnavPlace.addr||'';
-      addr.style.display=gnavPlace.addr? '' : 'none';
-      card.hidden=false;
-    } else {
-      card.hidden=true;
-    }
-  }
-  /* Search: the query opens in the embed at once — Google's map
-     centres on the place and pins it — and the place is also
-     geocoded (Nominatim, the pattern the Home search uses).
-     When the geocode lands and the frame has not been asked for
-     anything else since, the frame swaps to the pin view at the
-     place's coordinates and the dashboard's own place card
-     replaces Google's (whose Directions button the sandbox
-     leaves dead — see the section note). Also how an intercepted
-     deeplink's place is shown. */
+  /* Search: the query opens in the full page at once — Google's
+     map centres on the place, pins it and draws its own place
+     card, with a working Directions button. The place is also
+     geocoded (Nominatim, the pattern the Home search uses): when
+     the geocode lands and the view has not been asked for
+     anything else since, the view goes to the place's coordinates
+     (a search for them) and the geocoded place stays in gnavPlace
+     for the Directions sheet's pre-fill and precise routing. Also
+     how an intercepted deeplink's place is shown. */
   function gnavSearch(q){
     q=(q||'').replace(/^\s+|\s+$/g,'');
     if(!q) return;
     gnavSheet(false);
     gnavPlace={ name:q, addr:'', lat:null, lng:null };
-    gnavPlaceCardShow(false);
-    gnavSetFrame(GNAV_WEB+'?q='+encodeURIComponent(q)+'&output=embed');
+    gnavNavigate(GNAV_WEB+'/search/'+encodeURIComponent(q));
     if(typeof fetch!=='function') return;
-    var mark=gnavFrameSeq;
+    var mark=gnavNavSeq;
     fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kh&q='+encodeURIComponent(q+', Phnom Penh'))
       .then(function(r){ return r.json(); })
       .then(function(res){
         if(!res || !res.length) return;
-        if(mark!==gnavFrameSeq || !gnavPlace || gnavPlace.name!==q) return;
+        if(mark!==gnavNavSeq || !gnavPlace || gnavPlace.name!==q) return;
         var lat=parseFloat(res[0].lat), lng=parseFloat(res[0].lon);
         if(!isFinite(lat) || !isFinite(lng)) return;
         var parts=String(res[0].display_name||q).split(',').map(function(s){ return s.replace(/^\s+|\s+$/g,''); });
         var addr=parts.slice(1).filter(function(s){ return s && s!=='Cambodia'; }).slice(0,3).join(', ');
         gnavPlace={ name:parts[0]||q, addr:addr, lat:lat, lng:lng };
-        gnavSetFrame(GNAV_WEB+'?q='+lat+','+lng+'&z=16&output=embed');
-        gnavPlaceCardShow(true);
+        gnavNavigate(GNAV_WEB+'/search/'+lat+','+lng);
       })
       .catch(function(){ /* offline: the embed search above stands */ });
   }
-  /* Directions "Go": the embed's directions mode (saddr/daddr)
-     with the sheet's travel mode as dirflg; the embed draws
-     Google's route on the map. "Your location" as the origin
-     becomes the phone's GPS coordinates, as before. */
+  /* Directions "Go": the full page's dir/?api=1 with the sheet's
+     travel mode; Google draws the route and its own directions
+     panel. "Your location" as the origin becomes the phone's GPS
+     coordinates, as before. The sheet closes on Go: it has done
+     its job (entry), and closing it restores the native view to
+     its full rect so the route is visible — an open sheet would
+     shrink the map to a strip. */
   function gnavDirections(){
     var to=$('gnavTo').value.replace(/^\s+|\s+$/g,'');
     if(!to){ toast('Choose a destination first'); $('gnavTo').focus(); return; }
@@ -2672,21 +2588,22 @@ body.rail-labels .test-panel{ left:324px; }
       var loc=PhoneBridge.getLocation();
       from=(loc.lat && loc.lng)? (loc.lat+','+loc.lng) : 'Phnom Penh';
     }
-    /* Routing to the card's place uses its geocoded coordinates
+    /* Routing to the searched place uses its geocoded coordinates
        while the destination field still names it — precise, and
-       immune to another place sharing the name. The card itself
-       steps aside: the route view replaces it. */
+       immune to another place sharing the name. (The dashboard's
+       own place card is gone in build 61 — Google's page draws its
+       own — but the geocoded place behind a search still feeds
+       this.) */
     var dest=to;
     if(gnavPlace && gnavPlace.lat!==null && to===gnavPlace.name)
       dest=gnavPlace.lat+','+gnavPlace.lng;
-    gnavPlaceCardShow(false);
-    gnavSetFrame(GNAV_WEB+'?saddr='+encodeURIComponent(from)
-      +'&daddr='+encodeURIComponent(dest)
-      +'&dirflg='+(GNAV_DIRFLG[gnavMode]||'d')
-      +'&output=embed');
+    gnavNavigate(GNAV_WEB+'/dir/?api=1&origin='+encodeURIComponent(from)
+      +'&destination='+encodeURIComponent(dest)
+      +'&travelmode='+(GNAV_TRAVELMODE[gnavMode]||'driving'));
+    gnavSheet(false);
   }
   function gnavSetMode(mode){
-    if(!GNAV_DIRFLG[mode]) mode='drive';
+    if(!GNAV_TRAVELMODE[mode]) mode='drive';
     gnavMode=mode;
     Array.prototype.forEach.call(document.querySelectorAll('[data-gmode]'), function(b){
       var on=b.getAttribute('data-gmode')===mode;
@@ -2732,37 +2649,24 @@ body.rail-labels .test-panel{ left:324px; }
   $('gnavGo').innerHTML=IC.arrow;
   $('gnavLocIc').innerHTML=IC.target;
   $('gnavDirIc').innerHTML=IC.nav;
-  $('gnavPlaceDirIc').innerHTML=IC.dir;
   $('gmDrive').innerHTML=IC.car;
   $('gmTwo').innerHTML=IC.moto;
   $('gmWalk').innerHTML=IC.walk;
   $('gmTransit').innerHTML=IC.bus;
   $('gmBus').innerHTML=IC.bus;
   $('gmTrain').innerHTML=IC.bus;
-  $('gnavFrame').addEventListener('load', function(){ gnavStatus(null); });
   $('gnavForm').addEventListener('submit', function(ev){
     ev.preventDefault(); gnavSearch($('gnavInput').value);
   });
   $('gnavDirBtn').addEventListener('click', function(){
-    /* The sheet opens with the shown place as its destination
+    /* The sheet opens with the searched place as its destination
        when nothing is typed yet — the working path to directions
-       for a place whose card is up (Google's in-frame Directions
-       button being dead, the sheet is how they are asked for). */
+       for a place just searched for. */
     if(gnavPlace && !$('gnavTo').value.replace(/^\s+|\s+$/g,''))
       $('gnavTo').value=gnavPlace.name;
     gnavSheet(true);
   });
-  /* The place card's own Directions button: fill the sheet's
-     destination with the card's place and route at once — what
-     Google's diamond button would do if the sandbox let it. */
-  $('gnavPlaceDir').addEventListener('click', function(){
-    if(!gnavPlace) return;
-    $('gnavTo').value=gnavPlace.name;
-    gnavSheet(true);
-    gnavDirections();
-  });
-  $('gnavPlaceX').addEventListener('click', function(){ gnavPlaceCardShow(false); });
-  $('gnavSheetX').addEventListener('click', function(){ gnavSheet(false); });
+  $('gnavSheetX').addEventListener('click', function(){ gnavSheet(false); });  $('gnavSheetX').addEventListener('click', function(){ gnavSheet(false); });
   $('gnavDirForm').addEventListener('submit', function(ev){
     ev.preventDefault(); gnavDirections();
   });
@@ -2773,7 +2677,7 @@ body.rail-labels .test-panel{ left:324px; }
      phone's GPS. */
   $('gnavLoc').addEventListener('click', function(){
     var loc=PhoneBridge.getLocation();
-    if(loc.lat && loc.lng){ gnavPlaceCardShow(false); gnavSetFrame(gnavViewUrl()); }
+    if(loc.lat && loc.lng){ gnavNavigate(gnavViewUrl()); }
     else toast('No GPS fix from the phone yet');
   });
   $('gnavClose').addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
@@ -2798,6 +2702,12 @@ body.rail-labels .test-panel{ left:324px; }
     b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
   });
   function onRailTap(id, name){
+    if(id==='youtube'){
+      closeAllScreens(); markRail('youtube');
+      if(!ytSendRect(true)) toast('Native YouTube is not available in this build');
+      return;
+    }
+    PhoneBridge.ytHide();
     if(id==='home'){ closeAllScreens(); markRail('home'); return; }
     if(id==='nav'){ closeAllScreens(); showGNav(); return; }
     if(id==='media'){ closeAllScreens(); showMedia(); markRail('media'); return; }
@@ -3714,8 +3624,19 @@ body.rail-labels .test-panel{ left:324px; }
     return v || '#2fbf9a';
   }
   function syncRouteColor(){
-    /* Ferrostar draws the route in the app accent at route start; the
-       GPS dot stays Google blue (see updateLocMarker). */
+    /* Ferrostar's bundle draws its route line in ITS default blue
+       (#3478f6, hardcoded in ferrostar-bundle.js) — not the app
+       accent, whatever the old comment claimed. The line is the
+       component's own 'route' layer, added when the route renders,
+       so repaint it in the app accent whenever a route is live
+       (route start, trip events, accent change); a missing layer
+       just means no route is drawn yet. The GPS dot stays Google
+       blue (see updateLocMarker). */
+    if(!mapReady || !map) return;
+    try{
+      if(map.getLayer && map.getLayer('route'))
+        map.setPaintProperty('route', 'line-color', accentColor());
+    }catch(e){}
   }
   function currentLatLng(){
     var loc=PhoneBridge.getLocation();
@@ -3835,10 +3756,11 @@ body.rail-labels .test-panel{ left:324px; }
     if(!mapReady || !map) return;
     updateStopMarkers();
     updateDestMarker();
-    if(fitView && navDest){
+    var target=legDest||navDest;
+    if(fitView && target){
       var from=currentLatLng();
       try{
-        map.fitBounds([[from[1], from[0]], [navDest.lng, navDest.lat]], {
+        map.fitBounds([[from[1], from[0]], [target.lng, target.lat]], {
           padding:{top:130, left:190, bottom:230, right:70}, duration:900});
       }catch(e){}
     }
@@ -3869,11 +3791,22 @@ body.rail-labels .test-panel{ left:324px; }
       var dist=nav.progress ? nav.progress.distanceToNextManeuver : 0;
       var remain=nav.progress ? nav.progress.distanceRemaining : 0;
       var eta=nav.progress ? nav.progress.durationRemaining : 0;
-      setRouteUI(navDest ? navDest.name : 'Destination',
+      syncRouteColor();
+      setRouteUI((legDest||navDest) ? (legDest||navDest).name : 'Destination',
         fmtNavDist(dist).replace(' ', ' <span>')+'</span>',
         text || 'Follow the route', '',
-        fmtNavEta(eta)+(remain ? ' · '+fmtNavDist(remain) : '')+(navDest ? ' · '+navDest.name : ''));
+        fmtNavEta(eta)+(remain ? ' · '+fmtNavDist(remain) : '')+((legDest||navDest) ? ' · '+(legDest||navDest).name : ''));
     } else if(state.Complete){
+      /* Leg finished: drop the stop just reached from the trip, then
+         start the next leg; only the final leg clears the route. */
+      if(routeLegs && routeLegs.length>1){
+        var done=routeLegs.shift();
+        if(stops.length && stops[0].lat===done.lat && stops[0].lng===done.lng) stops.shift();
+        renderStopsPanel();
+        toast('Arrived at '+done.name+' — continuing to '+routeLegs[0].name);
+        startNextLeg();
+        return;
+      }
       toast('Arrived'+(navDest ? ' at '+navDest.name : '')+'.');
       clearRoute();
     }
@@ -4021,7 +3954,7 @@ body.rail-labels .test-panel{ left:324px; }
     $('searchLbl').textContent=dest;
   }
   function clearRoute(){
-    routeActive=false; navDest=null; stops=[]; routesData=[]; activeRouteIdx=0;
+    routeActive=false; navDest=null; stops=[]; routesData=[]; activeRouteIdx=0; routeLegs=null; legDest=null;
     $('maneuverCard').hidden=true;
     $('etaChip').hidden=true;
     $('etaTxt').textContent='';
@@ -4197,25 +4130,38 @@ body.rail-labels .test-panel{ left:324px; }
       default: return 'Continue';
     }
   }
-  /* Route the whole trip: current location → stops in order →
-     destination, asking OSRM for alternates as well. The chosen
-     route drives the maneuver card and ETA; the rest stay on the
-     map in grey until tapped (selectRoute) or replaced. */
+  /* Legs: the stops in order, then the final destination. Ferrostar's
+     routeTo takes ONE destination (the bundle has no waypoints call),
+     so a trip with stops runs as legs: route to the first stop, and
+     when Ferrostar reports Complete, start the next leg. The web
+     build routed all of it in one OSRM request; the car build arrives
+     at the same places, one leg at a time. */
+  var routeLegs=null, legDest=null;
   function routeToAll(){
     if(!navDest) return;
     if(!mapReady || !window.FerrostarNav){ toast('Live map is not running — route to '+navDest.name+' unavailable'); return; }
-    toast('Getting a route to '+navDest.name+'…');
-    if(stops.length) toast('Stops are listed — the car routes direct to '+navDest.name);
-    window.FerrostarNav.routeTo(navDest.lat, navDest.lng).then(function(res){
+    routeLegs=stops.map(function(s){ return { name:s.name, lat:s.lat, lng:s.lng }; });
+    routeLegs.push({ name:navDest.name, lat:navDest.lat, lng:navDest.lng });
+    addRecent(navDest);
+    startNextLeg();
+  }
+  function startNextLeg(){
+    if(!routeLegs || !routeLegs.length){ legDest=null; return false; }
+    legDest=routeLegs[0];
+    toast('Getting a route to '+legDest.name+'…');
+    window.FerrostarNav.routeTo(legDest.lat, legDest.lng).then(function(res){
       routesData=[{ duration:0, distance:(res && res.distanceM)||0 }];
       activeRouteIdx=0;
       applyRouteSelection(true);
-      setRouteUI(navDest.name, '—', 'Follow the route', '',
-        ((res && res.distanceM) ? fmtNavDist(res.distanceM)+' · ' : '')+navDest.name);
-      addRecent(navDest);
+      setRouteUI(legDest.name, '—', 'Follow the route', '',
+        ((res && res.distanceM) ? fmtNavDist(res.distanceM)+' · ' : '')+legDest.name
+        +((routeLegs.length>1) ? ' · '+(routeLegs.length-1)+' more to go' : ''));
+      syncRouteColor();
     }, function(e){
-      toast('No route to '+navDest.name+': '+(e && e.message ? e.message : e));
+      toast('No route to '+legDest.name+': '+(e && e.message ? e.message : e));
+      legDest=null; routeLegs=null;
     });
+    return true;
   }
   function applyRouteSelection(fitView){
     if(!navDest) return;
@@ -4257,13 +4203,11 @@ body.rail-labels .test-panel{ left:324px; }
      instead (ytShow), which plays with sound and keeps playing
      across menus. */
   var APPS={
-    youtube:{ name:'YouTube', url:'', bar:'YouTube — native player', frame:'' },
     maps:{ name:'Web Maps', url:'maps.google.com', bar:'maps.google.com', frame:'https://www.google.com/maps?output=embed&q=Phnom+Penh' },
     news:{ name:'News', url:'news.google.com', bar:'news.google.com', frame:'https://news.google.com' },
     browser:{ name:'Browser', url:'', bar:'', frame:'about:blank' }
   };
   var appsCurrent=null, wvNoteTimer=null;
-  $('appIcYt').innerHTML=IC.play;
   $('appIcMaps').innerHTML=IC.pin;
   $('appIcNews').innerHTML=IC.news;
   $('appIcBrowser').innerHTML=IC.globe;
@@ -4280,14 +4224,8 @@ body.rail-labels .test-panel{ left:324px; }
     $('wvFrame').src='about:blank';
   }
   function appsOpen(key, urlOverride){
-    if(key==='youtube'){
-      /* YouTube is the NATIVE screen, never a frame: YouTube refuses
-         framing, and the web frontends kept failing.
-         No parked lock — YouTube while driving is allowed. */
-      if(PhoneBridge.ytAvailable && PhoneBridge.ytAvailable()){ PhoneBridge.ytShow(); return; }
-      toast('Native YouTube is not available in this build');
-      return;
-    }
+    /* YouTube is NOT a tile here any more (build 61): it is its own
+       rail menu and opens the native screen embedded in the stage. */
     var app=APPS[key]; if(!app) return;
     appsCurrent=key;
     $('appGrid').hidden=true;
@@ -4315,7 +4253,6 @@ body.rail-labels .test-panel{ left:324px; }
   $('wvBack').addEventListener('click', appsShowGrid);
   $('wvUrlForm').addEventListener('submit', function(ev){
     ev.preventDefault();
-    if(appsCurrent==='youtube') return; /* YouTube has no URL box */
     var v=$('wvUrl').value.replace(/^\s+|\s+$/g,'');
     if(!v) return;
     if(!/^https?:\/\//i.test(v)) v='https://'+v;
@@ -5763,10 +5700,14 @@ body.rail-labels .test-panel{ left:324px; }
     saveSessionNow:saveSession,
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
     openGNav:showGNav, gnavSearch:gnavSearch,
-    gnavFrameSrc:function(){ var f=$('gnavFrame'); return f? (f.getAttribute('src')||'') : ''; },
+    gnavUrl:function(){ return gnavLastUrl; },
+    gnavRect:function(){ return lastGnavRect? { x:lastGnavRect.x, y:lastGnavRect.y, w:lastGnavRect.w, h:lastGnavRect.h } : null; },
+    gnavBottomInset:gnavBottomInset,
+    ytRect:function(){ return lastYtRect? { x:lastYtRect.x, y:lastYtRect.y, w:lastYtRect.w, h:lastYtRect.h } : null; },
+    routeLegs:function(){ return (routeLegs||[]).map(function(l){ return { name:l.name, lat:l.lat, lng:l.lng }; }); },
+    legDest:function(){ return legDest? { name:legDest.name, lat:legDest.lat, lng:legDest.lng } : null; },
     gnavLoaded:function(){ return gnavLoaded; },
     gnavPlace:function(){ return gnavPlace? { name:gnavPlace.name, addr:gnavPlace.addr, lat:gnavPlace.lat, lng:gnavPlace.lng } : null; },
-    gnavPlaceCard:function(){ return !$('gnavPlace').hidden; },
     gnavMode:function(){ return gnavMode; }, gnavSetMode:gnavSetMode,
     gnavSheet:function(open){ if(open===undefined) return !$('gnavSheet').hidden; gnavSheet(open); },
     deeplinkTarget:gnavDeeplinkTarget,
