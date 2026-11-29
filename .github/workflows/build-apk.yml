@@ -12,7 +12,9 @@ name: Build AionLink APK
 # workflow file with "Unrecognized named-value: 'secrets'").
 on:
   push:
-    branches: [main]
+    # Branch builds: feature/native-youtube runs the same build so the native
+    # YouTube screen can be tried without touching main. Remove it on merge.
+    branches: [main, feature/native-youtube]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -81,7 +83,7 @@ jobs:
         run: python3 -m unittest discover -s tests/unit -v
 
       - name: Run JVM unit tests
-        run: ./gradlew :core:test :protocol-iccoa:test :projection:test :transport-bluetooth:testDebugUnitTest :transport-wifi:testDebugUnitTest --no-daemon --console=plain
+        run: ./gradlew :core:test :protocol-iccoa:test :projection:test :transport-bluetooth:testDebugUnitTest :transport-wifi:testDebugUnitTest :app:testDebugUnitTest --no-daemon --console=plain
 
       - name: Build AionLink Open X / lab variant (debug)
         run: ./gradlew :app:assembleDebug -PaionlinkLab --no-daemon --console=plain
