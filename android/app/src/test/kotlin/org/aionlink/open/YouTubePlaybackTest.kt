@@ -1,8 +1,12 @@
 package org.aionlink.open
 
-import com.sun.net.httpserver.HttpServer
 import java.io.IOException
-import java.net.InetSocketAddress
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,7 +96,37 @@ class YouTubePlaybackTest {
     // `application/x-www-form-urlencoded` as the body media type, so OkHttp
     // overwrote the header and YouTube answered HTTP 400 — which the
     // extractor's lenient parser swallowed into an empty list. These tests
-    // run against a localhost server, no YouTube access needed.
+    // run the real OkHttpDownloader.execute() against an OkHttp interceptor
+    // that answers with a canned response, so no network and no HTTP server
+    // are involved. (A previous version used com.sun.net.httpserver, whose
+    // jdk.httpserver module is not on the Android unit-test classpath in CI,
+    // so the test sources would not compile there — run #85.)
+
+    /** Captures the request the downloader built, for header/body assertions. */
+    private class CapturedRequest {
+        var request: okhttp3.Request? = null
+        fun bodyText(): String {
+            val body = request?.body ?: return ""
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            return buffer.readUtf8()
+        }
+    }
+
+    /** OkHttpClient that never touches the network: its interceptor captures
+     * the request and answers with the given canned status/body. */
+    private fun cannedClient(code: Int, body: String, captured: CapturedRequest): OkHttpClient =
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            captured.request = request
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message(if (code >= 400) "Bad Request" else "OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
 
     @Test
     fun jsonContentTypeHeaderWinsOverFormDefault() {
@@ -112,52 +146,33 @@ class YouTubePlaybackTest {
 
     @Test
     fun postSendsExtractorContentTypeHeader() {
-        val server = HttpServer.create(InetSocketAddress(0), 0)
-        var seenContentType: String? = null
-        var seenBody = ""
-        server.createContext("/search") { exchange ->
-            seenContentType = exchange.requestHeaders.getFirst("Content-Type")
-            seenBody = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8)
-            val response = "{}".toByteArray()
-            exchange.sendResponseHeaders(200, response.size.toLong())
-            exchange.responseBody.use { it.write(response) }
-        }
-        server.start()
-        try {
-            val url = "http://127.0.0.1:${server.address.port}/search"
-            val body = """{"query":"Khmer"}""".toByteArray(Charsets.UTF_8)
-            val request = Request.newBuilder()
-                .post(url, body)
-                .headers(mapOf("Content-Type" to listOf("application/json")))
-                .build()
-            OkHttpDownloader().execute(request)
-            assertEquals("application/json", seenContentType)
-            assertEquals("""{"query":"Khmer"}""", seenBody)
-        } finally {
-            server.stop(0)
-        }
+        val captured = CapturedRequest()
+        val body = """{"query":"Khmer"}""".toByteArray(Charsets.UTF_8)
+        val request = Request.newBuilder()
+            .post("http://127.0.0.1/search", body)
+            .headers(mapOf("Content-Type" to listOf("application/json")))
+            .build()
+        OkHttpDownloader(cannedClient(200, "{}", captured)).execute(request)
+        // The header the extractor asked for, and — the actual regression —
+        // the body's media type must be that same value, not the old
+        // application/x-www-form-urlencoded default.
+        assertEquals("application/json", captured.request?.header("Content-Type"))
+        assertEquals("application/json", captured.request?.body?.contentType().toString())
+        assertEquals("""{"query":"Khmer"}""", captured.bodyText())
     }
 
     @Test
     fun httpErrorSurfacesAsExceptionNotEmptyResponse() {
-        val server = HttpServer.create(InetSocketAddress(0), 0)
-        server.createContext("/search") { exchange ->
-            val response = """{"error":{"code":400}}""".toByteArray()
-            exchange.sendResponseHeaders(400, response.size.toLong())
-            exchange.responseBody.use { it.write(response) }
-        }
-        server.start()
+        val captured = CapturedRequest()
+        val downloader = OkHttpDownloader(
+            cannedClient(400, """{"error":{"code":400}}""", captured),
+        )
+        val request = Request.newBuilder().get("http://127.0.0.1/search").build()
         try {
-            val url = "http://127.0.0.1:${server.address.port}/search"
-            val request = Request.newBuilder().get(url).build()
-            try {
-                OkHttpDownloader().execute(request)
-                fail("expected IOException for HTTP 400")
-            } catch (e: IOException) {
-                assertTrue(e.message!!.contains("400"))
-            }
-        } finally {
-            server.stop(0)
+            downloader.execute(request)
+            fail("expected IOException for HTTP 400")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("400"))
         }
     }
 }
