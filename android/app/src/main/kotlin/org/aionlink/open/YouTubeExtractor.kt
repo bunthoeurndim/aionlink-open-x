@@ -8,10 +8,23 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
+import org.schabi.newpipe.extractor.exceptions.PaidContentException
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.VideoStream
 
 /**
  * Native YouTube screen (branch feature/native-youtube): NewPipeExtractor is ONLY a data
@@ -44,42 +57,155 @@ data class YtStream(
     val isVideoOnly: Boolean,
     /** Average bitrate for audio streams; 0 for video streams. */
     val bitrate: Int,
+    /**
+     * When true, [url] holds DASH manifest XML generated from an OTF stream, not a
+     * playable URL (see [ExtractorYouTubeDataSource.streams]). A manifest must go
+     * through a DashMediaSource, never a progressive one.
+     */
+    val isDashManifest: Boolean = false,
 )
 
-/** What ExoPlayer gets: a progressive stream (video+audio in one URL), or a
- * video-only URL merged with an audio-only URL. */
+/** What ExoPlayer gets: a progressive stream (video+audio in one URL), a
+ * video-only URL merged with an audio-only URL, or the same pairs where either
+ * side is a DASH manifest ([videoDashManifest]/[audioDashManifest]) instead of a
+ * URL. [videoUrl]/[audioUrl] are empty when that side comes from a manifest. */
 data class PlaybackSources(
     val videoUrl: String,
     val videoMimeType: String,
     val audioUrl: String?,
     val audioMimeType: String?,
+    /** DASH manifest XML for the video track, when the video is DASH-only. */
+    val videoDashManifest: String? = null,
+    /** DASH manifest XML for the audio track, when the audio is DASH-only. */
+    val audioDashManifest: String? = null,
+    /** Vertical pixels of the chosen video stream; 0 when unknown. Used by the
+     * session to cap DASH track selection at 720p (thermal cap). */
+    val videoResolution: Int = 0,
 )
 
 /**
  * Pick what to play. Prefer a progressive (video+audio) stream at or below [maxHeight]
  * — the car screen is 960 px high and the encoder is already the thermal bottleneck, so
  * 720p is the cap. Fall back to the lowest progressive stream above the cap, then to a
- * video-only + audio-only merge. Pure function: no extractor, no Android, unit-tested.
+ * video-only + audio-only merge (plain URLs first, then DASH manifests: a DASH video
+ * with URL or DASH audio, then a URL video with DASH audio, then a DASH progressive
+ * manifest that needs no separate audio). Pure function: no extractor, no Android,
+ * unit-tested.
  */
 fun pickPlaybackSources(
     video: List<YtStream>,
     audio: List<YtStream>,
     maxHeight: Int = 720,
 ): PlaybackSources? {
-    val progressive = video.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
+    val urlVideo = video.filter { !it.isDashManifest }
+    val dashVideo = video.filter { it.isDashManifest }
+
+    // 1. Progressive (video+audio in one URL) at or below the cap, else the
+    // lowest progressive stream above it.
+    val progressive = urlVideo.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
         .maxByOrNull { it.resolution }
-        ?: video.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
+        ?: urlVideo.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
     if (progressive != null) {
-        return PlaybackSources(progressive.url, progressive.mimeType, null, null)
+        return PlaybackSources(
+            progressive.url, progressive.mimeType, null, null,
+            videoResolution = progressive.resolution,
+        )
     }
-    val videoOnly = video.filter { it.isVideoOnly && it.resolution in 1..maxHeight }
+
+    val urlAudio = audio.filter { !it.isDashManifest }.maxByOrNull { it.bitrate }
+    val dashAudio = audio.filter { it.isDashManifest }.maxByOrNull { it.bitrate }
+
+    // 2. Video-only URL + URL audio.
+    val videoOnlyUrl = bestVideoOnly(urlVideo, maxHeight)
+    if (videoOnlyUrl != null && urlAudio != null) {
+        return PlaybackSources(
+            videoOnlyUrl.url, videoOnlyUrl.mimeType, urlAudio.url, urlAudio.mimeType,
+            videoResolution = videoOnlyUrl.resolution,
+        )
+    }
+    // 3. Video-only DASH manifest + audio (URL audio first, then DASH audio).
+    val videoOnlyDash = bestVideoOnly(dashVideo, maxHeight)
+    if (videoOnlyDash != null && urlAudio != null) {
+        return PlaybackSources(
+            "", videoOnlyDash.mimeType, urlAudio.url, urlAudio.mimeType,
+            videoDashManifest = videoOnlyDash.url, videoResolution = videoOnlyDash.resolution,
+        )
+    }
+    if (videoOnlyDash != null && dashAudio != null) {
+        return PlaybackSources(
+            "", videoOnlyDash.mimeType, null, dashAudio.mimeType,
+            videoDashManifest = videoOnlyDash.url, audioDashManifest = dashAudio.url,
+            videoResolution = videoOnlyDash.resolution,
+        )
+    }
+    // 4. Video-only URL + DASH audio (mixed merge).
+    if (videoOnlyUrl != null && dashAudio != null) {
+        return PlaybackSources(
+            videoOnlyUrl.url, videoOnlyUrl.mimeType, null, dashAudio.mimeType,
+            audioDashManifest = dashAudio.url, videoResolution = videoOnlyUrl.resolution,
+        )
+    }
+    // 5. DASH progressive (video+audio in one manifest) needs no separate audio.
+    val dashProgressive = dashVideo.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
         .maxByOrNull { it.resolution }
-        ?: video.filter { it.isVideoOnly }.minByOrNull { it.resolution }
-    val audioOnly = audio.maxByOrNull { it.bitrate }
-    if (videoOnly != null && audioOnly != null) {
-        return PlaybackSources(videoOnly.url, videoOnly.mimeType, audioOnly.url, audioOnly.mimeType)
+        ?: dashVideo.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
+    if (dashProgressive != null) {
+        return PlaybackSources(
+            "", dashProgressive.mimeType, null, null,
+            videoDashManifest = dashProgressive.url, videoResolution = dashProgressive.resolution,
+        )
     }
     return null
+}
+
+/** Best video-only stream: highest at or below the cap, else the lowest above it. */
+private fun bestVideoOnly(streams: List<YtStream>, maxHeight: Int): YtStream? =
+    streams.filter { it.isVideoOnly && it.resolution in 1..maxHeight }
+        .maxByOrNull { it.resolution }
+        ?: streams.filter { it.isVideoOnly }.minByOrNull { it.resolution }
+
+/**
+ * Map an extractor failure to a short reason the screen can show. The extractor
+ * throws specific exceptions for YouTube's playability verdicts (see
+ * YoutubeStreamExtractor.checkPlayabilityStatus); surfacing the verdict beats the
+ * old behaviour of swallowing every failure into "No playable stream". The verdict
+ * is sometimes wrapped — StreamInfo.getInfo rethrows a stream-extraction failure
+ * as ContentNotAvailableException with the verdict as its cause — so the cause
+ * chain is walked for the specific type. Pure function, unit-tested.
+ *
+ * Honest limit, stated on the screen rather than faked: if YouTube only serves
+ * this video via SABR (its newer streaming protocol, unsupported in extractor
+ * 0.27.1) or behind the "confirm you're not a bot" gate, there is no in-app fix
+ * short of signing in.
+ */
+fun friendlyStreamError(e: Throwable): String {
+    val verdict = generateSequence(e) { it.cause }.firstOrNull { cause ->
+        cause is SignInConfirmNotBotException || cause is AgeRestrictedContentException ||
+            cause is PrivateContentException || cause is GeographicRestrictionException ||
+            cause is YoutubeMusicPremiumContentException || cause is PaidContentException ||
+            cause is AccountTerminatedException || cause is ContentNotAvailableException ||
+            cause is ReCaptchaException || cause is StreamInfo.StreamExtractException
+    } ?: e
+    return when (verdict) {
+        is SignInConfirmNotBotException ->
+            "YouTube asked to confirm you're not a bot — this video can't play without signing in"
+        is AgeRestrictedContentException ->
+            "This video is age-restricted and can't play without signing in"
+        is PrivateContentException -> "This video is private"
+        is GeographicRestrictionException -> "This video isn't available in this country"
+        is YoutubeMusicPremiumContentException ->
+            "This video needs a YouTube Music Premium subscription"
+        is PaidContentException -> "This video is paid content"
+        is AccountTerminatedException -> "This channel is no longer available"
+        is ContentNotAvailableException -> verdict.message?.takeIf { it.isNotBlank() }
+            ?.let { "YouTube says this video is unavailable ($it)" }
+            ?: "YouTube says this video is unavailable"
+        is ReCaptchaException -> "YouTube asked for a captcha — try again later"
+        is StreamInfo.StreamExtractException ->
+            "YouTube returned no playable streams for this video"
+        else -> e.message?.takeIf { it.isNotBlank() }
+            ?: "No playable stream for this video"
+    }
 }
 
 /** Seconds to "4:32" / "1:05:30"; -1 (live / unknown) renders as "LIVE". Pure, unit-tested. */
@@ -211,17 +337,64 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
     override fun streams(videoId: String): Pair<List<YtStream>, List<YtStream>> {
         val service = ServiceList.YouTube
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
-        // url and format are @Nullable on the extractor's Java API: a stream with no
-        // URL is unplayable, so drop it; a missing format just means "unknown type".
-        val video = info.videoStreams.mapNotNull {
-            val url = it.url ?: return@mapNotNull null
-            YtStream(url, it.format?.mimeType ?: "", resolutionOf(it.resolution), it.isVideoOnly, 0)
-        }
-        val audio = info.audioStreams.mapNotNull {
-            val url = it.url ?: return@mapNotNull null
-            YtStream(url, it.format?.mimeType ?: "", 0, false, it.averageBitrate)
-        }
+        val durationSec = info.duration
+        // videoStreams is progressive-only; the adaptive video-only formats live in
+        // videoOnlyStreams. A normal music video usually has no progressive formats
+        // at all, so reading only videoStreams returned nothing playable and the
+        // merge path below could never fire.
+        val video = (info.videoStreams + info.videoOnlyStreams)
+            .mapNotNull { it.toYtStream(durationSec) }
+        val audio = info.audioStreams.mapNotNull { it.toYtStream(durationSec) }
         return video to audio
+    }
+
+    /**
+     * One extractor [Stream] → one [YtStream], or null when it cannot be played.
+     *
+     * `Stream.getUrl()` is deprecated and returns null for DASH/OTF streams
+     * (`isUrl == false`); the content is still the stream URL in that case, but it
+     * must be played through DASH, not fetched directly. For those we generate the
+     * DASH manifest with the creator the extractor ships
+     * ([YoutubeOtfDashManifestCreator]) — it fetches the init segment over the
+     * network, so this runs on Dispatchers.IO — and hand the manifest XML on as
+     * [YtStream.isDashManifest]. If the manifest cannot be generated the stream is
+     * dropped: an OTF URL fed to a progressive source would fail at playback.
+     * A missing format just means "unknown type".
+     */
+    private fun Stream.toYtStream(durationSec: Long): YtStream? {
+        val content = this.content
+        if (content.isBlank()) return null
+        val mime = format?.mimeType ?: ""
+        return when (this) {
+            is VideoStream -> {
+                // getResolution()/isVideoOnly(): the same-named fields are
+                // deprecated in the extractor in favour of these methods.
+                val res = resolutionOf(getResolution())
+                if (isUrl) YtStream(content, mime, res, isVideoOnly(), 0)
+                else dashStream(content, mime, res, isVideoOnly(), 0, durationSec)
+            }
+            is AudioStream -> {
+                if (isUrl) YtStream(content, mime, 0, false, averageBitrate)
+                else dashStream(content, mime, 0, false, averageBitrate, durationSec)
+            }
+            else -> null
+        }
+    }
+
+    private fun Stream.dashStream(
+        url: String,
+        mime: String,
+        resolution: Int,
+        videoOnly: Boolean,
+        bitrate: Int,
+        durationSec: Long,
+    ): YtStream? {
+        // No itag, no manifest: the creator needs the itag's init/index ranges.
+        val item = itagItem ?: return null
+        val manifest = runCatching {
+            YoutubeOtfDashManifestCreator.fromOtfStreamingUrl(url, item, durationSec)
+        }.getOrNull() ?: return null
+        return YtStream(manifest, mime, resolution, videoOnly, bitrate, isDashManifest = true)
     }
 
     private fun StreamInfoItem.toYtVideo(): YtVideo? {

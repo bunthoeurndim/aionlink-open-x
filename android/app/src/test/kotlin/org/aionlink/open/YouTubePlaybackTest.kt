@@ -13,6 +13,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
+import org.schabi.newpipe.extractor.exceptions.PaidContentException
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
+import org.schabi.newpipe.extractor.stream.StreamInfo
 
 /**
  * JVM unit tests for the native YouTube screen (branch feature/native-youtube).
@@ -64,6 +73,159 @@ class YouTubePlaybackTest {
     fun noStreamsReturnsNull() {
         assertNull(pickPlaybackSources(emptyList(), emptyList()))
         assertNull(pickPlaybackSources(listOf(stream("v720", 720, videoOnly = true)), emptyList()))
+    }
+
+    // DASH picking (build 60): OTF streams arrive as generated DASH manifests,
+    // not URLs. The picker must prefer plain URLs, then fall back to manifests.
+
+    private fun dash(url: String, resolution: Int = 0, videoOnly: Boolean = false, bitrate: Int = 0) =
+        YtStream(url, "video/mp4", resolution, videoOnly, bitrate, isDashManifest = true)
+
+    @Test
+    fun dashVideoOnlyPlusUrlAudioMerges() {
+        val video = listOf(
+            dash("d1080", 1080, videoOnly = true),
+            dash("d720", 720, videoOnly = true),
+        )
+        val audio = listOf(stream("a-high", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("", sources?.videoUrl)
+        assertEquals("d720", sources?.videoDashManifest)
+        assertEquals("a-high", sources?.audioUrl)
+        assertNull(sources?.audioDashManifest)
+        assertEquals(720, sources?.videoResolution)
+    }
+
+    @Test
+    fun dashVideoOnlyPlusDashAudioMerges() {
+        val video = listOf(dash("d720", 720, videoOnly = true))
+        val audio = listOf(dash("da", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("d720", sources?.videoDashManifest)
+        assertEquals("da", sources?.audioDashManifest)
+        assertNull(sources?.audioUrl)
+    }
+
+    @Test
+    fun urlVideoOnlyPlusDashAudioMerges() {
+        val video = listOf(stream("v720", 720, videoOnly = true))
+        val audio = listOf(dash("da", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("v720", sources?.videoUrl)
+        assertEquals("da", sources?.audioDashManifest)
+        assertNull(sources?.audioUrl)
+    }
+
+    @Test
+    fun urlPairBeatsDash() {
+        val video = listOf(
+            stream("v720", 720, videoOnly = true),
+            dash("d720", 720, videoOnly = true),
+        )
+        val audio = listOf(stream("a-high", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("v720", sources?.videoUrl)
+        assertNull(sources?.videoDashManifest)
+    }
+
+    @Test
+    fun progressiveBeatsDashVideoOnly() {
+        val video = listOf(
+            dash("d720", 720, videoOnly = true),
+            stream("p360", 360),
+        )
+        val audio = listOf(stream("a-high", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("p360", sources?.videoUrl)
+        assertNull(sources?.videoDashManifest)
+        assertNull(sources?.audioUrl)
+    }
+
+    @Test
+    fun dashVideoOnlyWithoutAudioReturnsNull() {
+        assertNull(pickPlaybackSources(listOf(dash("d720", 720, videoOnly = true)), emptyList()))
+    }
+
+    @Test
+    fun dashProgressiveAlonePlays() {
+        val video = listOf(dash("dp720", 720))
+        val sources = pickPlaybackSources(video, emptyList())
+        assertEquals("dp720", sources?.videoDashManifest)
+        assertEquals("", sources?.videoUrl)
+        assertNull(sources?.audioUrl)
+    }
+
+    // Friendly extractor errors (build 60): YouTube's playability verdicts
+    // surface as short reasons instead of the generic "No playable stream".
+
+    @Test
+    fun friendlyErrorMapsPlayabilityVerdicts() {
+        assertEquals(
+            "YouTube asked to confirm you're not a bot — this video can't play without signing in",
+            friendlyStreamError(SignInConfirmNotBotException("bot")),
+        )
+        assertEquals(
+            "This video is age-restricted and can't play without signing in",
+            friendlyStreamError(AgeRestrictedContentException("age")),
+        )
+        assertEquals("This video is private", friendlyStreamError(PrivateContentException("private")))
+        assertEquals(
+            "This video isn't available in this country",
+            friendlyStreamError(GeographicRestrictionException("country")),
+        )
+        assertEquals(
+            "This video needs a YouTube Music Premium subscription",
+            friendlyStreamError(YoutubeMusicPremiumContentException()),
+        )
+        assertEquals("This video is paid content", friendlyStreamError(PaidContentException("paid")))
+    }
+
+    @Test
+    fun friendlyErrorKeepsYouTubeReasonForUnavailable() {
+        assertEquals(
+            "YouTube says this video is unavailable (Got error ERROR: \"reason\")",
+            friendlyStreamError(ContentNotAvailableException("Got error ERROR: \"reason\"")),
+        )
+    }
+
+    @Test
+    fun friendlyErrorFindsWrappedVerdict() {
+        // StreamInfo.getInfo rethrows a stream failure as
+        // ContentNotAvailableException with the verdict as its cause, and other
+        // extractor paths wrap verdicts in ExtractionException — the mapping
+        // walks the cause chain for the specific type.
+        val wrapped = ExtractionException(
+            "Couldn't get video streams",
+            SignInConfirmNotBotException("bot"),
+        )
+        assertEquals(
+            "YouTube asked to confirm you're not a bot — this video can't play without signing in",
+            friendlyStreamError(wrapped),
+        )
+    }
+
+    @Test
+    fun friendlyErrorMapsNoStreams() {
+        // StreamExtractException's constructor is package-private, so build one
+        // via reflection — it is what the extractor throws when YouTube returns
+        // no streams at all (e.g. a SABR-only video with no streamingData).
+        val ctor = StreamInfo.StreamExtractException::class.java
+            .getDeclaredConstructor(String::class.java)
+        ctor.isAccessible = true
+        val e = ctor.newInstance("Could not get any stream. See error variable to get further details.")
+        assertEquals(
+            "YouTube returned no playable streams for this video",
+            friendlyStreamError(e),
+        )
+    }
+
+    @Test
+    fun friendlyErrorFallsBackToMessage() {
+        assertEquals(
+            "HTTP 403 for https://example.com",
+            friendlyStreamError(IOException("HTTP 403 for https://example.com")),
+        )
+        assertEquals("No playable stream for this video", friendlyStreamError(IOException("")))
     }
 
     @Test

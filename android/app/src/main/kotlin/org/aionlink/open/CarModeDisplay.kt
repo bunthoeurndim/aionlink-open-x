@@ -272,6 +272,7 @@ class CarDashboardView(
         }
     }
     private var lastPlaying = false
+    private var lastNotificationsVersion = 0
 
     init {
         addView(webView)
@@ -286,6 +287,10 @@ class CarDashboardView(
                     webView.evaluateJavascript("PhoneBridge._push('media')", null)
                 }
                 lastPlaying = info.mediaPlaying
+                if (info.notificationsVersion != lastNotificationsVersion) {
+                    lastNotificationsVersion = info.notificationsVersion
+                    webView.evaluateJavascript("PhoneBridge._push('notifications')", null)
+                }
             }
         }
     }

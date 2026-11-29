@@ -1,6 +1,7 @@
 package org.aionlink.open
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -43,7 +44,7 @@ class AppsPreviewActivity : ComponentActivity() {
                 // audio) instead of finishing the preview.
                 val yt = youTubeView
                 if (yt != null && yt.visibility == View.VISIBLE) {
-                    yt.hide()
+                    hideYouTube()
                     return
                 }
                 this@AppsPreviewActivity.finish()
@@ -62,8 +63,10 @@ class AppsPreviewActivity : ComponentActivity() {
         // Native YouTube screen (branch feature/native-youtube): full-screen overlay
         // here — in the phone preview the rail becomes a top row in portrait, so no
         // left margin; the screen's own "‹ Dashboard" button is the way back.
+        // The YouTube screen is a landscape two-pane layout, so showing it also
+        // holds the preview in sensor-landscape (see showYouTube/hideYouTube).
         val ytView = YouTubeScreenView(this) {
-            runOnUiThread { youTubeView?.hide() }
+            runOnUiThread { hideYouTube() }
         }.apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
@@ -79,8 +82,8 @@ class AppsPreviewActivity : ComponentActivity() {
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }
                 homeOverlay?.visibility = View.VISIBLE
             },
-            onShowYouTube = { runOnUiThread { youTubeView?.show() } },
-            onHideYouTube = { runOnUiThread { youTubeView?.hide() } },
+            onShowYouTube = { runOnUiThread { showYouTube() } },
+            onHideYouTube = { runOnUiThread { hideYouTube() } },
         )
         bridge = dashBridge
         val web = AppsWebView.createDashboard(this, dashBridge).apply {
@@ -109,6 +112,29 @@ class AppsPreviewActivity : ComponentActivity() {
         }.also { root.addView(it) }
         AppsWebView.loadDashboard(web)
         setContentView(root)
+    }
+
+    /**
+     * Show the native YouTube screen and hold the preview in landscape while it
+     * is up — the screen lays out two-pane (player left, results right) in
+     * landscape, and the player is unusable squashed into a portrait phone.
+     * SENSOR_LANDSCAPE still lets the user flip between the two landscape
+     * orientations. Restored on hide. NOTE: this only works without losing the
+     * WebView/YouTube view if the activity handles rotation itself — the
+     * manifest needs
+     * android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+     * on this activity, otherwise requesting landscape recreates the activity,
+     * reloads the WebView and drops the YouTube view (audio survives: the
+     * session is a shared object).
+     */
+    private fun showYouTube() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        youTubeView?.show()
+    }
+
+    private fun hideYouTube() {
+        youTubeView?.hide()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }

@@ -1,6 +1,7 @@
 package org.aionlink.open
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -32,9 +33,10 @@ import java.net.URL
  *
  * Layout, top to bottom: back button + search box, preset chips (the car has no
  * keyboard, so a tap on a chip searches without typing), the player, the now-playing
- * line, and a scrolling results list with thumbnails. The host puts this view on top
- * of the WebView with a left margin that leaves the dashboard rail visible (car) or
- * full-screen (phone preview, where the rail is a top row in portrait).
+ * line, and a scrolling results list with thumbnails. In landscape (the car
+ * virtual display is 1920x960, and the phone preview can rotate) it becomes
+ * two-pane — player left, results right — via [relayout]; portrait stays stacked.
+ * The host puts this view on top of the WebView with a left margin that leaves the
  *
  * Hiding the view never stops playback: [YouTubeSession] keeps the ExoPlayer, the
  * PlayerView is detached (audio continues), and showing the view again re-attaches
@@ -73,6 +75,10 @@ class YouTubeScreenView(
         orientation = LinearLayout.VERTICAL
     }
     private var trendingLoaded = false
+    private lateinit var bodyRow: LinearLayout
+    private lateinit var leftCol: LinearLayout
+    private lateinit var rightCol: LinearLayout
+    private lateinit var resultsScroll: ScrollView
 
     init {
         setBackgroundColor(Color.parseColor("#101012"))
@@ -122,31 +128,87 @@ class YouTubeScreenView(
         }
         chips.addView(chipRow)
         root.addView(chips)
-        // Player: fixed height; the 16:9 video letterboxes inside it.
+        root.addView(statusText)
+        // Body: player + now-playing in the left pane, results in the right pane.
+        // relayout() switches it between stacked (portrait) and two-pane
+        // (landscape) — see below.
+        bodyRow = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            )
+        }
+        leftCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // Player: fixed height in portrait; fills the left pane in landscape
+        // (the 16:9 video letterboxes inside it).
         playerView.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(320),
         ).apply { topMargin = dp(12) }
-        root.addView(playerView)
-        root.addView(nowPlayingText.apply {
+        leftCol.addView(playerView)
+        leftCol.addView(nowPlayingText.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
-        root.addView(statusText)
-        // Results: scrollable, rebuilt per search.
-        val scroll = ScrollView(context).apply {
+        rightCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        resultsScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
-            ).apply { topMargin = dp(8) }
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            )
             addView(resultsBox)
         }
-        root.addView(scroll)
+        rightCol.addView(resultsScroll)
+        bodyRow.addView(leftCol)
+        bodyRow.addView(rightCol)
+        root.addView(bodyRow)
         addView(root)
+        relayout()
         YouTubeSession.onStateChanged = { renderNowPlaying() }
+    }
+
+    /**
+     * Landscape two-pane (player left, results right); portrait stays stacked as
+     * before. Called from init, from [show] (the configuration may have changed
+     * while hidden) and from [onConfigurationChanged] (when the host handles
+     * rotation instead of recreating — the manifest line for that is reported
+     * with the build, not set here).
+     */
+    private fun relayout() {
+        val landscape =
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (landscape) {
+            bodyRow.orientation = LinearLayout.HORIZONTAL
+            leftCol.layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f,
+            )
+            rightCol.layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f,
+            ).apply { leftMargin = dp(16) }
+            playerView.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            )
+        } else {
+            bodyRow.orientation = LinearLayout.VERTICAL
+            leftCol.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            rightCol.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            ).apply { topMargin = dp(8) }
+            playerView.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(320),
+            ).apply { topMargin = dp(12) }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        relayout()
     }
 
     /** First show: trending, so the car screen is useful with no keyboard. */
     fun show() {
+        relayout()
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
         if (!trendingLoaded) loadTrending()

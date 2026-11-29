@@ -24,7 +24,11 @@ data class CarInfo(
     val mediaApp: String? = null, val navTitle: String? = null, val navText: String? = null, val navIcon: Bitmap? = null,
     val mediaArt: Bitmap? = null, val mediaDurationMs: Long = 0L, val mediaPositionMs: Long = 0L,
     /** [android.os.SystemClock.elapsedRealtime] when [mediaPositionMs] was read, so the dashboard can advance it. */
-    val mediaPositionAtMs: Long = 0L
+    val mediaPositionAtMs: Long = 0L,
+    /** Recent non-navigation notifications, newest first (max [MAX_NOTIFICATIONS]). */
+    val notifications: List<NotificationItem> = emptyList(),
+    /** Bumps whenever [notifications] changes, so the dashboard can push on arrival. */
+    val notificationsVersion: Int = 0
 )
 
 /**
@@ -48,9 +52,53 @@ class CarInfoListener : NotificationListenerService() {
         fun playPause() = controller?.let { c ->
             if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
         }
+        /** Pause only (never resumes): the dashboard stream player frees audio focus this way. */
+        fun pause() = controller?.let { c ->
+            if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+        }
         fun next() = controller?.transportControls?.skipToNext()
         fun previous() = controller?.transportControls?.skipToPrevious()
         fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+
+        /** The media session's queue, if it shares one, with the active row's index; null otherwise. */
+        fun mediaQueue(): Pair<List<QueueTrack>, Int>? {
+            val c = controller ?: return null
+            val items = c.queue ?: return null
+            if (items.isEmpty()) return null
+            val activeId = c.playbackState?.activeQueueItemId ?: -1L
+            val tracks = items.map { item ->
+                val d = item.description
+                val durMs = d.extras?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                QueueTrack(d.title?.toString() ?: "", d.subtitle?.toString() ?: "", (durMs / 1000L).coerceAtLeast(0L))
+            }
+            return tracks to items.indexOfFirst { it.queueId == activeId }.coerceAtLeast(0)
+        }
+
+        fun recentNotifications(): List<NotificationItem> = mutableInfo.value.notifications
+
+        /** Dismiss one notification, on the phone as well as in the local list. False when unknown. */
+        fun dismissNotification(key: String): Boolean {
+            if (mutableInfo.value.notifications.none { it.key == key }) return false
+            try { instance?.cancelNotification(key) } catch (_: Exception) { }
+            updateNotifications { removeNotification(it, key) }
+            return true
+        }
+
+        /** Clear every captured notification, on the phone as well as locally. */
+        fun clearNotifications(): Boolean {
+            try { instance?.cancelAllNotifications() } catch (_: Exception) { }
+            updateNotifications { emptyList() }
+            return true
+        }
+
+        /** Replace the notification list, bumping the version only when it actually changed. */
+        private fun updateNotifications(transform: (List<NotificationItem>) -> List<NotificationItem>) {
+            val old = mutableInfo.value
+            val next = transform(old.notifications)
+            if (next != old.notifications) {
+                mutableInfo.value = old.copy(notifications = next, notificationsVersion = old.notificationsVersion + 1)
+            }
+        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -119,19 +167,35 @@ class CarInfoListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
-        if (notification.packageName !in NAVIGATION) return
+        if (notification.packageName in NAVIGATION) {
+            val extras = notification.notification.extras
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            if (title == null && text == null) return
+            val icon = try {
+                (notification.notification.getLargeIcon()?.loadDrawable(this) as? BitmapDrawable)?.bitmap
+            } catch (_: Exception) { null }
+            mutableInfo.value = mutableInfo.value.copy(navTitle = title, navText = text, navIcon = icon)
+            return
+        }
+        // General notifications for the dashboard's Alerts screen (real phone
+        // data only — no fake rows). Navigation packages never land here.
         val extras = notification.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-        if (title == null && text == null) return
-        val icon = try {
-            (notification.notification.getLargeIcon()?.loadDrawable(this) as? BitmapDrawable)?.bitmap
-        } catch (_: Exception) { null }
-        mutableInfo.value = mutableInfo.value.copy(navTitle = title, navText = text, navIcon = icon)
+        if (!shouldKeepNotification(notification.packageName, notification.isOngoing, title, text, packageName, false)) return
+        val app = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(notification.packageName, 0)).toString()
+        } catch (_: Exception) { notification.packageName }
+        val item = NotificationItem(
+            key = notification.key, pkg = notification.packageName, app = app,
+            sender = title!!.trim(), text = text!!.trim(), postTimeMs = notification.postTime)
+        updateNotifications { mergeNotifications(it, item) }
     }
 
     override fun onNotificationRemoved(notification: StatusBarNotification) {
         if (notification.packageName in NAVIGATION && notification.isOngoing)
             mutableInfo.value = mutableInfo.value.copy(navTitle = null, navText = null, navIcon = null)
+        updateNotifications { removeNotification(it, notification.key) }
     }
 }

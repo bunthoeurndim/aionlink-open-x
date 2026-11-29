@@ -11,16 +11,20 @@ import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.CallLog
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -167,16 +171,227 @@ class DashboardBridge(
     @JavascriptInterface fun mediaPrev() = CarInfoListener.previous()
     @JavascriptInterface fun mediaSeek(seconds: Int) = CarInfoListener.seekTo(seconds.coerceAtLeast(0) * 1000L)
 
-    /** Open a real app on the phone (the dashboard's fallback for sites that refuse framing). */
+    /**
+     * Recent phone notifications, newest first: [{id, app, pkg, sender, text, when}].
+     * `id` is the system's stable notification key, so dismiss and the page's
+     * local-hide map work across polls; `when` is a relative display string
+     * ("now", "2 min", "1 h"). Empty when the listener has seen nothing yet.
+     */
     @JavascriptInterface
-    fun openApp(pkg: String) {
-        if (pkg.isBlank()) return
+    fun getNotifications(): String {
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
+        CarInfoListener.recentNotifications().forEach { n ->
+            arr.put(JSONObject()
+                .put("id", n.key)
+                .put("app", n.app)
+                .put("pkg", n.pkg)
+                .put("sender", n.sender)
+                .put("text", n.text)
+                .put("when", formatRelativeTime(n.postTimeMs, now)))
+        }
+        return arr.toString()
+    }
+
+    /** Dismiss one notification (also cancels it on the phone). False when unknown. */
+    @JavascriptInterface
+    fun dismissNotification(id: String): Boolean = CarInfoListener.dismissNotification(id)
+
+    /** Clear every captured notification (also cancels them on the phone). */
+    @JavascriptInterface
+    fun clearNotifications(): Boolean = CarInfoListener.clearNotifications()
+
+    /**
+     * Recent calls, newest first (max 30): [{name, number, when, type, dur}].
+     * `type` is "in" / "out" / "missed", `dur` seconds (0 for missed/unanswered),
+     * `when` a relative display string. [] when READ_CALL_LOG is not granted —
+     * the page then shows its honest empty state; no permission prompt here.
+     */
+    @JavascriptInterface
+    fun getCalls(): String {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CALL_LOG)
+            != PackageManager.PERMISSION_GRANTED) return "[]"
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
         try {
-            appContext.packageManager.getLaunchIntentForPackage(pkg)?.let { intent ->
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(intent)
+            val projection = arrayOf(
+                CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.DATE,
+                CallLog.Calls.DURATION, CallLog.Calls.TYPE)
+            appContext.contentResolver.query(
+                CallLog.Calls.CONTENT_URI, projection, null, null,
+                "${CallLog.Calls.DATE} DESC")?.use { cursor ->
+                val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+                val durIdx = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                while (cursor.moveToNext() && arr.length() < 30) {
+                    val number = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                    val dur = if (durIdx >= 0) cursor.getLong(durIdx).coerceAtLeast(0L) else 0L
+                    val type = if (typeIdx >= 0) cursor.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
+                    arr.put(JSONObject()
+                        .put("name", name?.takeIf { it.isNotBlank() } ?: number)
+                        .put("number", number)
+                        .put("when", formatRelativeTime(date, now))
+                        .put("type", callTypeLabel(type))
+                        .put("dur", dur))
+                }
             }
-        } catch (_: Exception) { }
+        } catch (_: Exception) { return "[]" }
+        return arr.toString()
+    }
+
+    /**
+     * Calendar events from today for the next 30 days, by start time (max 50):
+     * [{date, title, sub, tag}] where `date` is "yyyy-MM-dd" (renderCalendar
+     * marks the month grid from it), `sub` the time range ("10:00 – 11:00")
+     * or "All day", `tag` "Today" / "Tomorrow" / weekday ("Mon").
+     * [] when READ_CALENDAR is not granted — the page then says the phone is
+     * not sharing events; no permission prompt here.
+     */
+    @JavascriptInterface
+    fun getEvents(): String {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CALENDAR)
+            != PackageManager.PERMISSION_GRANTED) return "[]"
+        val arr = JSONArray()
+        try {
+            val now = System.currentTimeMillis()
+            val zone = java.time.ZoneId.systemDefault()
+            val startOfToday = java.time.LocalDate.now(zone).atStartOfDay(zone)
+                .toInstant().toEpochMilli()
+            val endRange = startOfToday + 30L * 24 * 60 * 60 * 1000
+            val projection = arrayOf(
+                CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART,
+                CalendarContract.Events.DTEND, CalendarContract.Events.ALL_DAY)
+            val selection = "${CalendarContract.Events.DTSTART} >= ? AND " +
+                "${CalendarContract.Events.DTSTART} < ? AND ${CalendarContract.Events.DELETED} = 0"
+            appContext.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI, projection, selection,
+                arrayOf(startOfToday.toString(), endRange.toString()),
+                "${CalendarContract.Events.DTSTART} ASC")?.use { cursor ->
+                val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
+                val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
+                val endIdx = cursor.getColumnIndex(CalendarContract.Events.DTEND)
+                val allDayIdx = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
+                while (cursor.moveToNext() && arr.length() < 50) {
+                    val start = if (startIdx >= 0) cursor.getLong(startIdx) else continue
+                    val allDay = allDayIdx >= 0 && cursor.getInt(allDayIdx) == 1
+                    val end = if (endIdx >= 0 && !cursor.isNull(endIdx)) cursor.getLong(endIdx)
+                        else start + 60 * 60 * 1000L
+                    val title = if (titleIdx >= 0) cursor.getString(titleIdx) ?: "" else ""
+                    val shape = calendarEventShape(start, end, allDay, title, now)
+                    arr.put(JSONObject()
+                        .put("date", shape.date)
+                        .put("title", shape.title)
+                        .put("sub", shape.sub)
+                        .put("tag", shape.tag))
+                }
+            }
+        } catch (_: Exception) { return "[]" }
+        return arr.toString()
+    }
+
+    /** Phone media volume as {level: 0..100}. No permission needed. */
+    @JavascriptInterface
+    fun getVolume(): String {
+        val audio = appContext.getSystemService(AudioManager::class.java)
+        val level = if (audio == null) 0 else {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max).coerceIn(0, 100)
+        }
+        return JSONObject().put("level", level).toString()
+    }
+
+    /** Set the phone media volume (0..100, clamped). True when applied. */
+    @JavascriptInterface
+    fun setVolume(level: Int): Boolean {
+        return try {
+            val audio = appContext.getSystemService(AudioManager::class.java) ?: return false
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (level.coerceIn(0, 100) * max / 100).coerceIn(0, max)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * The phone media session's queue: {queue: [{title, artist, durationSec}], index}.
+     * The session's own queue when it shares one, else just the current track
+     * (the page's own fallback shape); empty when nothing is playing.
+     */
+    @JavascriptInterface
+    fun getQueue(): String {
+        val info = CarInfoListener.info.value
+        val current = if (info.mediaTitle.isNullOrBlank() && info.mediaArtist.isNullOrBlank()) null
+            else QueueTrack(
+                info.mediaTitle ?: "",
+                info.mediaArtist ?: "",
+                (info.mediaDurationMs / 1000L).coerceAtLeast(0L))
+        val shared = CarInfoListener.mediaQueue()
+        val (queue, index) = buildQueue(current, shared?.first, shared?.second ?: 0)
+        val arr = JSONArray()
+        queue.forEach { t ->
+            arr.put(JSONObject()
+                .put("title", t.title)
+                .put("artist", t.artist)
+                .put("durationSec", t.durationSec))
+        }
+        return JSONObject().put("queue", arr).put("index", index).toString()
+    }
+
+    /**
+     * The curated Featured stations/episodes: [{title, sub, live, durationSec, url}].
+     * The dashboard plays the streams itself with its own audio element — the
+     * bridge only supplies the list. (Cambodian stations come from the page's
+     * own Radio Browser fetch, not here.)
+     */
+    @JavascriptInterface
+    fun getStations(): String {
+        val arr = JSONArray()
+        featuredStations().forEach { s ->
+            arr.put(JSONObject()
+                .put("title", s.title)
+                .put("sub", s.sub)
+                .put("live", s.live)
+                .put("durationSec", s.durationSec)
+                .put("url", s.url))
+        }
+        return arr.toString()
+    }
+
+    /**
+     * Phone-side fallback for a Featured row with no stream url: pause the
+     * phone's media (audio focus — the station is about to play) and report
+     * whether the index exists. All five curated stations carry a url, so the
+     * page plays them itself and this path is currently unreachable for
+     * Featured rows; it exists for a url-less row, which the page calls
+     * WITHOUT pausing first (unlike playStreamFrom), so the pause here is the
+     * actual focus handover, not belt-and-braces. True iff in range.
+     */
+    @JavascriptInterface
+    fun playStation(i: Int): Boolean {
+        if (i !in featuredStations().indices) return false
+        CarInfoListener.pause()
+        return true
+    }
+
+    /**
+     * Open a real app on the phone (the dashboard's fallback for sites that refuse framing).
+     * Returns true when the app was launched — the page's PhoneBridge.openApp
+     * treats the result as the answer, so a void return used to read as "cannot
+     * be opened" for every tap (e.g. a notification row).
+     */
+    @JavascriptInterface
+    fun openApp(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return try {
+            val intent = appContext.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) { false }
     }
 
     /** Open the phone's dialer with the number typed on the dashboard keypad. */
