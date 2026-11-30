@@ -1,5 +1,6 @@
 package org.aionlink.open
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
@@ -20,6 +21,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -310,12 +313,14 @@ class CarDashboardView(
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     }
-    /** ⌂ Home, shown only while the dashboard browser is open (third-party main document). */
-    private val homeOverlay: TextView = TextView(context).apply {
-        text = "⌂ Home"
-        textSize = 22f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
+    /** Home, shown only while the dashboard browser is open (third-party main document).
+     * Build 66: the house is a vector drawable, not the "⌂" text glyph — that
+     * glyph rendered as a plain X on the car's display pipeline (Naomi's
+     * build-65 photo of the back/home pill), so text glyphs are not trusted
+     * for icons here. */
+    private val homeOverlay: LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(20), dp(12), dp(20), dp(12))
         background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(0xCC17181C.toInt()) }
         layoutParams = FrameLayout.LayoutParams(
@@ -324,10 +329,96 @@ class CarDashboardView(
         ).apply { topMargin = dp(16); rightMargin = dp(16) }
         visibility = View.GONE
         isClickable = true
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_car_home)
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        })
+        addView(TextView(context).apply {
+            text = "Home"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(8) }
+        })
         setOnClickListener {
             AppsWebView.exitBrowserMode(webView, bridge)
             visibility = View.GONE
         }
+    }
+    /**
+     * Build 66 — the car's back/home buttons, IN the dashboard view.
+     * The old system-overlay pill (TouchInjectionService.showCarButtons(),
+     * a TYPE_ACCESSIBILITY_OVERLAY window added through the phone's
+     * WindowManager) could never be placed on the car's virtual display:
+     * its END|BOTTOM gravity landed it at the left edge, mid-screen, in
+     * Naomi's build-65 car photo — and its "⌂" text glyph rendered as a
+     * plain X there. This pill is a normal child of CarDashboardView, so
+     * it is laid out by the same pass as the WebView itself: right edge,
+     * above the map controls (the literal bottom-right corner is the
+     * speed card's spot — right:30px bottom:30px in the page — and the
+     * map controls stack above it to ~448px from the bottom, so 320dp
+     * up is the first free spot in the bottom-right area), small, with
+     * vector icons (never text glyphs) and a × to hide it for the
+     * session. Back goes through the accessibility service's global
+     * back when it is running, else the dashboard's own back handling;
+     * Home opens the car launcher, else the dashboard Home. A press
+     * dims its button briefly, as the old pill did.
+     */
+    private val carButtonsPill: LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.END or Gravity.BOTTOM,
+        ).apply { rightMargin = dp(16); bottomMargin = dp(320) }
+        fun iconButton(icon: Int, onClick: () -> Unit) = ImageView(context).apply {
+            setImageResource(icon)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            setOnClickListener { onClick() }
+            setOnTouchListener { view, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> view.alpha = 0.55f
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.alpha = 1f
+                }
+                false
+            }
+        }
+        val divider = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(28)).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                marginStart = dp(2); marginEnd = dp(2)
+            }
+            setBackgroundColor(0x55FFFFFF.toInt())
+        }
+        val divider2 = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(28)).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                marginStart = dp(2); marginEnd = dp(2)
+            }
+            setBackgroundColor(0x55FFFFFF.toInt())
+        }
+        addView(iconButton(R.drawable.ic_car_back) {
+            val service = TouchInjectionService.instance
+            if (service == null || !service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) {
+                handleBackKey()
+            }
+        })
+        addView(divider)
+        addView(iconButton(R.drawable.ic_car_home) {
+            val service = TouchInjectionService.instance
+            if (service == null) {
+                webView.evaluateJavascript("NightMapTest.railTap('home')", null)
+            } else {
+                service.openCarLauncher()
+            }
+        })
+        addView(divider2)
+        addView(iconButton(R.drawable.ic_car_close) { visibility = View.GONE })
     }
     private var lastPlaying = false
     private var lastNotificationsVersion = 0
@@ -361,6 +452,7 @@ class CarDashboardView(
         addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
+        addView(carButtonsPill)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".
@@ -393,6 +485,7 @@ class CarDashboardView(
         youTubeOverlay.release()
         gnavOverlay.release()
         gnavBackButton.visibility = View.GONE
+        carButtonsPill.visibility = View.GONE
         gnavUrl = null
         youTubeView.release()
         gnavView.stopLoading()

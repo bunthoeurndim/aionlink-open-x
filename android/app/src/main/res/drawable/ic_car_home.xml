@@ -1,0 +1,13 @@
+<!-- Home icon for the in-dashboard car-buttons pill and the "⌂ Home"
+     browser overlay (build 66). Material Icons "home" path (Apache-2.0).
+     A vector, not the "⌂" text glyph: on the car's display pipeline that
+     glyph rendered as a plain X (Naomi's build-65 photo), so text glyphs
+     are not trusted for icons here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <path android:fillColor="#FFFFFF" android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z" />
+</vector>

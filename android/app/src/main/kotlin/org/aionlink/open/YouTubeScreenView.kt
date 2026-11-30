@@ -511,6 +511,29 @@ class YouTubeScreenView(
         relayout()
         YouTubeSession.onStateChanged = { renderNowPlaying() }
         YouTubeSession.onErrorMessage = { statusText.text = it }
+        // Build 66: hide the PlayerView's built-in settings gear once the
+        // controller view exists (see hideBuiltInSettingsButton).
+        playerView.post { hideBuiltInSettingsButton() }
+    }
+
+    /**
+     * Build 66: hide the PlayerView's built-in settings (gear) button.
+     * Its Speed/Audio popup is a window-level PopupWindow that does not
+     * dismiss on gear re-tap or outside tap in the car — it stuck over
+     * "Up next" in Naomi's build-65 photo. Speed / quality / subtitles
+     * live on our own buttons below the player (AlertDialog pickers,
+     * which dismiss on choice, outside tap and back, and which build 65
+     * already dismisses on hide). Media3 1.7.1 has no
+     * setShowSettingsButton, so the gear view itself is hidden (id
+     * exo_settings, present in the media3-ui AAR). The controller view
+     * is inflated by the time show() runs; the post() from init covers
+     * the first open.
+     */
+    private fun hideBuiltInSettingsButton() {
+        try {
+            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -589,6 +612,7 @@ class YouTubeScreenView(
         relayout()
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
+        hideBuiltInSettingsButton()
         emptyPlayerText.visibility = if (YouTubeSession.currentVideo == null) View.VISIBLE else View.GONE
         if (YouTubeSession.currentVideo != null) {
             transportRow.visibility = View.VISIBLE
@@ -899,7 +923,9 @@ class YouTubeScreenView(
         speedButton.text = "Speed: ${speedLabel(YouTubeSession.playbackSpeed)}"
         optionsRow.visibility = View.VISIBLE
         // Description, collapsed to 3 lines with a Show more toggle.
-        val d = details.description.trim()
+        // Build 66: plain text, not the raw HTML YouTube sends (the car
+        // showed the anchor tags themselves in Naomi's build-65 photo).
+        val d = stripHtmlToPlainText(details.description)
         descText.text = if (d.isBlank()) "No description." else d
         descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
         descToggle.text = "Show more"
@@ -1121,7 +1147,7 @@ class YouTubeScreenView(
         channelNameText.text = channel.name
         channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
         channelRow.visibility = View.VISIBLE
-        val d = channel.description.trim()
+        val d = stripHtmlToPlainText(channel.description)
         descText.text = if (d.isBlank()) "No channel description." else d
         descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
         rightHeader.text = channel.name
@@ -1150,7 +1176,18 @@ class YouTubeScreenView(
 
     private fun renderNowPlaying() {
         val video = YouTubeSession.currentVideo ?: return
-        val state = if (YouTubeSession.isPlaying) "Playing" else "Paused"
+        // Build 66: "Paused" only when the player really is paused.
+        // While it is buffering (loading, or stalled mid-video) isPlaying
+        // is false too, and the old line said "Paused" — Naomi's build-65
+        // photo shows exactly that over a spinner. Calling it "Loading…"
+        // also stops the tap-play-twice loop: tapping play on a loading
+        // player PAUSES it (playWhenReady was already true), so she had
+        // to press play again to start it.
+        val state = when {
+            YouTubeSession.isPlaying -> "Playing"
+            YouTubeSession.isBuffering -> "Loading…"
+            else -> "Paused"
+        }
         nowPlayingText.text = "$state — ${video.title}"
         refreshTransport()
     }

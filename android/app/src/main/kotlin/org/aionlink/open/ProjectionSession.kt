@@ -142,13 +142,14 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         } catch (_: java.io.IOException) { mutableRtsp.value = WfdStatus("BIND_FAILED") }
     }
 
-    /** The car opened AionLink: show the owner's apps once, then leave the phone wherever the owner takes it. */
+    /** The car opened AionLink: show the owner's apps once, then leave the phone wherever the owner takes it.
+     * Build 66: no more system-overlay car-buttons pill here — it lives in the dashboard view now
+     * (CarDashboardView.carButtonsPill); the old overlay could never be placed on the virtual display. */
     private fun openLauncherOnce() {
         if (carDisplay != null || launcherOpened || !savings.launcher.value) return
         launcherOpened = true
         val service = TouchInjectionService.instance
         if (service == null) { event("Launcher not opened: the accessibility service is not active"); return }
-        service.showCarButtons()
         service.openCarLauncher()
         event("Launcher opened on the phone")
     }
@@ -418,7 +419,6 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // Every exit path runs through here (stop, drop, error, mode switch), so the muted
         // phone volume always comes back — including when the next PLAY re-mutes it.
         restorePhoneVolume()
-        main.post { TouchInjectionService.instance?.hideCarButtons() }
         savings.onStreamStopped()
         audioCapture?.close(); audioCapture = null
         bridgeAudio?.close(); bridgeAudio = null

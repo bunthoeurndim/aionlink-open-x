@@ -258,6 +258,14 @@ object YouTubeSession {
     var onStateChanged: (() -> Unit)? = null
 
     val isPlaying: Boolean get() = player?.isPlaying == true
+
+    /** Build 66: true while the player is waiting for data (loading or
+     * stalled). The screen shows "Loading…" for this state — [isPlaying]
+     * is false while buffering, and the old status line read that as
+     * "Paused", which is what Naomi's build-65 photo shows over a
+     * still-loading video (and what made a tap on play pause the
+     * loading player instead of starting it). */
+    val isBuffering: Boolean get() = player?.playbackState == Player.STATE_BUFFERING
     val positionMs: Long get() = player?.currentPosition ?: 0L
     val durationMs: Long get() = player?.duration?.takeIf { it > 0 } ?: 0L
 
