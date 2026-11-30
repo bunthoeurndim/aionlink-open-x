@@ -320,7 +320,15 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 }
                 udp
             }
-            val streamer = TsRtpStreamer(send, audio = withAudio)
+            // Build 68: the streamer is audio-capable from PLAY whenever the
+            // car asked for AAC and capture audio could flow — even when the
+            // grant has not landed yet. Build 67 used `audio = withAudio`,
+            // which is false until the grant exists, so a late grant started
+            // capture into a streamer that drops every audio frame and never
+            // advertises AAC (see streamerAudioRequested): the phone was
+            // muted and the car heard nothing.
+            val streamer = TsRtpStreamer(send, audio = streamerAudioRequested(
+                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted, audioFromBridge))
             val audioState = when {
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
                 withAudio -> "AAC"
@@ -498,18 +506,18 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         uibcServer?.close(); uibcServer = null
         source?.close(); source = null
         uibcKey?.fill(0); uibcKey = null
-        // Build 66: the session is over (car closed it, user stopped, background
-        // expiry) — stop the screen share too, unconditionally and silently.
-        // The old code left the MediaProjection + foreground service running
-        // with the grant already consumed, so the system "sharing screen"
-        // indicator stayed on after disconnect AND the next connection got no
-        // grant (takeProjection() returns null once consumed): dashboard video
-        // worked, but there was no sound. Stopping here ends the stale share;
-        // the next connection asks for a fresh grant once (see
-        // requestCaptureIfNeeded). NOT in stopStream(): a mode switch stops
-        // the stream but the session lives, and the next PLAY still needs
-        // the grant.
-        ProjectionService.stop(context)
+        // Build 68: the share stops only when the session really ends
+        // (reason != null). onAuthenticated() calls stop(null) to reset the
+        // session state — and build 66 stopped the share unconditionally
+        // here, which destroyed a screen share the owner had started BEFORE
+        // connecting: the next connection then found a stale, non-null
+        // projection and never asked for a fresh grant, so no audio ever
+        // started. A pre-started share now survives auth and PLAY takes it;
+        // every real session end (user Stop, car disconnect, expiry) still
+        // passes a reason and still stops the share. NOT in stopStream(): a
+        // mode switch stops the stream but the session lives, and the next
+        // PLAY still needs the grant.
+        if (reason != null) ProjectionService.stop(context)
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.

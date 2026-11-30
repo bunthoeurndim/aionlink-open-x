@@ -326,6 +326,7 @@ class CarDashboardView(
         },
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
         onGnavNavigate = { url -> main.post { navigateGnav(url) } },
+        onLanguageChanged = { main.post { youTubeView.refreshLanguage() } },
     )
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)

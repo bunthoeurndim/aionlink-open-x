@@ -553,4 +553,70 @@ class YouTubePlaybackPolicyTest {
         // Unknown duration: forward still seeks, nothing to clamp to.
         assertEquals(70, doubleTapSeekTarget(DoubleTapZone.SEEK_FORWARD, 60, 0))
     }
+
+    // -- PlayerSwipeTracker (build 68): real finger sequences --------------
+
+    /** A realistic finger swipe up on a 1000x800 player: DOWN, several MOVEs, UP. */
+    private fun swipeUpSequence(tracker: PlayerSwipeTracker): List<PlayerSwipe?> {
+        val out = mutableListOf<PlayerSwipe?>()
+        out += tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 500f, 1000f, 800f, 80f)
+        out += tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 470f, 1000f, 800f, 80f)
+        out += tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 502f, 430f, 1000f, 800f, 80f)
+        out += tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 501f, 380f, 1000f, 800f, 80f)
+        out += tracker.feed(PlayerSwipeTracker.ACTION_UP, 501f, 370f, 1000f, 800f, 80f)
+        return out
+    }
+
+    @Test
+    fun trackerFiresOnceOnMoveDuringARealSwipeUp() {
+        // Build 68: the swipe fires the moment the drag crosses the
+        // threshold on MOVE — build 67 waited for UP, which the device
+        // never delivered to the (dead) listener.
+        val results = swipeUpSequence(PlayerSwipeTracker())
+        assertEquals(listOf(null, null, null, PlayerSwipe.UP, null), results)
+    }
+
+    @Test
+    fun trackerFiresOnUpWhenMoveNeverCrossedTheThreshold() {
+        val tracker = PlayerSwipeTracker()
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 500f, 1000f, 800f, 80f))
+        // One small MOVE (below threshold), then a long jump straight to UP.
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 460f, 1000f, 800f, 80f))
+        assertEquals(PlayerSwipe.UP, tracker.feed(PlayerSwipeTracker.ACTION_UP, 500f, 350f, 1000f, 800f, 80f))
+    }
+
+    @Test
+    fun trackerFiresDownForARealSwipeDown() {
+        val tracker = PlayerSwipeTracker()
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 300f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 340f, 1000f, 800f, 80f))
+        assertEquals(PlayerSwipe.DOWN, tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 420f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_UP, 500f, 430f, 1000f, 800f, 80f))
+    }
+
+    @Test
+    fun trackerIgnoresTapsShortDragsAndHorizontalScrubs() {
+        val tracker = PlayerSwipeTracker()
+        // A tap: DOWN then UP in place.
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 400f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_UP, 500f, 402f, 1000f, 800f, 80f))
+        // A short vertical wobble.
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 400f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 350f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_UP, 500f, 350f, 1000f, 800f, 80f))
+        // A horizontal scrub: long, but sideways.
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 400f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 700f, 400f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_UP, 720f, 400f, 1000f, 800f, 80f))
+    }
+
+    @Test
+    fun trackerResetsOnCancelAndArmsAgainForTheNextGesture() {
+        val tracker = PlayerSwipeTracker()
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_DOWN, 500f, 500f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_MOVE, 500f, 470f, 1000f, 800f, 80f))
+        assertNull(tracker.feed(PlayerSwipeTracker.ACTION_CANCEL, 500f, 470f, 1000f, 800f, 80f))
+        // A cancelled drag never becomes a swipe, and the next gesture works.
+        assertEquals(listOf(null, null, null, PlayerSwipe.UP, null), swipeUpSequence(tracker))
+    }
 }

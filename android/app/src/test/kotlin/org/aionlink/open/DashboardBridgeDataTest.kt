@@ -496,4 +496,81 @@ class DashboardBridgeDataTest {
         )
         assertNull(chooseSessionIndex(emptyList(), emptyList(), "org.aionlink.open.lab"))
     }
+
+    // --- build 68: largest album art, repeat/shuffle, language ----------
+
+    @Test
+    fun largestArtIsTheFullCoverNotTheSmallIcon() {
+        // ALBUM_ART 1200x1200, DISPLAY_ICON 240x240, description icon 96x96.
+        assertEquals(0, largestArtIndex(listOf(1200 to 1200, 240 to 240, 96 to 96)))
+        // No full art: the display icon wins over the tiny one.
+        assertEquals(1, largestArtIndex(listOf(null, 240 to 240, 96 to 96)))
+        // A wide icon beats a small square by pixel count.
+        assertEquals(1, largestArtIndex(listOf(100 to 100, 500 to 200)))
+        assertEquals(-1, largestArtIndex(listOf(null, null)))
+        assertEquals(-1, largestArtIndex(emptyList()))
+    }
+
+    @Test
+    fun artScaleKeepsSharpArtAndCapsAt1024() {
+        // Already small: untouched (the old code shrank everything to 240).
+        assertEquals(1f, artScaleToFit(240, 240, 1024))
+        assertEquals(1f, artScaleToFit(1024, 1024, 1024))
+        // Over the cap: scaled to exactly 1024 on the longest side.
+        assertEquals(0.5f, artScaleToFit(2048, 2048, 1024))
+        assertEquals(0.5f, artScaleToFit(2048, 1024, 1024))
+        assertEquals(1f, artScaleToFit(0, 0, 1024))
+    }
+
+    @Test
+    fun repeatAndShuffleModesCycleHonestly() {
+        // The mode values match PlaybackStateCompat's (the wire values the
+        // compat custom action carries), so a compat session reads them.
+        assertEquals(0, REPEAT_MODE_NONE)
+        assertEquals(1, REPEAT_MODE_ONE)
+        assertEquals(2, REPEAT_MODE_ALL)
+        assertEquals(0, SHUFFLE_MODE_NONE)
+        assertEquals(1, SHUFFLE_MODE_ALL)
+        // Button cycle: off -> all -> one -> off; shuffle toggles.
+        assertEquals(REPEAT_MODE_ALL, nextRepeatMode(REPEAT_MODE_NONE))
+        assertEquals(REPEAT_MODE_ONE, nextRepeatMode(REPEAT_MODE_ALL))
+        assertEquals(REPEAT_MODE_NONE, nextRepeatMode(REPEAT_MODE_ONE))
+        assertEquals(REPEAT_MODE_NONE, nextRepeatMode(99))
+        assertEquals(SHUFFLE_MODE_ALL, nextShuffleMode(SHUFFLE_MODE_NONE))
+        assertEquals(SHUFFLE_MODE_NONE, nextShuffleMode(SHUFFLE_MODE_ALL))
+        // The custom actions are the exact strings compat sessions honor.
+        assertEquals("android.support.v4.media.session.action.SET_REPEAT_MODE", SET_REPEAT_MODE_ACTION)
+        assertEquals("android.support.v4.media.session.action.SET_SHUFFLE_MODE", SET_SHUFFLE_MODE_ACTION)
+    }
+
+    @Test
+    fun englishIsTheDefaultLanguageAndKhmerNeedsAnExplicitPick() {
+        assertEquals("en", resolveLanguage(null))
+        assertEquals("en", resolveLanguage(""))
+        assertEquals("en", resolveLanguage("en"))
+        assertEquals("km", resolveLanguage("km"))
+        // A stray/unknown saved value can never flip the default to Khmer.
+        assertEquals("en", resolveLanguage("kh"))
+        assertEquals("en", resolveLanguage("KHMER"))
+    }
+
+    @Test
+    fun youtubeChromeTranslatesOnlyTheFiveDictionaryStrings() {
+        // Values copied from the dashboard dictionary (I18N_KM) — the only
+        // native YouTube chrome strings with an exact entry there.
+        assertEquals("ស្វែងរក", youtubeChrome("Search", "km"))
+        assertEquals("បង្ហាញតិច", youtubeChrome("Show less", "km"))
+        assertEquals("តន្ត្រី", youtubeChrome("Music", "km"))
+        assertEquals("ព័ត៌មាន", youtubeChrome("News", "km"))
+        assertEquals("បន្ទាប់", youtubeChrome("Up next", "km"))
+        // Everything else passes through untouched — never an invented translation.
+        assertEquals("Trending", youtubeChrome("Trending", "km"))
+        assertEquals("Library", youtubeChrome("Library", "km"))
+        assertEquals("Show more", youtubeChrome("Show more", "km"))
+        assertEquals("Search YouTube", youtubeChrome("Search YouTube", "km"))
+        // English is a straight pass-through.
+        assertEquals("Search", youtubeChrome("Search", "en"))
+        assertEquals("Up next", youtubeChrome("Up next", "en"))
+        assertEquals("Music", youtubeChrome("Music", ""))
+    }
 }

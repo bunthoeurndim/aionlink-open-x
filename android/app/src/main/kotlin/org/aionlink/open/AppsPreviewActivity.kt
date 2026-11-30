@@ -136,6 +136,7 @@ class AppsPreviewActivity : ComponentActivity() {
             },
             onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
+            onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
         )
         bridge = dashBridge
         val web = AppsWebView.createDashboard(this, dashBridge).apply {

@@ -72,12 +72,33 @@ import java.net.URL
  * the same player, so the video resumes where it left off. No parked lock anywhere
  * on this screen: YouTube while driving is allowed (owner's rule).
  */
+/**
+ * Build 68 — a PlayerView that lets the screen see every touch in its
+ * subtree. Build 67 put an OnTouchListener on exo_content_frame, which
+ * never fires: the frame is not clickable (no android:clickable in the
+ * media3-ui 1.7.1 layout, PlayerView never makes it clickable, and
+ * AspectRatioFrameLayout adds no touch handling), and Android only calls
+ * an OnTouchListener on a clickable view — and even a clickable frame
+ * would lose the stream to its clickable surface child, which claims
+ * ACTION_DOWN first. dispatchTouchEvent on the PlayerView itself sees
+ * every event before any child, so the gesture detector and the swipe
+ * tracker are fed here; super.dispatchTouchEvent keeps all existing
+ * behaviour (controller buttons, tap-to-show, surface clicks).
+ */
+private class GesturePlayerView(context: Context) : PlayerView(context) {
+    var onPlayerTouch: ((MotionEvent) -> Unit)? = null
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        onPlayerTouch?.invoke(event)
+        return super.dispatchTouchEvent(event)
+    }
+}
+
 class YouTubeScreenView(
     context: Context,
 ) : FrameLayout(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val uiHandler = Handler(Looper.getMainLooper())
-    private val playerView = PlayerView(context).apply {
+    private val playerView = GesturePlayerView(context).apply {
         useController = true
         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
         // The styled controller's own fullscreen button is dead unless a
@@ -85,6 +106,13 @@ class YouTubeScreenView(
         // but only the custom button below was wired). It toggles the same
         // fullscreen as the custom button.
         setFullscreenButtonClickListener { setFullscreen(!isFullscreen) }
+        // Build 68: gestures are fed from dispatchTouchEvent (see
+        // GesturePlayerView) — the build-67 content-frame listener never
+        // received a touch.
+        onPlayerTouch = { event ->
+            playerGestureDetector.onTouchEvent(event)
+            feedSwipe(event)
+        }
     }
     private val searchBox = EditText(context).apply {
         hint = "Search YouTube"
@@ -250,6 +278,9 @@ class YouTubeScreenView(
         setBackgroundColor(Color.parseColor("#222329"))
         visibility = View.GONE
     }
+    /** Chrome buttons re-texted by [refreshLanguage], with their English label. */
+    private val chromeButtons = mutableListOf<Pair<Button, String>>()
+
     private val rightHeader = TextView(context).apply {
         textSize = 18f
         setTypeface(null, Typeface.BOLD)
@@ -280,15 +311,12 @@ class YouTubeScreenView(
     private var inChannel = false
     private var suggestRunnable: Runnable? = null
     /* Build 67 gestures (swipe + double-tap, official-app style): the
-       tap/double-tap detector and the swipe start point, plus the
-       on-screen feedback. The detector lives on the PlayerView's content
-       frame (see attachPlayerGestures): the frame gets every surface
-       tap — the controller's buttons and seek bar consume their own
-       touches, its background does not — so gestures never fight the
-       controls or the related-list scroll (which is outside the frame). */
+       tap/double-tap detector and the swipe tracker. Build 68: both are
+       fed from the PlayerView's dispatchTouchEvent (see GesturePlayerView)
+       — the build-67 listener on exo_content_frame never received a touch,
+       so neither the swipe nor the tap/double-tap ever fired on a device. */
     private lateinit var playerGestureDetector: GestureDetector
-    private var swipeDownX = 0f
-    private var swipeDownY = 0f
+    private val swipeTracker = PlayerSwipeTracker()
 
     private val playerGestureListener = object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -401,6 +429,7 @@ class YouTubeScreenView(
             setBackgroundColor(Color.parseColor("#2FBF9A"))
             setOnClickListener { runSearch(searchBox.text.toString()) }
         }
+        chromeButtons += go to "Search"
         searchBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         searchBox.setOnEditorActionListener { _, _, _ -> runSearch(searchBox.text.toString()); true }
         searchBox.addTextChangedListener(object : TextWatcher {
@@ -448,6 +477,7 @@ class YouTubeScreenView(
                     if (query == null) loadTrending() else runSearch(query)
                 }
             }
+            chromeButtons += chip to label
             chipRow.addView(chip)
         }
         val libraryChip = Button(context).apply {
@@ -457,6 +487,7 @@ class YouTubeScreenView(
             setBackgroundColor(Color.parseColor("#222329"))
             setOnClickListener { hideSuggestBox(); showLibrary() }
         }
+        chromeButtons += libraryChip to "Library"
         chipRow.addView(libraryChip)
         chips.addView(chipRow)
         root.addView(chips)
@@ -608,62 +639,27 @@ class YouTubeScreenView(
         // controller view exists (see hideBuiltInSettingsButton).
         playerView.post { hideBuiltInSettingsButton() }
         // Build 67: swipe up/down + double-tap seek on the player surface.
+        // Build 68: fed from GesturePlayerView.dispatchTouchEvent, not from
+        // a content-frame listener (which never fired).
         playerGestureDetector = GestureDetector(context, playerGestureListener)
-        playerView.post { attachPlayerGestures() }
     }
 
-    /**
-     * Build 67 gestures. The tap/double-tap detector and the manual swipe
-     * tracker both run off the PlayerView's CONTENT FRAME, not the view
-     * itself: the frame is the surface under the controller, and it gets
-     * every surface tap — the controller's buttons and seek bar consume
-     * their own touches (so a tap on play never double-toggles), while
-     * its background does not consume (verified against the media3-ui
-     * 1.7.1 AAR: PlayerControlView has no touch handling of its own, and
-     * the controller overlay is not clickable). The listener never
-     * consumes: returning false lets the PlayerView's own tap-to-show-
-     * controller keep working. The related-list scroll is outside the
-     * frame entirely, so it can never read as a swipe.
-     */
-    private fun attachPlayerGestures() {
-        val frame = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
-            ?: playerView
-        frame.setOnTouchListener { _, event ->
-            playerGestureDetector.onTouchEvent(event)
-            trackSwipe(event)
-            false
+    /** Build 68: feed one touch event to the swipe tracker; a recognised swipe toggles fullscreen. */
+    private fun feedSwipe(event: MotionEvent) {
+        if (YouTubeSession.currentVideo == null) return
+        val swipe = swipeTracker.feed(
+            event.actionMasked, event.x, event.y,
+            playerView.width.toFloat(), playerView.height.toFloat(),
+            dp(80).toFloat(),
+        ) ?: return
+        when (swipe) {
+            PlayerSwipe.UP -> if (!isFullscreen) setFullscreen(true)
+            PlayerSwipe.DOWN -> if (isFullscreen) setFullscreen(false)
         }
     }
-
 
     private fun togglePlayPause() {
         if (YouTubeSession.isPlaying) YouTubeSession.pause() else YouTubeSession.play()
-    }
-
-    /** Track a drag for the swipe test: DOWN remembers the start, UP classifies it. */
-    private fun trackSwipe(event: MotionEvent) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                swipeDownX = event.x
-                swipeDownY = event.y
-            }
-            MotionEvent.ACTION_UP -> {
-                if (YouTubeSession.currentVideo == null) return
-                val swipe = classifyPlayerSwipe(
-                    swipeDownX, swipeDownY, event.x, event.y,
-                    playerView.width.toFloat(), playerView.height.toFloat(),
-                    dp(80).toFloat(),
-                ) ?: return
-                when (swipe) {
-                    PlayerSwipe.UP -> if (!isFullscreen) setFullscreen(true)
-                    PlayerSwipe.DOWN -> if (isFullscreen) setFullscreen(false)
-                }
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                swipeDownX = 0f
-                swipeDownY = 0f
-            }
-        }
     }
 
     /** "−10s" / "+10s" on the tapped side, fading out after a beat. */
@@ -811,9 +807,26 @@ class YouTubeScreenView(
     /** Exit fullscreen from outside the player (Android back, swipe down). */
     fun exitFullscreen() = setFullscreen(false)
 
+    /**
+     * Re-text the chrome in the saved dashboard language (build 68).
+     * Only the five strings with an exact dashboard-dictionary entry
+     * translate — "Search", "Show less", "Music", "News", "Up next" —
+     * everything else stays English; no translation is ever invented.
+     * Called from [show], and live from the dashboard's language switch
+     * via the bridge's onLanguageChanged (the host posts it to main).
+     */
+    fun refreshLanguage() {
+        val lang = DashboardLanguage.get(context)
+        chromeButtons.forEach { (b, en) -> b.text = youtubeChrome(en, lang) }
+        descToggle.text = if (descOpen) youtubeChrome("Show less", lang) else "Show more"
+        val h = rightHeader.text.toString()
+        if (h == "Up next" || h == "បន្ទាប់") rightHeader.text = youtubeChrome("Up next", lang)
+    }
+
     /** First show: trending, so the car screen is useful with no keyboard. */
     fun show() {
         relayout()
+        refreshLanguage()
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
         hideBuiltInSettingsButton()
@@ -1150,7 +1163,7 @@ class YouTubeScreenView(
         if (details.related.isNotEmpty()) {
             val ranked = YouTubeSession.rankedRelated(video, details)
             YouTubeSession.currentList = ranked.videos
-            rightHeader.text = "Up next"
+            rightHeader.text = youtubeChrome("Up next", DashboardLanguage.get(context))
             resultsBox.removeAllViews()
             val because = ranked.becauseVideo
             if (because != null) {

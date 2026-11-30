@@ -25,6 +25,11 @@ data class CarInfo(
     val mediaArt: Bitmap? = null, val mediaDurationMs: Long = 0L, val mediaPositionMs: Long = 0L,
     /** [android.os.SystemClock.elapsedRealtime] when [mediaPositionMs] was read, so the dashboard can advance it. */
     val mediaPositionAtMs: Long = 0L,
+    /** Build 68 — the session's repeat/shuffle state ([REPEAT_MODE_*] / [SHUFFLE_MODE_*]) and whether the dashboard can send the command. The framework PlaybackState cannot READ the mode (see DashboardBridgeData), so the mode is the last one the dashboard set — NONE until it sets one — and "supported" means a session is active, not that the app reports the action. The Media page greys the buttons out with no session, and never claims a state it did not set. */
+    val mediaRepeatMode: Int = REPEAT_MODE_NONE,
+    val mediaShuffleMode: Int = SHUFFLE_MODE_NONE,
+    val mediaRepeatSupported: Boolean = false,
+    val mediaShuffleSupported: Boolean = false,
     /** Recent non-navigation notifications, newest first (max [MAX_NOTIFICATIONS]). */
     val notifications: List<NotificationItem> = emptyList(),
     /** Bumps whenever [notifications] changes, so the dashboard can push on arrival. */
@@ -237,6 +242,38 @@ class CarInfoListener : NotificationListenerService() {
         }
         fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
 
+        /**
+         * Build 68 — repeat / shuffle control for the Media page's buttons.
+         * [mode] is a [REPEAT_MODE_*] / [SHUFFLE_MODE_*] value. The
+         * framework has no setRepeatMode API, so this sends the custom
+         * action the compat library uses (see DashboardBridgeData):
+         * MediaSessionCompat sessions (YT Music, Spotify, most music apps)
+         * honor it; pure-framework sessions ignore it silently. True when
+         * a session is active and the command was issued — the call is
+         * fire-and-forget, the app never confirms — and the dashboard
+         * remembers the mode it set, because the session's own mode cannot
+         * be read back.
+         */
+        fun setRepeatMode(mode: Int): Boolean {
+            val c = controller ?: return false
+            return try {
+                val args = android.os.Bundle().apply { putInt(SET_REPEAT_MODE_ARG, mode) }
+                c.transportControls.sendCustomAction(SET_REPEAT_MODE_ACTION, args)
+                mutableInfo.value = mutableInfo.value.copy(mediaRepeatMode = mode)
+                true
+            } catch (_: Exception) { false }
+        }
+
+        fun setShuffleMode(mode: Int): Boolean {
+            val c = controller ?: return false
+            return try {
+                val args = android.os.Bundle().apply { putInt(SET_SHUFFLE_MODE_ARG, mode) }
+                c.transportControls.sendCustomAction(SET_SHUFFLE_MODE_ACTION, args)
+                mutableInfo.value = mutableInfo.value.copy(mediaShuffleMode = mode)
+                true
+            } catch (_: Exception) { false }
+        }
+
         /** The media session's queue, if it shares one, with the active row's index; null otherwise. */
         fun mediaQueue(): Pair<List<QueueTrack>, Int>? {
             val c = controller ?: return null
@@ -321,6 +358,11 @@ class CarInfoListener : NotificationListenerService() {
             controller?.unregisterCallback(callback)
             controller = chosen
             chosen?.registerCallback(callback, main)
+            // Build 68: a different session knows nothing of the last
+            // mode the dashboard set on the old one — reset to unknown
+            // (NONE) rather than showing a stale state.
+            mutableInfo.value = mutableInfo.value.copy(
+                mediaRepeatMode = REPEAT_MODE_NONE, mediaShuffleMode = SHUFFLE_MODE_NONE)
         }
         publishMedia()
     }
@@ -332,13 +374,20 @@ class CarInfoListener : NotificationListenerService() {
         val label = c?.packageName?.let { name ->
             try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(name, 0)).toString() } catch (_: Exception) { null }
         }
-        // Album art: prefer the full art, fall back to the display icon; scaled down so the
-        // dashboard holds one small bitmap, not a full-resolution cover. Live streams have no
-        // duration, so the dashboard hides the progress bar for them.
+        // Album art, build 68: take the LARGEST bitmap the session offers
+        // (its full cover, not the small display icon) and keep it sharp —
+        // the old code downscaled everything to 240 px, which blurred the
+        // big now-playing card. Capped at 1024 px on the longest side so
+        // one cover cannot eat the dashboard's memory.
         val art = try {
-            (metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON))?.let { bmp ->
-                val scale = minOf(240f / bmp.width, 240f / bmp.height)
+            val candidates = listOf(
+                metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART),
+                metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+                metadata?.description?.iconBitmap,
+            )
+            val best = largestArtIndex(candidates.map { it?.let { b -> b.width to b.height } })
+            candidates.getOrNull(best)?.let { bmp ->
+                val scale = artScaleToFit(bmp.width, bmp.height, 1024)
                 if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
             }
         } catch (_: Exception) { null }
@@ -352,7 +401,13 @@ class CarInfoListener : NotificationListenerService() {
             mediaArt = art,
             mediaDurationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             mediaPositionMs = (state?.position ?: -1L).coerceAtLeast(0L),
-            mediaPositionAtMs = SystemClock.elapsedRealtime())
+            mediaPositionAtMs = SystemClock.elapsedRealtime(),
+            // Build 68: the mode cannot be read from the framework state
+            // (see DashboardBridgeData), so publishMedia never overwrites
+            // the last-set mode — only whether a session is active, which
+            // is what "supported" means here.
+            mediaRepeatSupported = c != null,
+            mediaShuffleSupported = c != null)
         // Build 67: the phone's session STARTED playing — the exact edge
         // the audio-focus gate waits on. A stale session that merely keeps
         // reporting "playing" never crosses false→true, so it never fires.

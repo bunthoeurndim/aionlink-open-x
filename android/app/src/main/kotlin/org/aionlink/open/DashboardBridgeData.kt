@@ -509,3 +509,114 @@ fun chooseSessionIndex(
     }
     return null
 }
+
+// ---------------------------------------------------------------------------
+// Build 68 — album art, repeat/shuffle, language
+// ---------------------------------------------------------------------------
+
+/**
+ * Which album-art candidate to show: the LARGEST by pixel count. A media
+ * session usually offers its full cover as ALBUM_ART and a small icon as
+ * DISPLAY_ICON; build 60 took whichever came first and downscaled it to
+ * 240 px, which is why the big now-playing card looked blurry. [sizes]
+ * is the candidates' (width, height) in the order the caller tried them,
+ * null where a candidate is missing. Returns the index of the largest, or
+ * -1 when there is nothing to show. Pure; the bitmaps stay with the
+ * caller (CarInfoListener).
+ */
+fun largestArtIndex(sizes: List<Pair<Int, Int>?>): Int {
+    var best = -1
+    var bestPixels = 0L
+    sizes.forEachIndexed { i, size ->
+        if (size != null) {
+            val pixels = size.first.toLong() * size.second.toLong()
+            if (pixels > bestPixels) { bestPixels = pixels; best = i }
+        }
+    }
+    return best
+}
+
+/** Scale factor to fit a bitmap within [maxPx] on its longest side; 1f when it already fits. */
+fun artScaleToFit(width: Int, height: Int, maxPx: Int): Float =
+    if (width <= 0 || height <= 0) 1f else minOf(1f, maxPx.toFloat() / maxOf(width, height))
+
+/**
+ * Build 68 — repeat / shuffle modes. The framework
+ * `android.media.session.PlaybackState` has NO repeat/shuffle API at all
+ * (verified against the platform android.jar, API 35 and 36, and the
+ * Android docs): no REPEAT_MODE_* / SHUFFLE_MODE_* constants, no
+ * ACTION_SET_REPEAT_MODE bit, no getRepeatMode(), and no
+ * TransportControls.setRepeatMode(). Those live only in the deprecated
+ * support library (PlaybackStateCompat / MediaControllerCompat), which
+ * this app does not depend on — and even that library cannot READ the
+ * mode for a session obtained through MediaSessionManager (its
+ * getRepeatMode needs the compat token's extra binder, which a framework
+ * token does not carry, so it returns REPEAT_MODE_INVALID).
+ *
+ * What DOES work with framework APIs only: WRITING the mode. Compat
+ * implements setRepeatMode/setShuffleMode as a plain custom action on
+ * the framework transport controls (verified in the androidx.media 1.7.0
+ * AAR bytecode) — action
+ * "android.support.v4.media.session.action.SET_REPEAT_MODE" with a
+ * Bundle arg "…ARGUMENT_REPEAT_MODE" → mode — and any session built on
+ * MediaSessionCompat (YT Music, Spotify, most music apps) honors it. A
+ * pure-framework session ignores it: a silent no-op, never a crash.
+ *
+ * So the dashboard's model is honest about the limit: the mode it shows
+ * is the last mode THE DASHBOARD set (unknown until it sets one), and
+ * "supported" means "a session is active, so the command can be sent" —
+ * never a claim about the app's current state. The values below match
+ * PlaybackStateCompat's, so the wire values are the standard ones.
+ */
+const val REPEAT_MODE_NONE = 0
+const val REPEAT_MODE_ONE = 1
+const val REPEAT_MODE_ALL = 2
+const val REPEAT_MODE_GROUP = 3
+const val SHUFFLE_MODE_NONE = 0
+const val SHUFFLE_MODE_ALL = 1
+const val SHUFFLE_MODE_GROUP = 2
+
+/** The custom action compat sessions honor for a repeat-mode set. */
+const val SET_REPEAT_MODE_ACTION = "android.support.v4.media.session.action.SET_REPEAT_MODE"
+const val SET_REPEAT_MODE_ARG = "android.support.v4.media.session.action.ARGUMENT_REPEAT_MODE"
+/** The custom action compat sessions honor for a shuffle-mode set. */
+const val SET_SHUFFLE_MODE_ACTION = "android.support.v4.media.session.action.SET_SHUFFLE_MODE"
+const val SET_SHUFFLE_MODE_ARG = "android.support.v4.media.session.action.ARGUMENT_SHUFFLE_MODE"
+
+/** Next repeat mode for the button cycle: off → all → one → off. */
+fun nextRepeatMode(current: Int): Int = when (current) {
+    REPEAT_MODE_NONE -> REPEAT_MODE_ALL
+    REPEAT_MODE_ALL -> REPEAT_MODE_ONE
+    else -> REPEAT_MODE_NONE
+}
+
+/** Next shuffle mode for the button toggle: off ↔ on. */
+fun nextShuffleMode(current: Int): Int =
+    if (current == SHUFFLE_MODE_NONE) SHUFFLE_MODE_ALL else SHUFFLE_MODE_NONE
+
+/**
+ * Build 68 — the dashboard language from the saved choice. English is
+ * the DEFAULT: a fresh install, or any saved value that is not "km",
+ * reads English; Khmer only when she explicitly picked it (the saved
+ * choice then persists). The page and the native YouTube screen both
+ * read through this, so the default cannot drift between them.
+ */
+fun resolveLanguage(saved: String?): String = if (saved == "km") "km" else "en"
+
+/**
+ * Build 68 — native YouTube chrome strings with an exact dashboard-
+ * dictionary (I18N_KM) entry. Only these five exist there — every other
+ * native string stays English; a translation is never invented. Values
+ * copied from the dashboard dictionary, not translated here.
+ */
+val YOUTUBE_CHROME_KM = mapOf(
+    "Search" to "ស្វែងរក",
+    "Show less" to "បង្ហាញតិច",
+    "Music" to "តន្ត្រី",
+    "News" to "ព័ត៌មាន",
+    "Up next" to "បន្ទាប់",
+)
+
+/** Translate one native YouTube chrome string, or pass it through. */
+fun youtubeChrome(text: String, language: String): String =
+    if (language == "km") YOUTUBE_CHROME_KM[text] ?: text else text

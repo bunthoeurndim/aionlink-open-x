@@ -55,4 +55,23 @@ class CapturePolicyTest {
         assertFalse(shouldMutePhone(carMode = true, withAudio = true, audioFromBridge = true))
         assertFalse(shouldMutePhone(carMode = true, withAudio = false, audioFromBridge = true))
     }
+
+    // -- streamerAudioRequested (build 68) ----------------------------------
+
+    @Test
+    fun streamerIsAudioCapableWhenAacRequestedAndCaptureCouldFlow() {
+        // The build-68 late-grant bug, modelled: the car asked for AAC and
+        // the permission is granted, but the grant has not landed yet — the
+        // streamer must still be audio-capable, or the late grant starts
+        // capture into a streamer that drops every frame.
+        assertTrue(streamerAudioRequested(audioCodecIsAac = true, audioPermitted = true, audioFromBridge = false))
+        assertTrue(streamerAudioRequested(audioCodecIsAac = true, audioPermitted = false, audioFromBridge = true))
+    }
+
+    @Test
+    fun streamerIsVideoOnlyWhenNoAacWasRequestedOrNoAudioSourceExists() {
+        assertFalse(streamerAudioRequested(audioCodecIsAac = false, audioPermitted = true, audioFromBridge = false))
+        assertFalse(streamerAudioRequested(audioCodecIsAac = true, audioPermitted = false, audioFromBridge = false))
+        assertFalse(streamerAudioRequested(audioCodecIsAac = false, audioPermitted = false, audioFromBridge = false))
+    }
 }

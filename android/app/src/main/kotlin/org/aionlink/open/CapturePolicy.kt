@@ -23,6 +23,24 @@ fun captureNeeded(mode: ProjectionMode, hasGrant: Boolean, audioPermitted: Boole
 }
 
 /**
+ * Build 68 — whether the RTP streamer must be created audio-capable. The
+ * car asks for AAC in PLAY, but the capture grant can land AFTER PLAY (the
+ * owner is still looking at the system "single app / entire screen" chooser
+ * while the car already connected). Build 67 created the streamer with
+ * `audio = withAudio`, which is false until the grant exists — so when the
+ * grant landed late, [ProjectionSession.onCaptureGranted] started capture
+ * into a streamer whose [TsRtpStreamer.onAudioFrame] silently drops every
+ * frame and whose PMT never advertises AAC: capture ran, the phone was
+ * muted, and the car heard nothing. The streamer must be audio-capable
+ * from PLAY whenever the car asked for AAC and capture audio COULD flow
+ * (permission granted, or the Open Headunit bridge) — whether or not the
+ * grant has landed yet. A silent AAC PID with no frames yet is harmless;
+ * a video-only streamer can never gain audio mid-stream.
+ */
+fun streamerAudioRequested(audioCodecIsAac: Boolean, audioPermitted: Boolean, audioFromBridge: Boolean): Boolean =
+    audioCodecIsAac && (audioFromBridge || audioPermitted)
+
+/**
  * Mirror mutes whenever its stream starts, as before. Car mode mutes only
  * when AionLink capture audio will actually flow: muting a grant-less
  * dashboard session silenced the car too, because its Bluetooth audio

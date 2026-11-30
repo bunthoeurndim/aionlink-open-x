@@ -203,7 +203,13 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private fun requestCaptureIfNeeded() {
         val audioPermitted = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!captureNeeded(projection.quality.mode(), ProjectionService.projection != null, audioPermitted)) {
+        // Build 68: a projection that exists but was already consumed by a
+        // previous stream is NOT a grant — build 66 read `projection != null`
+        // here, so after auth destroyed a pre-started share (or a previous
+        // stream consumed it) the prompt was suppressed and no audio ever
+        // started. captureReady is false for a consumed/stale projection,
+        // so the system dialog is shown once for the fresh grant.
+        if (!captureNeeded(projection.quality.mode(), ProjectionService.captureReady, audioPermitted)) {
             captureRequestPending = false
             cancelCaptureNotification()
             return
@@ -232,7 +238,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = android.app.Notification.Builder(app, captureChannel)
             .setContentTitle("Car sound needs one tap")
-            .setContentText("Tap to share the screen once — the dashboard sound follows")
+            .setContentText("Tap to share the screen once — choose \"Entire screen\" so the sound follows")
             .setSmallIcon(android.R.drawable.ic_menu_upload)
             .setContentIntent(pending).setAutoCancel(true).build()
         try { manager.notify(captureNotifyId, notification) } catch (_: SecurityException) { }

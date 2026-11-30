@@ -67,6 +67,11 @@ class DashboardBridge(
     private val onHideGnav: () -> Unit = {},
     /** Navigate the native GNav WebView to a full google.com/maps URL. */
     private val onGnavNavigate: (String) -> Unit = {},
+    /** The dashboard language changed (the page's Settings toggle, or its
+     * load-time read): the host re-texts native chrome that lives outside
+     * the WebView — the native YouTube screen. The host posts to main;
+     * bridge calls arrive on a WebView thread, never the UI thread. */
+    private val onLanguageChanged: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
@@ -147,6 +152,11 @@ class DashboardBridge(
             .put("durationSec", (info.mediaDurationMs / 1000L).coerceAtLeast(0L))
             .put("route", audioRoute())
             .put("art", artDataUri(info.mediaArt))
+            // Build 68: repeat/shuffle state + support, for the Media page's buttons.
+            .put("repeatMode", info.mediaRepeatMode)
+            .put("shuffleMode", info.mediaShuffleMode)
+            .put("repeatSupported", info.mediaRepeatSupported)
+            .put("shuffleSupported", info.mediaShuffleSupported)
             .toString()
     }
 
@@ -204,6 +214,31 @@ class DashboardBridge(
     @JavascriptInterface fun mediaNext() = CarInfoListener.next()
     @JavascriptInterface fun mediaPrev() = CarInfoListener.previous()
     @JavascriptInterface fun mediaSeek(seconds: Int) = CarInfoListener.seekTo(seconds.coerceAtLeast(0) * 1000L)
+
+    /**
+     * Build 68 — repeat / shuffle for the Media page's buttons. Modes are
+     * the [REPEAT_MODE_*] / [SHUFFLE_MODE_*] values (see DashboardBridgeData
+     * for why the framework cannot read the session's own mode: the page
+     * shows the last mode the dashboard set, and "supported" in getMedia()
+     * means a session is active). The setters return false when there is
+     * no session; the command itself is fire-and-forget.
+     */
+    @JavascriptInterface fun getRepeatMode(): Int = CarInfoListener.info.value.mediaRepeatMode
+    @JavascriptInterface fun setRepeatMode(mode: Int): Boolean = CarInfoListener.setRepeatMode(mode)
+    @JavascriptInterface fun getShuffleMode(): Int = CarInfoListener.info.value.mediaShuffleMode
+    @JavascriptInterface fun setShuffleMode(mode: Int): Boolean = CarInfoListener.setShuffleMode(mode)
+
+    /**
+     * Build 68 — dashboard language (English / Khmer toggle in Settings).
+     * English is the default: no saved choice reads "en"; Khmer only when
+     * explicitly picked, and the choice persists. The native YouTube screen
+     * reads the same value through [DashboardLanguage].
+     */
+    @JavascriptInterface fun getLanguage(): String = DashboardLanguage.get(appContext)
+    @JavascriptInterface fun setLanguage(lang: String) {
+        DashboardLanguage.set(appContext, lang)
+        onLanguageChanged()
+    }
 
     /**
      * Play the media session queue row at [i]. False when there is no queue or the
@@ -611,5 +646,26 @@ class DashboardBridge(
             art.compress(Bitmap.CompressFormat.JPEG, 80, out)
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (_: Exception) { "" }
+    }
+}
+
+/**
+ * Build 68 — dashboard language storage, shared by the page (via
+ * [DashboardBridge.getLanguage]/[DashboardBridge.setLanguage]) and the
+ * native YouTube screen. English is the default: no saved choice reads
+ * "en"; Khmer only when explicitly picked ([resolveLanguage] enforces
+ * that on both read and write, so a stray value can never flip the
+ * default).
+ */
+object DashboardLanguage {
+    private const val PREFS = "aionlink-dashboard"
+    private const val KEY = "language"
+
+    fun get(context: Context): String =
+        resolveLanguage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+
+    fun set(context: Context, lang: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, resolveLanguage(lang)).apply()
     }
 }

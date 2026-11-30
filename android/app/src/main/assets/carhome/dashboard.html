@@ -514,6 +514,54 @@ body.rail-labels .gnav-bottom{ left:324px; }
   background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
   box-shadow:0 18px 44px rgba(0,0,0,.55); }
 body.rail-labels .sub-screen{ left:324px; }
+/* Khmer UI font, self-hosted (Noto Sans Khmer, SIL Open Font License
+   1.1 — see fonts/OFL.txt). Variable font: one 59 KB woff2 covers
+   400–700 for the Khmer block only (unicode-range), so the car
+   screen renders Khmer even with no system Khmer font. Latin text
+   keeps using the Manrope stack. */
+@font-face{
+  font-family:"Noto Sans Khmer"; font-style:normal; font-weight:100 900;
+  font-display:swap; src:url(fonts/noto-sans-khmer.woff2) format("woff2");
+  unicode-range:U+1780-17FF, U+19E0-19FF, U+200C-200D, U+25CC;
+}
+html[lang="km"] body{ font-family:"Noto Sans Khmer",var(--font); }
+/* Khmer glyphs stack above and below the baseline, so text needs a
+   little more leading than Latin at the same size. Only the tight
+   rows get it — the fixed-height stage layout must not shift. */
+html[lang="km"] .rail-label{ line-height:1.5; }
+html[lang="km"] .set-card .t, html[lang="km"] .fs-head h2{ line-height:1.6; }
+html[lang="km"] .pill-sub, html[lang="km"] .fs-sub{ line-height:1.6; }
+/* Khmer runs longer than English: in labels mode the rail name gets a
+   smaller size and may wrap to two lines instead of clipping; the
+   GNav mode labels get room to wrap; settings rows keep their toggle
+   pinned while the (longer) title wraps. */
+html[lang="km"] body.rail-labels .rail button .r-name{ font-size:17px; white-space:normal; line-height:1.35; }
+html[lang="km"] body.rail-labels .rail .rail-more span{ font-size:17px; }
+html[lang="km"] .gnav-mode .g-ml{ font-size:18px; text-align:center; max-width:190px; line-height:1.4; }
+html[lang="km"] .set-card .t{ font-size:25px; }
+html[lang="km"] .set-card .toggle, html[lang="km"] .set-card .tp-opt{ flex:none; }
+html[lang="km"] .set-card .s{ line-height:1.5; }
+/* Build 68 — Khmer runs longer: smaller text that fits (owner's pick —
+   keep the names showing, not icons-only). Rail labels, pill and button
+   text, queue rows and sub-titles shrink in Khmer mode; the wrapping +
+   line-height above stay as fallbacks. */
+html[lang="km"] .rail-label{ font-size:15px; }
+html[lang="km"] .sub-title{ font-size:21px; }
+html[lang="km"] .sub-sub{ font-size:17px; }
+html[lang="km"] .pill-title{ font-size:22px; }
+html[lang="km"] .pill-sub{ font-size:16px; }
+html[lang="km"] .q-title{ font-size:19px; }
+html[lang="km"] .q-artist{ font-size:15px; }
+html[lang="km"] .nc-title{ font-size:18px; }
+html[lang="km"] .nc-artist{ font-size:15px; }
+html[lang="km"] .media-meta .media-title{ font-size:32px; }
+html[lang="km"] .media-meta .media-sub{ font-size:20px; }
+html[lang="km"] .set-card .s{ font-size:16px; }
+html[lang="km"] .sub-close, html[lang="km"] .fs-close{ font-size:17px; }
+html[lang="km"] .q-head{ font-size:21px; }
+html[lang="km"] .nc-head{ font-size:23px; }
+html[lang="km"] .media-vol .vol-pct{ font-size:16px; }
+
 /* The Media screen follows the prototype the way Weather does: a
    FULL-STAGE screen with a solid background, so the map never shows
    through it or around it. Content is padded past the rail (166px
@@ -544,19 +592,44 @@ body.rail-labels #phoneScreen .phone-body{ padding-left:330px; }
   font-size:19px; font-weight:800; color:#fff; }
 .sub-empty{ color:var(--dim); font-size:19px; font-weight:600; padding:22px 4px; line-height:1.5; }
 
-/* Media screen: now playing on the left, the phone's queue on the right */
+/* Media screen (redesigned on the reference music app's layout,
+   in the Night Map theme): a big now-playing CARD on the left —
+   large album art, title/artist, transport with shuffle/repeat,
+   the waveform progress bar, volume — and on the right the next
+   two queue tracks as "Next composition" cards over an "Up next"
+   ranked list card. Only bridge data is shown: no play counts,
+   no like buttons — the bridge has neither. */
 .media-body{ flex:1; display:flex; gap:30px; padding:28px; min-height:0; }
-.media-now{ width:720px; flex:none; display:flex; flex-direction:column; gap:22px; }
-.media-art{ width:288px; height:288px; border-radius:24px; overflow:hidden; background:#10201c;
-  box-shadow:0 12px 30px rgba(0,0,0,.5); flex:none; }
+.np-card{ width:636px; flex:none; display:flex; flex-direction:column; gap:18px;
+  background:var(--card); border:1px solid var(--line-soft); border-radius:28px;
+  padding:30px 34px 26px; min-height:0; }
+.media-art{ position:relative; width:100%; height:352px; border-radius:20px; overflow:hidden; background:#10201c;
+  box-shadow:0 12px 30px rgba(0,0,0,.5); flex:none; display:flex; align-items:center; justify-content:center; }
 .media-art img{ width:100%; height:100%; object-fit:cover; display:block; }
+/* Small phone art is shown at its own pixel size, centred — never
+   smoothed up into a big blurry square. */
+.media-art img.natural{ width:auto; height:auto; max-width:100%; max-height:100%; object-fit:contain;
+  border-radius:10px; box-shadow:0 8px 22px rgba(0,0,0,.45); }
 .media-art .art-idle{ width:100%; height:100%; display:flex; align-items:center; justify-content:center;
   color:var(--grn-bright); font-size:44px; font-weight:800; }
-.media-meta .media-title{ display:block; font-size:40px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.media-meta .media-sub{ display:block; font-size:24px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:4px; }
-.media-controls{ display:flex; align-items:center; justify-content:center; gap:22px; margin-top:2px; }
+/* While the "Radio is playing" banner is up the body is shorter;
+   the art gives up height so the card still fits the stage. */
+#mediaScreen .ms-banner:not([hidden]) ~ .media-body .media-art{ height:262px; }
+.media-meta .media-title{ display:block; font-size:38px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.media-meta .media-sub{ display:block; font-size:23px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:4px; }
+.media-controls{ display:flex; align-items:center; justify-content:space-between; padding:0 4px; margin-top:2px; }
 .ctl.big{ width:88px; height:88px; }
 .ctl.ghost.big{ width:74px; height:74px; }
+/* Shuffle / repeat: quiet round buttons at the transport's ends.
+   .on lights them with the accent; .unavail greys them out when
+   the bridge offers no such control — they never fake a state. */
+.ctl.mode{ width:64px; height:64px; background:rgba(255,255,255,.07); color:var(--mut); position:relative; }
+.ctl.mode.on{ color:var(--grn-bright); background:color-mix(in srgb, var(--grn) 16%, transparent); }
+.ctl.mode.unavail{ opacity:.3; }
+.ctl.mode .rep-badge{ position:absolute; top:0; right:0; width:22px; height:22px; border-radius:50%;
+  background:var(--grn); color:var(--on-accent); font-size:13px; font-weight:800;
+  display:flex; align-items:center; justify-content:center; }
+.ctl.mode .rep-badge[hidden]{ display:none; }
 .media-vol{ display:flex; align-items:center; gap:16px; padding:4px 8px 0; }
 .media-vol .vol-ic{ color:var(--mut); display:flex; flex:none; }
 .media-vol input[type=range]{ flex:1; -webkit-appearance:none; appearance:none; height:8px; border-radius:5px;
@@ -566,19 +639,47 @@ body.rail-labels #phoneScreen .phone-body{ padding-left:330px; }
 .media-vol input[type=range]::-moz-range-thumb{ width:26px; height:26px; border-radius:50%;
   background:#fff; border:3px solid var(--grn); box-shadow:0 2px 8px rgba(0,0,0,.5); cursor:pointer; }
 .media-vol .vol-pct{ flex:none; width:66px; text-align:right; font-size:19px; font-weight:700; color:var(--mut); }
-.media-queue{ flex:1; min-width:0; border-left:1px solid var(--line-soft); padding-left:30px; overflow-y:auto; }
-.q-head{ font-size:19px; font-weight:800; color:var(--dim); margin-bottom:14px; }
-.q-head span{ color:var(--mut); font-weight:600; }
-.q-row{ display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:16px 18px;
-  border-radius:16px; background:rgba(255,255,255,.04); margin-bottom:10px; color:#fff; }
-.q-row.on{ background:color-mix(in srgb, var(--grn) 18%, transparent); }
-.q-num{ width:30px; flex:none; text-align:center; font-size:18px; font-weight:800; color:var(--dim); }
+/* Right column: Next composition cards, then the Up next card */
+.media-side{ flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; gap:18px; }
+.nc-head{ flex:none; font-size:27px; font-weight:800; }
+.nc-row{ flex:none; display:flex; gap:22px; }
+.nc-card{ position:relative; flex:1; min-width:0; height:192px; border-radius:22px; overflow:hidden;
+  background:var(--card-2); border:1px solid var(--line-soft); text-align:left; color:#fff; padding:0; }
+.nc-card img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+.nc-ph{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  background:#10201c; color:var(--grn-bright); font-size:42px; font-weight:800; }
+.nc-shade{ position:absolute; left:0; right:0; bottom:0; height:64%;
+  background:linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.8)); }
+.nc-meta{ position:absolute; left:20px; bottom:16px; right:92px; display:flex; flex-direction:column; min-width:0; }
+.nc-title{ font-size:23px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nc-artist{ font-size:18px; font-weight:600; color:#d3d8d2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+.nc-play{ position:absolute; right:16px; bottom:16px; width:56px; height:56px; border-radius:50%;
+  background:#fff; color:#111; display:flex; align-items:center; justify-content:center;
+  box-shadow:0 8px 20px rgba(0,0,0,.45); }
+.nc-empty{ flex:1; display:flex; align-items:center; padding:6px 4px;
+  color:var(--dim); font-size:20px; font-weight:600; line-height:1.5; }
+.upnext-card{ flex:1; min-height:0; display:flex; flex-direction:column;
+  background:var(--card); border:1px solid var(--line-soft); border-radius:28px; padding:24px 26px 16px; }
+.q-head{ flex:none; font-size:24px; font-weight:800; margin-bottom:10px; }
+.q-head span{ font-size:19px; color:var(--mut); font-weight:600; }
+.q-list{ flex:1; min-height:0; overflow-y:auto; }
+.q-list.collapsed .q-extra{ display:none; }
+.q-row{ display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:13px 12px;
+  border-radius:16px; background:transparent; color:#fff; }
+.q-row + .q-row{ border-top:1px solid var(--line-soft); }
+.q-row.on{ background:color-mix(in srgb, var(--grn) 16%, transparent); }
+.q-num{ width:34px; flex:none; text-align:center; font-size:19px; font-weight:800; color:var(--dim); }
+.q-art{ width:54px; height:54px; border-radius:12px; flex:none; object-fit:cover; display:block; background:#10201c; }
+span.q-art{ display:flex; align-items:center; justify-content:center; color:var(--grn-bright); font-size:20px; font-weight:800; }
 .q-txt{ flex:1; min-width:0; display:flex; flex-direction:column; }
 .q-title{ font-size:21px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .q-artist{ font-size:17px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .q-dur{ flex:none; font-size:17px; font-weight:700; color:var(--mut); }
 .q-now{ flex:none; font-size:13px; font-weight:800; letter-spacing:.07em; color:var(--grn-bright);
   background:color-mix(in srgb, var(--grn) 16%, transparent); padding:5px 10px; border-radius:7px; }
+.q-toggle{ flex:none; align-self:center; margin-top:8px; padding:10px 28px; border-radius:999px;
+  font-size:20px; font-weight:800; color:var(--grn-bright); }
+.q-toggle[hidden]{ display:none; }
 
 /* Phone screen (slim): a favourites row across the top, recent
    calls on the left, dial pad on the right, an honest note along
@@ -1189,7 +1290,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
           <button type="button" id="msStopStream">Stop</button>
         </div>
         <div class="media-body">
-          <div class="media-now">
+          <div class="np-card">
             <div class="media-art"><img id="msArt" alt="Album artwork from phone" hidden><span class="art-idle" id="msArtIdle">♪</span></div>
             <div class="media-meta">
               <span class="media-title" id="msTitle">Nothing playing</span>
@@ -1207,9 +1308,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="sp-times"><span class="sp-cur" id="msCur">0:00</span><span id="msDur">0:00</span></span>
             </span>
             <div class="media-controls">
+              <button class="ctl mode" id="msShuffle" aria-label="Shuffle"><span id="msShuffleIc"></span></button>
               <button class="ctl ghost big" id="msPrev" aria-label="Previous track"></button>
               <button class="ctl big" id="msPlay" aria-label="Play or pause"></button>
               <button class="ctl ghost big" id="msNext" aria-label="Next track"></button>
+              <button class="ctl mode" id="msRepeat" aria-label="Repeat"><span id="msRepeatIc"></span><span class="rep-badge" id="msRepBadge" hidden>1</span></button>
             </div>
             <div class="media-vol" id="msVolRow" hidden>
               <span class="vol-ic" id="msVolIcon"></span>
@@ -1217,9 +1320,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="vol-pct" id="msVolPct">70%</span>
             </div>
           </div>
-          <div class="media-queue">
-            <div class="q-head">Up next <span id="queueApp"></span></div>
-            <div id="queueList"></div>
+          <div class="media-side">
+            <div class="nc-head">Next composition</div>
+            <div class="nc-row" id="ncRow"></div>
+            <div class="upnext-card">
+              <div class="q-head">Up next <span id="queueApp"></span></div>
+              <div class="q-list collapsed" id="queueList"></div>
+              <button class="q-toggle" type="button" id="queueToggle" hidden>See all</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1593,6 +1701,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
             </div>
           </div>
           <div class="fs-scroll"><div class="set-list">
+            <div class="set-card">
+              <span><span class="t">Language</span><span class="s">Dashboard language — English or Khmer</span></span>
+              <span class="seg" role="group" aria-label="Language">
+                <button class="seg-btn on" id="setLangEn" type="button" aria-pressed="true">English</button>
+                <button class="seg-btn" id="setLangKm" type="button" aria-pressed="false">ខ្មែរ</button>
+              </span>
+            </div>
             <div class="set-card">
               <span><span class="t">Left menu style</span><span class="s">How the left rail shows screens — icons only saves map space</span></span>
               <span class="seg" role="group" aria-label="Left menu style">
@@ -2067,6 +2182,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     media:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/></svg>',
     radio:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8"/></svg>',
     vol:'<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path d="M15.5 9a4.2 4.2 0 010 6M18 6.5a8 8 0 010 11"/></svg>',
+    repeat:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 01-4 4H3"/></svg>',
+    shuffle:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>',
     apps:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
     phone:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>',
     msg:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/></svg>',
@@ -2123,6 +2240,128 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('turnIcon').innerHTML=IC.turn; $('wxIcon').innerHTML=IC.wx;
   $('pillPrev').innerHTML=IC.prev; $('pillNext').innerHTML=IC.next;
 
+  /* ---------- Language: English / Khmer toggle ----------
+     I18N_KM maps each English UI string (exactly as written in the
+     code/HTML) to its Khmer translation; keys with {x} take one
+     dynamic value via tf(). t() falls back to the English source
+     for anything untranslated, so a missing entry never blanks a
+     label. Static HTML is translated by applyI18n(), which walks
+     the page once at load, records every text node (and title /
+     aria-label / placeholder attribute) whose text exactly matches
+     a dict key, and re-renders those nodes on every switch — no
+     reload. Dynamic render code calls t()/tf() at render time.
+     Mock/test data (track titles, contacts, notification text) is
+     never in the dict, so it stays as-is. */
+  var I18N_KM={"Home": "ផ្ទះ", "GNav": "GNav", "Media": "មេឌៀ", "Radio & Podcasts": "វិទ្យុ និងផតខាស", "Phone": "ទូរស័ព្ទ", "Calendar": "ប្រតិទិន", "Weather": "អាកាសធាតុ", "Nearby Places": "កន្លែងនៅក្បែរ", "Apps & Web": "កម្មវិធី និងវេប", "Notifications": "ការជូនដំណឹង", "Voice": "សំឡេង", "Phone Status": "ស្ថានភាពទូរស័ព្ទ", "Settings": "ការកំណត់", "Dashboard screens": "អេក្រង់ផ្ទាំងគ្រប់គ្រង", "Add a screen…": "បន្ថែមអេក្រង់…", "Scroll": "រមូរ", "TEST": "TEST", "Test controls": "ការគ្រប់គ្រងសម្រាប់សាកល្បង", "Test controls — hosted test only": "ការគ្រប់គ្រងសម្រាប់សាកល្បង — សាកល្បងលើគេហទំព័រប៉ុណ្ណោះ", "Test controls (hosted test only)": "ការគ្រប់គ្រងសម្រាប់សាកល្បង (សាកល្បងលើគេហទំព័រប៉ុណ្ណោះ)", "Where to?": "ទៅណា?", "Destination": "ទិសដៅ", "Search": "ស្វែងរក", "Map of Phnom Penh": "ផែនទី Phnom Penh", "Phnom Penh": "Phnom Penh", "Open weather": "បើកអាកាសធាតុ", "Next turn": "វេនបត់បន្ទាប់", "Turn right": "បត់ស្តាំ", "Turn left": "បត់ឆ្វេង", "Turn": "បត់", "Continue": "បន្តទៅមុខ", "Head out": "ចេញដំណើរ", "Merge": "រួមផ្លូវ", "Take the ramp": "ចូលផ្លូវឡើង", "Take the ramp {x}": "ចូលផ្លូវឡើង {x}", "Keep": "រក្សាផ្លូវ", "At the end of the road, turn": "ដល់ចុងផ្លូវ បត់", "At the roundabout, take exit {x}": "នៅរង្វង់មូល ចេញតាមច្រក {x}", "Arrive": "មកដល់", "onto {x}": "ទៅលើ {x}", "km/h": "គម/ម៉ោង", "GPS": "GPS", "LIMIT": "កំណត់", "NO DATA": "NO DATA", "Map controls": "ការគ្រប់គ្រងផែនទី", "Map mode": "របៀបផែនទី", "Road": "ផ្លូវ", "Satellite": "ផ្កាយរណប", "Both": "ទាំងពីរ", "Zoom in": "ពង្រីក", "Zoom out": "បង្រួម", "Centre on current location": "ផ្ចិតលើទីតាំងបច្ចុប្បន្ន", "Compass": "ត្រីវិស័យ", "Map is north up": "ផែនទីបែរទៅខាងជើង", "Twist the map with two fingers to rotate · tap to reset to north": "បង្វិលផែនទីដោយម្រាមដៃពីរដើម្បីបង្វិល · ចុចដើម្បីត្រឡប់ទៅខាងជើង", "Map loading…": "កំពុងផ្ទុកផែនទី…", "Map could not load — check connection.": "ផែនទីមិនអាចផ្ទុកបានទេ — សូមពិនិត្យការតភ្ជាប់។", "Retry map": "ផ្ទុកផែនទីឡើងវិញ", "Retry": "ផ្ទុកឡើងវិញ", "Open media": "បើកមេឌៀ", "Nothing playing": "គ្មានអ្វីកំពុងចាក់", "Phone media session": "វគ្គមេឌៀទូរស័ព្ទ", "Album art from phone": "រូបអាល់ប៊ុមពីទូរស័ព្ទ", "Album artwork from phone": "រូបគម្របអាល់ប៊ុមពីទូរស័ព្ទ", "Previous track": "បទមុន", "Play or pause": "ចាក់ ឬផ្អាក", "Next track": "បទបន្ទាប់", "Play": "ចាក់", "Pause": "ផ្អាក", "Track progress — tap to seek": "ដំណើរការបទ — ចុចដើម្បីរំលង", "Live": "ផ្សាយផ្ទាល់", "LIVE": "LIVE", "Phone — {x}": "ទូរស័ព្ទ — {x}", "Phone — Music": "ទូរស័ព្ទ — តន្ត្រី", "Radio — Live": "វិទ្យុ — ផ្សាយផ្ទាល់", "Radio — Podcast": "វិទ្យុ — ផតខាស", "Radio & Podcasts is playing": "វិទ្យុ និងផតខាស កំពុងចាក់", "Radio — Live is playing: {x}": "វិទ្យុ — ផ្សាយផ្ទាល់ កំពុងចាក់៖ {x}", "Radio — Podcast is playing: {x}": "វិទ្យុ — ផតខាស កំពុងចាក់៖ {x}", "Open Radio & Podcasts": "បើកវិទ្យុ និងផតខាស", "Stop": "បញ្ឈប់", "MOCK BRIDGE": "MOCK BRIDGE", "Phone {x}": "ទូរស័ព្ទ {x}", "Bridge": "ការភ្ជាប់", "Bridge Live — every value below comes from your phone, not the car": "ការភ្ជាប់ផ្ទាល់ — តម្លៃទាំងអស់ខាងក្រោមមកពីទូរស័ព្ទរបស់អ្នក មិនមែនពីរថយន្តទេ", "Bridge · live": "ការភ្ជាប់ · ផ្ទាល់", "Bridge session": "វគ្គការភ្ជាប់", "Bridge transport · phone ↔ screen": "មធ្យោបាយភ្ជាប់ · ទូរស័ព្ទ ↔ អេក្រង់", "Bridge transport · {x}": "មធ្យោបាយភ្ជាប់ · {x}", "Dashboard session": "វគ្គផ្ទាំងគ្រប់គ្រង", "Dashboard session · {x}": "វគ្គផ្ទាំងគ្រប់គ្រង · {x}", "No phone bridge": "គ្មានការភ្ជាប់ទូរស័ព្ទ", "phone connected": "ទូរស័ព្ទបានភ្ជាប់", "Find a place": "ស្វែងរកកន្លែង", "Find a place on Google Maps": "ស្វែងរកកន្លែងនៅលើ Google Maps", "Your location": "ទីតាំងរបស់អ្នក", "Your location · {x}": "ទីតាំងរបស់អ្នក · {x}", "Directions": "ទិសដៅ", "Choose destination": "ជ្រើសរើសគោលដៅ", "Choose a destination first": "សូមជ្រើសរើសគោលដៅជាមុនសិន", "Starting point": "ចំណុចចាប់ផ្តើម", "Go": "ទៅ", "Drive": "បើកបរ", "Two-wheeler": "ម៉ូតូ", "Walk": "ដើរ", "Public transport": "ដឹកជញ្ជូនសាធារណៈ", "Bus": "ឡានក្រុង", "Train": "រថភ្លើង", "Close directions": "បិទទិសដៅ", "Dismiss place": "បិទកន្លែង", "Back to Home": "ត្រឡប់ទៅទំព័រដើម", "GNav · Google Maps": "GNav · Google Maps", "Google Maps": "Google Maps", "Loading Google Maps…": "កំពុងផ្ទុក Google Maps…", "Kept inside GNav — the Google Maps app link is blocked": "រក្សាទុកក្នុង GNav — តំណកម្មវិធី Google Maps ត្រូវបានរារាំង", "No GPS fix from the phone yet": "ទូរស័ព្ទមិនទាន់រកឃើញ GPS នៅឡើយទេ", "Next composition": "បទបន្ទាប់ៗ", "Up next": "បន្ទាប់", "See all": "មើលទាំងអស់", "Show less": "បង្ហាញតិច", "Nothing coming up — the phone's queue ends with this track.": "គ្មានបទបន្ទាប់ទេ — ជួររង់ចាំរបស់ទូរស័ព្ទបញ្ចប់ត្រឹមបទនេះហើយ។", "Nothing in the queue — the phone is not offering any tracks.": "គ្មានបទនៅក្នុងជួររង់ចាំទេ — ទូរស័ព្ទមិនបានផ្តល់បទចម្រៀងណាទេ។", "Unknown track": "បទមិនស្គាល់", "PLAYING": "កំពុងចាក់", "Play {x}": "ចាក់ {x}", "Shuffle": "លាយបទ", "Repeat": "ចាក់ឡើងវិញ", "Shuffle — not available from this phone app": "ការលាយបទ — មិនមាននៅក្នុងកម្មវិធីទូរស័ព្ទនេះទេ", "Repeat — not available from this phone app": "ការចាក់ឡើងវិញ — មិនមាននៅក្នុងកម្មវិធីទូរស័ព្ទនេះទេ", "Shuffle: on": "លាយបទ៖ បើក", "Shuffle: off": "លាយបទ៖ បិទ", "Repeat: {x}": "ចាក់ឡើងវិញ៖ {x}", "The phone can't start a queue item from here yet": "ទូរស័ព្ទមិនទាន់អាចចាប់ផ្តើមបទក្នុងជួរពីទីនេះបាននៅឡើយទេ", "Shuffle is not available from this phone app yet": "ការលាយបទមិនទាន់មាននៅក្នុងកម្មវិធីទូរស័ព្ទនេះនៅឡើយទេ", "Repeat is not available from this phone app yet": "ការចាក់ឡើងវិញមិនទាន់មាននៅក្នុងកម្មវិធីទូរស័ព្ទនេះនៅឡើយទេ", "The phone did not accept the shuffle change": "ទូរស័ព្ទមិនបានទទួលយកការផ្លាស់ប្តូរការលាយបទទេ", "The phone did not accept the repeat change": "ទូរស័ព្ទមិនបានទទួលយកការផ្លាស់ប្តូរការចាក់ឡើងវិញទេ", "Volume": "កម្រិតសំឡេង", "Radio volume": "កម្រិតសំឡេងវិទ្យុ", "· {x} on your phone": "· {x} នៅលើទូរស័ព្ទរបស់អ្នក", "Favourites, recent calls & dial pad — calls stay in this preview": "ចំណូលចិត្ត ការហៅថ្មីៗ និងបន្ទះលេខ — ការហៅស្ថិតនៅក្នុងការមើលជាមុននេះ", "Favourites": "ចំណូលចិត្ត", "Recent calls": "ការហៅថ្មីៗ", "· tap a call to call back": "· ចុចលើការហៅដើម្បីហៅត្រឡប់វិញ", "People you call will appear here.": "មនុស្សដែលអ្នកហៅនឹងបង្ហាញនៅទីនេះ។", "No recent calls yet. Calls you make from this screen will appear here.": "មិនទាន់មានការហៅថ្មីៗទេ។ ការហៅដែលអ្នកធ្វើពីអេក្រង់នេះនឹងបង្ហាញនៅទីនេះ។", "Enter a number": "បញ្ចូលលេខ", "Delete the last digit": "លុបខ្ទង់ចុងក្រោយ", "Call": "ហៅ", "Dial {x}": "ចុច {x}", "Dial 0 — hold for plus": "ចុច 0 — សង្កត់ដើម្បីបន្ថែម +", "Missed": "ខកខាន", "Incoming": "ចូល", "Outgoing": "ចេញ", "Unknown": "មិនស្គាល់", "Not in your recent calls": "មិនមាននៅក្នុងការហៅថ្មីៗរបស់អ្នកទេ", "Calling…": "កំពុងហៅ…", "End call": "បញ្ចប់ការហៅ", "Preview call — it stays inside this dashboard and no real call is placed. Real dialling needs the phone bridge in the car app.": "ការហៅសាកល្បង — វាស្ថិតនៅក្នុងផ្ទាំងគ្រប់គ្រងនេះ ហើយគ្មានការហៅពិតប្រាកដណាមួយត្រូវបានធ្វើឡើងទេ។ ការហៅពិតត្រូវការការភ្ជាប់ទូរស័ព្ទនៅក្នុងកម្មវិធីរថយន្ត។", "Calls stay inside this dashboard preview — no real call is placed. Real dialling needs the phone bridge in the car app.": "ការហៅស្ថិតនៅក្នុងការមើលជាមុននៃផ្ទាំងគ្រប់គ្រងនេះ — គ្មានការហៅពិតប្រាកដណាមួយត្រូវបានធ្វើឡើងទេ។ ការហៅពិតត្រូវការការភ្ជាប់ទូរស័ព្ទនៅក្នុងកម្មវិធីរថយន្ត។", "Enter a number first": "សូមបញ្ចូលលេខជាមុនសិន", "No number to call": "គ្មានលេខសម្រាប់ហៅទេ", "Call ended · {x}": "ការហៅបានបញ្ចប់ · {x}", "Now": "ឥឡូវនេះ", "Phnom Penh · from your phone's location and internet": "Phnom Penh · ពីទីតាំង និងអ៊ីនធឺណិតទូរស័ព្ទរបស់អ្នក", "GPS · phone internet": "GPS · អ៊ីនធឺណិតទូរស័ព្ទ", "Current weather in Phnom Penh — tap to return to current conditions": "អាកាសធាតុបច្ចុប្បន្ននៅ Phnom Penh — ចុចដើម្បីត្រឡប់ទៅស្ថានភាពបច្ចុប្បន្ន", "Back to current conditions": "ត្រឡប់ទៅស្ថានភាពបច្ចុប្បន្ន", "Background · {x} — matches now": "ផ្ទៃខាងក្រោយ · {x} — ត្រូវនឹងពេលនេះ", "Preview · {x} — tap the big card for now": "មើលជាមុន · {x} — ចុចកាតធំដើម្បីត្រឡប់ទៅពេលនេះ", "Background · —": "ផ្ទៃខាងក្រោយ · —", "Phnom Penh weather photo: {x}": "រូបថតអាកាសធាតុ Phnom Penh៖ {x}", "Feels like {x}°": "អារម្មណ៍ដូច {x}°", "Humidity {x}%": "សំណើម {x}%", "Wind {x} km/h": "ខ្យល់ {x} គម/ម៉ោង", "UV index {x}": "សន្ទស្សន៍កាំរស្មី UV {x}", "5-day forecast": "ព្យាករណ៍ 5 ថ្ងៃ", "Tap a day to preview its background": "ចុចលើថ្ងៃដើម្បីមើលផ្ទៃខាងក្រោយរបស់វាជាមុន", "Preview the {x} background": "មើលផ្ទៃខាងក្រោយ {x} ជាមុន", "{x} — {y}, {a} to {b} degrees. Tap to preview its background": "{x} — {y}, ពី {a} ទៅ {b} ដឺក្រេ។ ចុចដើម្បីមើលផ្ទៃខាងក្រោយជាមុន", "Previewing": "កំពុងមើលជាមុន", "The forecast could not be loaded — check the connection, then reopen Weather. The photos still show the current condition.": "ព្យាករណ៍មិនអាចផ្ទុកបានទេ — សូមពិនិត្យការតភ្ជាប់ រួចបើកអាកាសធាតុឡើងវិញ។ រូបថតនៅតែបង្ហាញស្ថានភាពបច្ចុប្បន្ន។", "Tomorrow": "ថ្ងៃស្អែក", "Tomorrow · {x}": "ថ្ងៃស្អែក · {x}", "Web apps in a full-screen browser view": "កម្មវិធីវេបក្នុងទិដ្ឋភាពកម្មវិធីរុករកពេញអេក្រង់", "WebView · phone internet": "WebView · អ៊ីនធឺណិតទូរស័ព្ទ", "Separate WebView · no bridge access": "WebView ដាច់ដោយឡែក · គ្មានការចូលប្រើការភ្ជាប់", "YouTube": "YouTube", "Web Maps": "ផែនទីវេប", "News": "ព័ត៌មាន", "Browser": "កម្មវិធីរុករក", "TV interface, signed in on your own instance": "ចំណុចប្រទាក់ទូរទស្សន៍ ចូលប្រើដោយគណនីផ្ទាល់ខ្លួនរបស់អ្នក", "Plays while driving": "ចាក់បានពេលបើកបរ", "Browser maps for a second opinion on routes": "ផែនទីកម្មវិធីរុករកសម្រាប់ពិនិត្យផ្លូវជាលើកទីពីរ", "Headlines from your chosen sources": "ព័ត៌មានសំខាន់ៗពីប្រភពដែលអ្នកបានជ្រើសរើស", "Any site, opened full-screen — best while parked": "គេហទំព័រណាមួយ បើកពេញអេក្រង់ — ល្អបំផុតពេលចតរថយន្ត", "Back to apps": "ត្រឡប់ទៅកម្មវិធី", "Site address": "អាសយដ្ឋានគេហទំព័រ", "Type a site address — e.g. example.com": "វាយអាសយដ្ឋានគេហទំព័រ — ឧ. example.com", "Loading…": "កំពុងផ្ទុក…", "Loading YouTube… your instance can take up to a minute to wake if it was asleep.": "កំពុងផ្ទុក YouTube… ប្រព័ន្ធរបស់អ្នកអាចត្រូវការពេលរហូតដល់មួយនាទីដើម្បីដំណើរការឡើងវិញ ប្រសិនបើវាកំពុងគេង។", "Loading {x}…": "កំពុងផ្ទុក {x}…", "YouTube has not loaded yet — your instance may still be waking up. Give it a little longer, or go Back and open it again.": "YouTube មិនទាន់ផ្ទុកនៅឡើយទេ — ប្រព័ន្ធរបស់អ្នកអាចកំពុងដំណើរការឡើងវិញ។ សូមរង់ចាំបន្តិចទៀត ឬត្រឡប់ក្រោយ ហើយបើកវាម្តងទៀត។", "{x} has not loaded in this frame — some sites refuse framing in a preview. In the car it opens in its own WebView.": "{x} មិនទាន់ផ្ទុកនៅក្នុងស៊ុមនេះទេ — គេហទំព័រខ្លះមិនអនុញ្ញាតឱ្យបង្ហាញក្នុងស៊ុមពេលមើលជាមុនទេ។ នៅលើរថយន្ត វានឹងបើកនៅក្នុង WebView ផ្ទាល់ខ្លួនរបស់វា។", "Around your phone's GPS position": "នៅជុំវិញទីតាំង GPS ទូរស័ព្ទរបស់អ្នក", "Around your phone's GPS position · {x}": "នៅជុំវិញទីតាំង GPS ទូរស័ព្ទរបស់អ្នក · {x}", "Search places by name — a shop, a market, a street…": "ស្វែងរកកន្លែងតាមឈ្មោះ — ហាង ផ្សារ ផ្លូវ…", "Search places by name": "ស្វែងរកកន្លែងតាមឈ្មោះ", "Place category": "ប្រភេទកន្លែង", "Search results": "លទ្ធផលស្វែងរក", "for “{x}” · nearest first": "សម្រាប់ “{x}” · ជិតបំផុតមុនគេ", "Clear": "សម្អាត", "All": "ទាំងអស់", "Food": "អាហារ", "Fuel": "ប្រេងឥន្ធនៈ", "Parking": "ចំណត", "Pharmacy": "ឱសថស្ថាន", "ATM": "ATM", "Coffee": "កាហ្វេ", "Restaurant": "ភោជនីយដ្ឋាន", "Fast food": "អាហាររហ័ស", "Bank": "ធនាគារ", "Place": "កន្លែង", "Shop": "ហាង", "Stay": "កន្លែងស្នាក់នៅ", "Leisure": "កន្លែងកម្សាន្ត", "{x} drive": "{x} បើកបរ", "{x} walk": "{x} ដើរ", "from GPS": "ពី GPS", "Route to {x}": "ផ្លូវទៅ {x}", "Save {x}": "រក្សាទុក {x}", "Remove {x} from saved places": "លុប {x} ចេញពីកន្លែងដែលបានរក្សាទុក", "Saved: {x}": "បានរក្សាទុក៖ {x}", "Removed from saved: {x}": "បានលុបចេញពីកន្លែងរក្សាទុក៖ {x}", "No places of this kind within 4 km of the GPS position.": "គ្មានកន្លែងប្រភេទនេះក្នុងចម្ងាយ 4 គមពីទីតាំង GPS ទេ។", "Nearby places could not be loaded — the places service could not be reached. Check the connection and try again.": "កន្លែងនៅក្បែរមិនអាចផ្ទុកបានទេ — សេវាកម្មកន្លែងមិនអាចទាក់ទងបានទេ។ សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "Looking for places near the GPS position…": "កំពុងស្វែងរកកន្លែងនៅជិតទីតាំង GPS…", "Places will load from OpenStreetMap.": "កន្លែងនឹងផ្ទុកពី OpenStreetMap។", "Searching OpenStreetMap for “{x}”…": "កំពុងស្វែងរក “{x}” នៅលើ OpenStreetMap…", "Place search could not be reached — check the connection and try again.": "ការស្វែងរកកន្លែងមិនអាចទាក់ទងបានទេ — សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "No place named “{x}” found near the GPS position.": "រកមិនឃើញកន្លែងឈ្មោះ “{x}” នៅជិតទីតាំង GPS ទេ។", "{x} min": "{x} នាទី", "{x} h {y} min": "{x} ម៉ោង {y} នាទី", "m": "ម", "km": "គម", "Streams and shows, played over the phone's internet": "ស្ទ្រីម និងកម្មវិធី ចាក់តាមអ៊ីនធឺណិតទូរស័ព្ទ", "Phone internet": "អ៊ីនធឺណិតទូរស័ព្ទ", "Search stations — a name, a city, jazz…": "ស្វែងរកស្ថានីយ — ឈ្មោះ ទីក្រុង ហ្សាស…", "Search radio stations": "ស្វែងរកស្ថានីយវិទ្យុ", "Radio category": "ប្រភេទវិទ្យុ", "Cambodia": "កម្ពុជា", "Music": "តន្ត្រី", "News & Talk": "ព័ត៌មាន និងសន្ទនា", "Podcasts": "ផតខាស", "Worldwide": "ទូទាំងពិភពលោក", "Featured": "ពិសេស", "Cambodia — Music": "កម្ពុជា — តន្ត្រី", "Cambodia — News & Talk": "កម្ពុជា — ព័ត៌មាន និងសន្ទនា", "Cambodia — More stations": "កម្ពុជា — ស្ថានីយបន្ថែម", "More stations": "ស្ថានីយបន្ថែម", "Podcast": "ផតខាស", "Playing": "កំពុងចាក់", "Paused": "បានផ្អាក", "Connecting…": "កំពុងភ្ជាប់…", "Station": "ស្ថានីយ", "Previous station": "ស្ថានីយមុន", "Next station": "ស្ថានីយបន្ទាប់", "Stop radio and podcasts": "បញ្ឈប់វិទ្យុ និងផតខាស", "Episode progress — tap to seek": "ដំណើរការភាគ — ចុចដើម្បីរំលង", "Searching Radio Browser…": "កំពុងស្វែងរកក្នុង Radio Browser…", "Searching…": "កំពុងស្វែងរក…", "Search is unavailable — the radio directory can't be reached right now.": "ការស្វែងរកមិនអាចប្រើបានទេ — បញ្ជីវិទ្យុមិនអាចទាក់ទងបាននៅពេលនេះទេ។", "No stations match that search.": "គ្មានស្ថានីយណាត្រូវនឹងការស្វែងរកនោះទេ។", "{x} · Radio Browser": "{x} · Radio Browser", "No Cambodia stations in the directory right now.": "ពេលនេះគ្មានស្ថានីយកម្ពុជានៅក្នុងបញ្ជីទេ។", "The Cambodia directory is unavailable right now — Featured stations below still work.": "បញ្ជីកម្ពុជាមិនអាចប្រើបាននៅពេលនេះទេ — ស្ថានីយពិសេសខាងក្រោមនៅតែដំណើរការ។", "Loading Cambodia stations from Radio Browser…": "កំពុងផ្ទុកស្ថានីយកម្ពុជាពី Radio Browser…", "{x} stations · Radio Browser": "{x} ស្ថានីយ · Radio Browser", "Directory unavailable — showing saved stations": "បញ្ជីមិនអាចប្រើបាន — កំពុងបង្ហាញស្ថានីយដែលបានរក្សាទុក", "Loading stations…": "កំពុងផ្ទុកស្ថានីយ…", "No Cambodian music stations in the directory right now.": "ពេលនេះគ្មានស្ថានីយតន្ត្រីកម្ពុជានៅក្នុងបញ្ជីទេ។", "No Cambodian news or talk stations in the directory right now.": "ពេលនេះគ្មានស្ថានីយព័ត៌មាន ឬសន្ទនាកម្ពុជានៅក្នុងបញ្ជីទេ។", "No more Cambodian stations in the directory right now.": "ពេលនេះគ្មានស្ថានីយកម្ពុជាទៀតនៅក្នុងបញ្ជីទេ។", "No music stations available right now.": "ពេលនេះគ្មានស្ថានីយតន្ត្រីទេ។", "No news or talk stations available right now.": "ពេលនេះគ្មានស្ថានីយព័ត៌មាន ឬសន្ទនាទេ។", "No podcast episodes from the phone right now.": "ពេលនេះគ្មានភាគផតខាសពីទូរស័ព្ទទេ។", "The phone is not offering any stations or podcasts in this test.": "ទូរស័ព្ទមិនបានផ្តល់ស្ថានីយ ឬផតខាសណាមួយនៅក្នុងការសាកល្បងនេះទេ។", "That stream could not be played — check the connection": "ស្ទ្រីមនោះមិនអាចចាក់បានទេ — សូមពិនិត្យការតភ្ជាប់", "The phone can't start that station from here": "ទូរស័ព្ទមិនអាចចាប់ផ្តើមស្ថានីយនោះពីទីនេះបានទេ", "From your phone, grouped by app · newest first · swipe a row or tap ✕ to dismiss it": "ពីទូរស័ព្ទរបស់អ្នក ដាក់ជាក្រុមតាមកម្មវិធី · ថ្មីបំផុតមុនគេ · អូសជួរមួយ ឬចុច ✕ ដើម្បីលុបចោល", "Clear all": "សម្អាតទាំងអស់", "Preview: these notifications are test data from the mock bridge. Live phone notifications need the phone bridge in the car app.": "មើលជាមុន៖ ការជូនដំណឹងទាំងនេះជាទិន្នន័យសាកល្បងពីស្ពានក្លែងក្លាយ។ ការជូនដំណឹងផ្ទាល់ពីទូរស័ព្ទត្រូវការការភ្ជាប់ទូរស័ព្ទនៅក្នុងកម្មវិធីរថយន្ត។", "All clear — nothing waiting on your phone.": "សម្អាតរួចរាល់ — គ្មានអ្វីរង់ចាំនៅលើទូរស័ព្ទរបស់អ្នកទេ។", "notification": "ការជូនដំណឹង", "notifications": "ការជូនដំណឹង", "{x} notification": "{x} ការជូនដំណឹង", "{x} notifications": "{x} ការជូនដំណឹង", "Open {x} on your phone": "បើក {x} នៅលើទូរស័ព្ទរបស់អ្នក", "Dismiss this notification": "លុបការជូនដំណឹងនេះចោល", "Opening {x} on your phone…": "កំពុងបើក {x} នៅលើទូរស័ព្ទរបស់អ្នក…", "{x} cannot be opened from this preview — opening apps needs the phone bridge in the car app.": "{x} មិនអាចបើកពីការមើលជាមុននេះបានទេ — ការបើកកម្មវិធីត្រូវការការភ្ជាប់ទូរស័ព្ទនៅក្នុងកម្មវិធីរថយន្ត។", "That app": "កម្មវិធីនោះ", "Notification": "ការជូនដំណឹង", "unread notifications": "ការជូនដំណឹងដែលមិនទាន់អាន", "Hands-free control through the phone's assistant": "ការគ្រប់គ្រងដោយមិនប្រើដៃតាមរយៈជំនួយការទូរស័ព្ទ", "Mic · via phone": "មីក្រូហ្វូន · តាមទូរស័ព្ទ", "Start listening": "ចាប់ផ្តើមស្តាប់", "Tap and say where to go": "ចុចហើយនិយាយថាត្រូវទៅណា", "Try one of these — or just talk": "សាកល្បងមួយក្នុងចំណោមនេះ — ឬគ្រាន់តែនិយាយ", "Navigate to Riverside": "ទៅកាន់ Riverside", "Call home": "ហៅទៅផ្ទះ", "Play something calm": "ចាក់អ្វីដែលស្ងប់ស្ងាត់", "What's the weather?": "អាកាសធាតុយ៉ាងណាដែរ?", "Listening…": "កំពុងស្តាប់…", "Playing on your phone": "កំពុងចាក់នៅលើទូរស័ព្ទរបស់អ្នក", "Heard “{x}” — try \"Navigate to…\", \"Call…\", \"Play…\" or \"Weather\"": "បានឮ “{x}” — សាកល្បង “ទៅកាន់…”, “ហៅ…”, “ចាក់…” ឬ “អាកាសធាតុ”", "Voice listening is not available in this WebView — tap an example phrase instead": "ការស្តាប់ដោយសំឡេងមិនមាននៅក្នុង WebView នេះទេ — សូមចុចលើឃ្លាឧទាហរណ៍ជំនួសវិញ", "Voice listening is not available here": "ការស្តាប់ដោយសំឡេងមិនមាននៅទីនេះទេ", "No place found for “{x}”": "រកមិនឃើញកន្លែង “{x}” ទេ", "Your phone's calendar, read through the bridge": "ប្រតិទិនទូរស័ព្ទរបស់អ្នក អានតាមរយៈការភ្ជាប់", "Phone calendar": "ប្រតិទិនទូរស័ព្ទ", "The phone is not sharing calendar events in this test.": "ទូរស័ព្ទមិនបានចែករំលែកព្រឹត្តិការណ៍ប្រតិទិននៅក្នុងការសាកល្បងនេះទេ។", "Event": "ព្រឹត្តិការណ៍", "MO": "ច", "TU": "អ", "WE": "ព", "TH": "ព្រ", "FR": "សុ", "SA": "ស", "SU": "អា", "Phone battery": "ថ្មទូរស័ព្ទ", "Wi-Fi Direct link": "តំណ Wi-Fi Direct", "Mobile signal": "សញ្ញាទូរស័ព្ទចល័ត", "Bluetooth": "ប្ល៊ូធូស", "Phone signal": "សញ្ញាទូរស័ព្ទ", "Phone signal · {x}": "សញ្ញាទូរស័ព្ទ · {x}", "Phone GPS": "GPS ទូរស័ព្ទ", "Phone GPS · {x}": "GPS ទូរស័ព្ទ · {x}", "Phone audio route": "ផ្លូវសំឡេងទូរស័ព្ទ", "Charging": "កំពុងសាកថ្ម", "Not charging": "មិនកំពុងសាកថ្ម", "Charging · phone battery": "កំពុងសាកថ្ម · ថ្មទូរស័ព្ទ", "Not charging · phone battery": "មិនកំពុងសាកថ្ម · ថ្មទូរស័ព្ទ", "Nothing on this screen — or anywhere in this dashboard — reads car data. If the phone can't provide a value, the screen leaves it out instead of guessing.": "គ្មានអ្វីនៅលើអេក្រង់នេះ — ឬនៅកន្លែងណាមួយនៅក្នុងផ្ទាំងគ្រប់គ្រងនេះ — អានទិន្នន័យរថយន្តទេ។ ប្រសិនបើទូរស័ព្ទមិនអាចផ្តល់តម្លៃបាន អេក្រង់នឹងទុកវាចោល ជាជាងស្មាន។", "On-device": "នៅលើឧបករណ៍", "Dashboard preferences, stored on the phone": "ចំណូលចិត្តផ្ទាំងគ្រប់គ្រង រក្សាទុកនៅលើទូរស័ព្ទ", "Left menu style": "រចនាប័ទ្មម៉ឺនុយខាងឆ្វេង", "How the left rail shows screens — icons only saves map space": "របៀបដែលរបារខាងឆ្វេងបង្ហាញអេក្រង់ — រូបតំណាងតែមួយជួយសន្សំទំហំផែនទី", "Icons only": "រូបតំណាងតែប៉ុណ្ណោះ", "Icon + name": "រូបតំណាង + ឈ្មោះ", "App colour": "ពណ៌កម្មវិធី", "One accent for the whole dashboard — route line, rail, turn card, buttons and progress": "ពណ៌លេចធ្លោមួយសម្រាប់ផ្ទាំងគ្រប់គ្រងទាំងមូល — ខ្សែផ្លូវ របារ កាតបត់ ប៊ូតុង និងដំណើរការ", "Route Green": "បៃតងផ្លូវ", "Ocean Blue": "ខៀវមហាសមុទ្រ", "Sunset Amber": "លឿងថ្ងៃលិច", "Coral": "ផ្កាថ្ម", "Violet": "ស្វាយ", "Menu order": "លំដាប់ម៉ឺនុយ", "Drag a row by its handle to reorder the left menu. Settings stays last.": "អូសជួរមួយតាមចំណុចទាញរបស់វា ដើម្បីរៀបលំដាប់ម៉ឺនុយខាងឆ្វេងឡើងវិញ។ ការកំណត់ស្ថិតនៅចុងក្រោយជានិច្ច។", "Reset order": "កំណត់លំដាប់ឡើងវិញ", "Menu order reset": "លំដាប់ម៉ឺនុយបានកំណត់ឡើងវិញហើយ", "ALWAYS LAST": "ចុងក្រោយ", "Drag to reorder {x}": "អូសដើម្បីរៀបលំដាប់ {x} ឡើងវិញ", "Open Media automatically": "បើកមេឌៀដោយស្វ័យប្រវត្តិ", "Jump to Now Playing when a track starts on the phone": "លោតទៅកាន់កំពុងចាក់នៅពេលបទចម្រៀងចាប់ផ្តើមនៅលើទូរស័ព្ទ", "Auto-mute phone speaker": "បិទសំឡេងឧបករណ៍បំពងសំឡេងទូរស័ព្ទដោយស្វ័យប្រវត្តិ", "While connected, keep sound on the car route only": "ពេលភ្ជាប់រួច សូមរក្សាសំឡេងនៅលើផ្លូវរថយន្តតែប៉ុណ្ណោះ", "Reduce motion": "កាត់បន្ថយចលនា", "Calmer transitions for night driving": "ការផ្លាស់ប្តូរដែលស្ងប់ជាងមុនសម្រាប់ការបើកបរពេលយប់", "Read notifications aloud": "អានការជូនដំណឹងឱ្យឮៗ", "Spoken by the phone's voice, never shown in full at speed": "និយាយដោយសំឡេងទូរស័ព្ទ មិនបង្ហាញពេញលេញពេលកំពុងបើកបរលឿនទេ", "Day skin": "រចនាប័ទ្មថ្ងៃ", "Night Map is the default; a light skin can be added later": "ផែនទីពេលយប់ជាលំនាំដើម; រចនាប័ទ្មភ្លឺអាចបន្ថែមនៅពេលក្រោយ", "Day skin is not in this build yet — Night Map stays": "រចនាប័ទ្មថ្ងៃមិនទាន់មាននៅក្នុងកំណែនេះនៅឡើយទេ — ផែនទីពេលយប់នៅតែដដែល", "These settings live in the Settings screen in the real build. Here they are exposed so the Home design can be tried in every mode. Menu order applies to the rail straight away.": "ការកំណត់ទាំងនេះស្ថិតនៅក្នុងអេក្រង់ការកំណត់នៅក្នុងកំណែពិត។ នៅទីនេះ ពួកវាត្រូវបានបង្ហាញដើម្បីឱ្យការរចនាទំព័រដើមអាចសាកល្បងបានគ្រប់របៀប។ លំដាប់ម៉ឺនុយអនុវត្តចំពោះរបារភ្លាមៗ។", "Route": "ផ្លូវ", "Screen fit": "ការសមនឹងអេក្រង់", "Close": "បិទ", "Clear route": "សម្អាតផ្លូវ", "Screen {x} × {y} · dashboard fixed {a} × {b} · scale {s} · fits inside the screen ✓": "អេក្រង់ {x} × {y} · ផ្ទាំងគ្រប់គ្រងថេរ {a} × {b} · មាត្រដ្ឋាន {s} · សមនឹងអេក្រង់ ✓", "· still adjusting — reopen this panel in a moment": "· នៅតែកំពុងកែតម្រូវ — សូមបើកបន្ទះនេះឡើងវិញមួយសន្ទុះទៀត", "Home & work": "ផ្ទះ និងការងារ", "Work": "ការងារ", "Not set": "មិនទាន់កំណត់", "Set": "កំណត់", "Saved": "បានរក្សាទុក", "Recent": "ថ្មីៗ", "Your route": "ផ្លូវរបស់អ្នក", "Search a place to add it as a stop.": "ស្វែងរកកន្លែងដើម្បីបន្ថែមវាជាចំណុចឈប់។", "Searching for {x}…": "កំពុងស្វែងរក {x}…", "Search needs internet — check connection and try again.": "ការស្វែងរកត្រូវការអ៊ីនធឺណិត — សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "No place found for “{x}” — try another name.": "រកមិនឃើញកន្លែង “{x}” ទេ — សូមសាកឈ្មោះផ្សេងទៀត។", "Search failed — check connection and try again.": "ការស្វែងរកបានបរាជ័យ — សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "Save this place": "រក្សាទុកកន្លែងនេះ", "Remove saved place": "លុបកន្លែងដែលបានរក្សាទុកចេញ", "Remove stop": "លុបចំណុចឈប់ចេញ", "End route": "បញ្ចប់ផ្លូវ", "Search for your {x} address, then tap the place": "ស្វែងរកអាសយដ្ឋាន {x} របស់អ្នក រួចចុចលើកន្លែងនោះ", "{x} set to {y}": "{x} បានកំណត់ទៅ {y}", "Stop added: {x}": "បានបន្ថែមចំណុចឈប់៖ {x}", "Stop removed: {x}": "បានលុបចំណុចឈប់ចេញ៖ {x}", "Getting a route to {x}…": "កំពុងស្វែងរកផ្លូវទៅ {x}…", "No route to {x}": "គ្មានផ្លូវទៅ {x} ទេ", "Route failed — check connection and try again.": "ផ្លូវបានបរាជ័យ — សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "Routing needs internet — check connection and try again.": "ការស្វែងរកផ្លូវត្រូវការអ៊ីនធឺណិត — សូមពិនិត្យការតភ្ជាប់ ហើយព្យាយាមម្តងទៀត។", "Route cleared": "ផ្លូវបានសម្អាតរួចរាល់", "· via {x} stop": "· តាម {x} ចំណុចឈប់", "· via {x} stops": "· តាម {x} ចំណុចឈប់", "· alternate route": "· ផ្លូវជំនួស", "{x} — coming in a later build": "{x} — នឹងមាននៅក្នុងកំណែក្រោយ", "Sunny": "មានពន្លឺថ្ងៃ", "Clear night": "យប់មេឃស្រឡះ", "Partly cloudy": "មេឃមានពពកខ្លះ", "Partly cloudy night": "យប់មេឃមានពពកខ្លះ", "Overcast": "មេឃអាប់", "Fog": "អ័ព្ទ", "Drizzle": "ភ្លៀងរលឹម", "Light rain": "ភ្លៀងស្រាល", "Heavy rain": "ភ្លៀងធំ", "Thunderstorm": "ផ្គរលាន់", "Clear sky": "មេឃស្រឡះ", "Mainly clear": "មេឃស្រឡះភាគច្រើន", "Light drizzle": "ភ្លៀងរលឹមស្រាល", "Freezing drizzle": "ភ្លៀងរលឹមត្រជាក់កក", "Rain": "ភ្លៀង", "Freezing rain": "ភ្លៀងត្រជាក់កក", "Light snow": "ព្រិលស្រាល", "Snow": "ព្រិល", "Heavy snow": "ព្រិលធំ", "Snow grains": "គ្រាប់ព្រិល", "Light showers": "ភ្លៀងធ្លាក់ស្រាល", "Showers": "ភ្លៀងធ្លាក់", "Heavy showers": "ភ្លៀងធ្លាក់ខ្លាំង", "Snow showers": "ព្រិលធ្លាក់", "Sunday": "ថ្ងៃអាទិត្យ", "Monday": "ថ្ងៃចន្ទ", "Tuesday": "ថ្ងៃអង្គារ", "Wednesday": "ថ្ងៃពុធ", "Thursday": "ថ្ងៃព្រហស្បតិ៍", "Friday": "ថ្ងៃសុក្រ", "Saturday": "ថ្ងៃសៅរ៍", "Sun": "អាទិត្យ", "Mon": "ចន្ទ", "Tue": "អង្គារ", "Wed": "ពុធ", "Thu": "ព្រហ", "Fri": "សុក្រ", "Sat": "សៅរ៍", "January": "ខែមករា", "February": "ខែកុម្ភៈ", "March": "ខែមីនា", "April": "ខែមេសា", "May": "ខែឧសភា", "June": "ខែមិថុនា", "July": "ខែកក្កដា", "August": "ខែសីហា", "September": "ខែកញ្ញា", "October": "ខែតុលា", "November": "ខែវិច្ឆិកា", "December": "ខែធ្នូ", "Jan": "មករា", "Feb": "កុម្ភៈ", "Mar": "មីនា", "Apr": "មេសា", "Jun": "មិថុនា", "Jul": "កក្កដា", "Aug": "សីហា", "Sep": "កញ្ញា", "Oct": "តុលា", "Nov": "វិច្ឆិកា", "Dec": "ធ្នូ"};
+  /* Supplementary keys the translator's table does not contain: maneuverText
+     composes 'Turn'+dir / 'Continue'+dir at runtime, and the radio title uses a
+     lowercase 'connecting…'. Added here rather than in strings.json so the
+     translator's file stays untouched. */
+  Object.assign(I18N_KM, {
+    'Continue left':'បន្តទៅខាងឆ្វេង', 'Continue right':'បន្តទៅខាងស្តាំ',
+    'Continue straight':'បន្តត្រង់', 'Continue uturn':'បត់ត្រឡប់',
+    'Merge left':'បញ្ចូលគ្នាទៅខាងឆ្វេង', 'Merge right':'បញ្ចូលគ្នាទៅខាងស្តាំ',
+    'Take the ramp left':'ចូលផ្លូវឡើងទៅខាងឆ្វេង', 'Take the ramp right':'ចូលផ្លូវឡើងទៅខាងស្តាំ',
+    'Keep left':'រក្សាផ្លូវខាងឆ្វេង', 'Keep right':'រក្សាផ្លូវខាងស្តាំ',
+    'At the end of the road, turn left':'នៅចុងផ្លូវ បត់ឆ្វេង',
+    'At the end of the road, turn right':'នៅចុងផ្លូវ បត់ស្តាំ',
+    'Turn uturn':'បត់ត្រឡប់', 'Turn straight':'បន្តត្រង់',
+    'connecting…':'កំពុងភ្ជាប់…',
+    /* repeat/shuffle mode words (lowercase values from the bridge) */
+    'on':'បើក', 'off':'បិទ', 'all':'ទាំងអស់', 'one':'មួយបទ',
+    /* keys the translator's table missed (found by a static sweep): the
+       Language card + subtitle, lowercase section aria-labels, the GNav
+       travel-mode group label, the WebView frame title, and the em-dash
+       form of the GNav screen label (the dict has the middle-dot form). */
+    'Language':'ភាសា', 'Dashboard language — English or Khmer':'ភាសាផ្ទាំងគ្រប់គ្រង — អង់គ្លេស ឬ ខ្មែរ',
+    'Apps and web':'កម្មវិធី និងវេប', 'Nearby places':'កន្លែងនៅក្បែរ',
+    'Phone status':'ស្ថានភាពទូរស័ព្ទ', 'Radio and podcasts':'វិទ្យុ និងផតខាស',
+    'Travel mode':'របៀបធ្វើដំណើរ', 'Web view':'ទិដ្ឋភាពវេប',
+    'GNav — Google Maps':'GNav — Google Maps'
+  });
+  /* Overrides vs the translator's file (~/workspace/i18n-km/strings.json):
+     'ALWAYS LAST' shortened to 'ចុងក្រោយ' (the translator's own suggestion — the
+     full phrase is too long for the menu-order tag); 'NO DATA' kept in English so
+     it still fits the 64px speed-limit circle. */
+  var lang = 'en';
+  function t(s){
+    if(lang==='km' && I18N_KM && Object.prototype.hasOwnProperty.call(I18N_KM, s)) return I18N_KM[s];
+    return s;
+  }
+  function tf(fmt, x, y, a, b, s2){ var s=t(fmt); if(x!==undefined) s=s.replace('{x}', String(x==null?'':x)); if(y!==undefined) s=s.replace('{y}', String(y==null?'':y)); if(a!==undefined) s=s.replace('{a}', String(a==null?'':a)); if(b!==undefined) s=s.replace('{b}', String(b==null?'':b)); if(s2!==undefined) s=s.replace('{s}', String(s2==null?'':s2)); return s; }
+  /* Build 68 (car): the node list is INCREMENTAL, not built once — the
+     rail and other JS-built screens do not exist at the first walk, and
+     rebuilds create fresh nodes. Every applyI18n() re-walks and adds
+     only nodes it has not seen: a re-walk must never re-record a node
+     already translated (its current text is Khmer, not its English
+     source). Records keep the English source captured at first sight,
+     so toggling back still restores English. Staging builds its list
+     once because its renderers call t() at render time; the car's
+     renderers use plain English strings, so the car walks instead. */
+  var i18nNodes = []; /* [{node, en, pre, post} | {el, attr, en}] */
+  function collectI18nNodes(){
+    var keys = I18N_KM || {};
+    function hasKey(s){ return s && Object.prototype.hasOwnProperty.call(keys, s); }
+    function nodeSeen(n){ for(var k=0;k<i18nNodes.length;k++){ if(i18nNodes[k].node===n) return true; } return false; }
+    function attrSeen(el, attr){ for(var k=0;k<i18nNodes.length;k++){ var r=i18nNodes[k]; if(r.el===el && r.attr===attr) return true; } return false; }
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var n;
+    while((n = walker.nextNode())){
+      if(nodeSeen(n)) continue;
+      var txt = n.nodeValue;
+      if(!txt || !txt.trim()) continue;
+      var trimmed = txt.trim();
+      if(hasKey(trimmed)){
+        /* Keep surrounding whitespace (indentation) intact. */
+        i18nNodes.push({ node:n, en:trimmed, pre:txt.slice(0, txt.indexOf(trimmed)), post:txt.slice(txt.indexOf(trimmed)+trimmed.length) });
+      }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[title],[aria-label],[placeholder]'), function(el){
+      ['title','aria-label','placeholder'].forEach(function(attr){
+        var v = el.getAttribute(attr);
+        if(hasKey(v) && !attrSeen(el, attr)) i18nNodes.push({ el:el, attr:attr, en:v });
+      });
+    });
+    return i18nNodes;
+  }
+  function applyI18n(){
+    document.documentElement.lang = (lang==='km') ? 'km' : 'en';
+    collectI18nNodes().forEach(function(rec){
+      var val = t(rec.en);
+      if(rec.node) rec.node.nodeValue = rec.pre + val + rec.post;
+      else rec.el.setAttribute(rec.attr, val);
+    });
+    /* Language toggle pressed state, in both Settings and test panel. */
+    var enBtn = $('setLangEn'), kmBtn = $('setLangKm');
+    if(enBtn){ enBtn.classList.toggle('on', lang==='en'); enBtn.setAttribute('aria-pressed', String(lang==='en')); }
+    if(kmBtn){ kmBtn.classList.toggle('on', lang==='km'); kmBtn.setAttribute('aria-pressed', String(lang==='km')); }
+    /* Voice example chips: their visible label is the English phrase in
+       quotes, so the walker can't match it (the key has no quotes); the
+       canonical phrase stays in data-voice (voiceCommand accepts both
+       languages), only the label is repainted. */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-voice]'), function(chip){
+      chip.textContent='"'+t(chip.getAttribute('data-voice'))+'"';
+    });
+  }
+  function setLang(next){
+    lang = (next==='km') ? 'km' : 'en';
+    /* Build 68 (car): the native bridge stores the choice —
+       English is the default, Khmer only on an explicit pick. */
+    try { PhoneBridge.setLanguage(lang); } catch(e){}
+    /* Build 68 (car): rebuild BEFORE walking. The car's renderers use
+       plain English strings (unlike staging, whose renderers call t()),
+       so a walk first would translate nodes the rebuild then replaces
+       with fresh English ones. Rebuild, then walk-and-translate. */
+    refreshI18nScreens();
+    applyI18n();
+    saveSession();
+  }
+  /* Re-render every screen whose labels are produced by JS, so a
+     switch repaints the whole visible UI at once. Each renderer is
+     idempotent and cheap; guards skip ones whose screen is not
+     built yet at load time. Filled in below the renderers. */
+  var refreshI18nScreens = function(){};
+
   /* ---------- PhoneBridge — same shape as the real dashboard ---------- */
   var nativeBridge = (typeof window !== "undefined" && window.AndroidBridge) ? window.AndroidBridge : null;
   window.PhoneBridge = {
@@ -2158,6 +2397,56 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     setVolume: function(level){
       if (nativeBridge && nativeBridge.setVolume){ try { return !!nativeBridge.setVolume(Math.round(level)); } catch(e){} }
       return false;
+    },
+    /* Repeat / shuffle are real bridge methods now (build 68): the
+       native side answers Android's numeric repeat modes (0 = off,
+       1 = one, 2 = all) and shuffle as 0/1, normalised here to the
+       page's 'off' | 'all' | 'one' and true/false. A bridge without
+       them — or a phone session that offers no repeat/shuffle —
+       reports null and the buttons grey out rather than pretend a
+       state. The mode shown is the last one the dashboard set: the
+       framework cannot read the session's own mode. */
+    getRepeatMode: function(){
+      var m=PhoneBridge.getMedia();
+      if(!m.repeatSupported) return null;
+      if (nativeBridge && nativeBridge.getRepeatMode){ try {
+        var v=nativeBridge.getRepeatMode();
+        if (typeof v==='string'){ try { v=JSON.parse(v); } catch(e){} }
+        var mode=(v && typeof v==='object')? (v.mode!=null? v.mode : v.repeat) : v;
+        if (mode===0 || mode==='off') return 'off';
+        if (mode===2 || mode==='all') return 'all';
+        if (mode===1 || mode==='one') return 'one';
+      } catch(e){} }
+      return null;
+    },
+    setRepeatMode: function(mode){
+      if (nativeBridge && nativeBridge.setRepeatMode){ try { return !!nativeBridge.setRepeatMode(mode==='one'? 1 : mode==='all'? 2 : 0); } catch(e){} }
+      return false;
+    },
+    getShuffleMode: function(){
+      var m=PhoneBridge.getMedia();
+      if(!m.shuffleSupported) return null;
+      if (nativeBridge && nativeBridge.getShuffleMode){ try {
+        var v=nativeBridge.getShuffleMode();
+        if (typeof v==='string'){ try { v=JSON.parse(v); } catch(e){} }
+        if (v && typeof v==='object') return !!v.on;
+        return !!v;
+      } catch(e){} }
+      return null;
+    },
+    setShuffleMode: function(on){
+      if (nativeBridge && nativeBridge.setShuffleMode){ try { return !!nativeBridge.setShuffleMode(!!on? 1 : 0); } catch(e){} }
+      return false;
+    },
+    /* Dashboard language (build 68): the native side stores the
+       choice; English is the default — getLanguage() returns 'en'
+       with no saved choice. */
+    getLanguage: function(){
+      if (nativeBridge && nativeBridge.getLanguage){ try { var v=nativeBridge.getLanguage(); if(v==='km'||v==='en') return v; } catch(e){} }
+      return 'en';
+    },
+    setLanguage: function(lang){
+      if (nativeBridge && nativeBridge.setLanguage){ try { nativeBridge.setLanguage(lang==='km'?'km':'en'); } catch(e){} }
     },
     openBrowser: function(url){ if (nativeBridge && nativeBridge.openBrowser) return !!nativeBridge.openBrowser(url); return false; },
     /* GNav's native view (build 61): the dashboard passes the rect the
@@ -2829,6 +3118,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     saveSession();
   }
   setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green');
+  /* Language (build 68): the native bridge is the source of truth —
+     English is the default (getLanguage() returns 'en' with no saved
+     choice); Khmer only when explicitly picked, and the switch below
+     repaints the whole UI at once. */
+  $('setLangEn').addEventListener('click', function(){ setLang('en'); });
+  $('setLangKm').addEventListener('click', function(){ setLang('km'); });
+  setLang((function(){ try { return PhoneBridge.getLanguage() || 'en'; } catch(e){ return 'en'; } })());
   sessionRestoring=false;
 
   /* ---------- Menu order editor: drag rows to reorder the rail ----------
@@ -3454,8 +3750,97 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(streamSt) onRailTap('radio', 'Radio & Podcasts');
     else onRailTap('media', 'Media');
   });
+  /* artCache MUST be assigned before the first renderMediaFromBridge()
+     call below: renderMediaScreen -> bigArtFor -> artState reads it. */
+  var artCache={};
+  var coverTick=0; /* bumped whenever a lookup lands, so the queue re-renders with its covers */
   renderMediaFromBridge();
   setInterval(renderMediaFromBridge, 1000);
+
+  /* ---------- Album art resolution ----------
+     The bridge hands over the phone's art (getMedia().art), and
+     stretching a small thumbnail into the big card is what made
+     covers look blurry. So the phone art's real size is probed
+     once per track: at 360px or more it is used as-is. Below
+     that — or when the phone offers no art at all — the exact
+     track + artist is looked up on the iTunes Search API (free,
+     no key) and its 600px cover is used, but ONLY when both the
+     track name and the artist match the phone's: a wrong cover
+     is worse than none. Results (and misses) are cached per
+     track for the session. When no bigger cover exists, small
+     phone art is shown at its natural pixel size, centred —
+     never smoothed up. Queue rows and Next composition cards
+     have no art of their own in the bridge, so they use the
+     same lookup for their thumbnails. */
+  function artKey(t, a){ return (t||'')+'\u0001'+(a||''); }
+  function normName(s){
+    return String(s||'').toLowerCase()
+      .replace(/\([^)]*\)/g,' ').replace(/\[[^\]]*\]/g,' ')
+      .replace(/[^a-z0-9\u00c0-\u024f\u1e00-\u1eff\u1780-\u17ff ]+/g,' ')
+      .replace(/\s+/g,' ').trim();
+  }
+  function artState(key){
+    var st=artCache[key];
+    if(!st){ st=artCache[key]={ probed:false, probing:false, pw:0, looked:false, looking:false, cover:'' }; }
+    return st;
+  }
+  function probeArt(key, src){
+    var st=artState(key);
+    if(st.probed || st.probing) return;
+    st.probing=true;
+    var img=new Image();
+    img.onload=function(){ st.probing=false; st.probed=true; st.pw=img.naturalWidth||0; };
+    img.onerror=function(){ st.probing=false; st.probed=true; st.pw=0; };
+    img.src=src;
+  }
+  function lookupCover(key, title, artist){
+    var st=artState(key);
+    if(st.looked || st.looking) return;
+    if(!title){ st.looked=true; return; }
+    st.looking=true;
+    var url='https://itunes.apple.com/search?term='+encodeURIComponent((title+' '+(artist||'')).trim())
+      +'&media=music&entity=song&limit=8';
+    fetch(url).then(function(r){ return r.json(); }).then(function(j){
+      st.looking=false; st.looked=true; coverTick++;
+      var nt=normName(title), na=normName(artist);
+      var res=(j && j.results) || [];
+      for(var i=0;i<res.length;i++){
+        var r=res[i];
+        if(normName(r.trackName)!==nt) continue;
+        var ra=normName(r.artistName);
+        if(na && ra!==na && ra.indexOf(na)!==0 && na.indexOf(ra)!==0) continue;
+        if(r.artworkUrl100){ st.cover=r.artworkUrl100.replace('100x100bb.jpg','600x600bb.jpg'); break; }
+      }
+    }).catch(function(){ st.looking=false; st.looked=true; coverTick++; });
+  }
+  /* What the big art shows for the current track:
+     { src, natural } — natural=true renders the image at its own
+     pixel size, centred, instead of filling the card. */
+  function bigArtFor(m){
+    var key=artKey(m.title, m.artist);
+    var st=artState(key);
+    if(m.art){
+      if(!st.probed){ probeArt(key, m.art); return { src:m.art, natural:false }; }
+      if(st.pw>=360) return { src:m.art, natural:false };
+      if(!st.looked) lookupCover(key, m.title, m.artist);
+      if(st.cover) return { src:st.cover, natural:false };
+      if(st.looked) return { src:m.art, natural:true };
+      return { src:m.art, natural:false };
+    }
+    if(!st.looked) lookupCover(key, m.title, m.artist);
+    if(st.cover) return { src:st.cover, natural:false };
+    return { src:'', natural:false };
+  }
+  /* A queue track's cover (the bridge gives queue rows no art):
+     '' until the lookup lands, and '' for good when no exact
+     track + artist match exists — the row shows a plain note
+     placeholder rather than a wrong cover. */
+  function thumbFor(t){
+    var key=artKey(t.title, t.artist);
+    var st=artState(key);
+    if(!st.looked) lookupCover(key, t.title, t.artist);
+    return st.cover || '';
+  }
 
   /* ---------- Media screen: the PHONE's music ----------
      This screen belongs to the phone's media session alone:
@@ -3476,61 +3861,143 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     renderMediaFromBridge();
   }
   function renderMediaScreen(){
-    /* The Media screen shows and drives the CURRENT source: the YouTube
-       player while a video is current (same transport as the Home pill),
-       otherwise the phone session. The queue below stays the phone's
-       queue — tapping a row is the phone taking the session back. */
     var yt=ytCurrent();
     var m=yt? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
-    $('msTitle').textContent=m.title||'Nothing playing';
-    $('msSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
-    $('mediaScrApp').textContent=yt? 'YouTube — '+((m && m.title)||'Video') : 'Phone — '+((m && m.app)||'Music');
+    $('msTitle').textContent=m.title||t('Nothing playing');
+    $('msSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||t('Phone media session');
+    $('mediaScrApp').textContent=yt? 'YouTube — '+((m && m.title)||'Video') : t('Phone')+' — '+((m && m.app)||t('Music'));
     var art=$('msArt'), idle=$('msArtIdle');
-    if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
-    else { art.hidden=true; idle.hidden=false; }
+    var ba=bigArtFor(m);
+    if(ba.src){
+      if(art.getAttribute('src')!==ba.src) art.src=ba.src;
+      art.classList.toggle('natural', !!ba.natural);
+      art.hidden=false; idle.hidden=true;
+    }
+    else { art.hidden=true; art.removeAttribute('src'); idle.hidden=false; }
     $('msPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('msPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     $('msDur').textContent=fmt(m.durationSec||0);
+    renderModes(yt);
     var banner=$('msStreamBanner');
     if(streamSt){
       banner.hidden=false;
-      $('msStreamTxt').textContent=(streamSt.live? 'Radio — Live' : 'Radio — Podcast')+' is playing: '+(streamSt.title||'');
+      $('msStreamTxt').textContent=tf('{x} is playing: {y}', t(streamSt.live? 'Radio — Live' : 'Radio — Podcast'), (streamSt.title||''));
     } else banner.hidden=true;
     renderQueue(m);
   }
   $('msOpenRadio').addEventListener('click', function(){ onRailTap('radio', 'Radio & Podcasts'); });
   $('msStopStream').addEventListener('click', function(){ streamStopAll(); });
   var queueSig='';
+  var queueShowAll=false;
+  /* Tapping a queue row (list or Next composition card) starts
+     that track on the phone and switches the sound source back
+     to the phone (audio-focus rule 3). */
+  function wirePlayIndex(container, currentHint){
+    Array.prototype.forEach.call(container.querySelectorAll('[data-qidx]'), function(b){
+      b.addEventListener('click', function(){
+        var i=parseInt(b.getAttribute('data-qidx'), 10);
+        if(PhoneBridge.playIndex(i, currentHint)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        else toast('The phone can\'t start a queue item from here yet');
+      });
+    });
+  }
+  /* "Next composition": the two tracks that follow the current
+     one in the phone's queue, as art cards with a play button.
+     Fewer than two follow (or none) is shown honestly. */
+  function renderNextComp(q){
+    var html='';
+    var ups=[];
+    for(var i=q.index+1; i<q.queue.length && ups.length<2; i++) ups.push(i);
+    ups.forEach(function(i){
+      var t=q.queue[i];
+      var cover=thumbFor(t);
+      html+='<button type="button" class="nc-card" data-qidx="'+i+'" aria-label="Play '+esc(t.title||'track')+'">'
+        +(cover? '<img src="'+esc(cover)+'" alt="">' : '<span class="nc-ph">♪</span>')
+        +'<span class="nc-shade"></span>'
+        +'<span class="nc-meta"><span class="nc-title">'+esc(t.title||'Unknown track')+'</span>'
+        +'<span class="nc-artist">'+esc(t.artist||'')+'</span></span>'
+        +'<span class="nc-play">'+IC.play+'</span></button>';
+    });
+    if(!ups.length) html='<div class="nc-empty">Nothing coming up — the phone\'s queue ends with this track.</div>';
+    $('ncRow').innerHTML=html;
+    wirePlayIndex($('ncRow'), q.index);
+  }
   function renderQueue(m){
     var q=PhoneBridge.getQueue();
-    var sig=q.index+'|'+q.queue.map(function(t){ return t.title; }).join('|');
+    var sig=q.index+'|'+coverTick+'|'+q.queue.map(function(t){ return t.title; }).join('|');
     if(sig===queueSig) return;
     queueSig=sig;
     /* The queue is always the PHONE's list, even while a stream
        is the current source — so its header names the phone
-       session's app, not the current media's. Tapping a row
-       switches source back to the phone (audio-focus rule 3). */
+       session's app, not the current media's. */
     var bm=PhoneBridge.getMedia();
-    $('queueApp').textContent=(bm && bm.app)? '· '+bm.app+' on your phone' : '';
+    $('queueApp').textContent=(bm && bm.app)? tf('· {x} on your phone', bm.app) : '';
+    renderNextComp(q);
     var html='';
     q.queue.forEach(function(t, i){
-      html+='<button type="button" class="q-row'+(i===q.index?' on':'')+'" data-qidx="'+i+'">'
+      var cover=thumbFor(t);
+      html+='<button type="button" class="q-row'+(i===q.index?' on':'')+(i>=5?' q-extra':'')+'" data-qidx="'+i+'">'
         +'<span class="q-num">'+(i+1)+'</span>'
+        +(cover? '<img class="q-art" src="'+esc(cover)+'" alt="">' : '<span class="q-art">♪</span>')
         +'<span class="q-txt"><span class="q-title">'+esc(t.title||'Unknown track')+'</span>'
         +'<span class="q-artist">'+esc(t.artist||'')+'</span></span>'
         +(i===q.index? '<span class="q-now">PLAYING</span>' : '')
         +'<span class="q-dur">'+fmt(t.durationSec||0)+'</span></button>';
     });
     if(!html) html='<div class="sub-empty">Nothing in the queue — the phone is not offering any tracks.</div>';
-    $('queueList').innerHTML=html;
-    Array.prototype.forEach.call($('queueList').querySelectorAll('[data-qidx]'), function(b){
-      b.addEventListener('click', function(){
-        var i=parseInt(b.getAttribute('data-qidx'), 10);
-        if(PhoneBridge.playIndex(i, q.index)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
-        else toast('The phone can\'t start a queue item from here yet');
-      });
-    });
+    var list=$('queueList');
+    list.innerHTML=html;
+    list.classList.toggle('collapsed', !queueShowAll);
+    var tg=$('queueToggle');
+    if(q.queue.length>5){ tg.hidden=false; tg.textContent=queueShowAll? t('Show less') : t('See all'); }
+    else tg.hidden=true;
+    wirePlayIndex(list, q.index);
   }
+  $('queueToggle').addEventListener('click', function(){
+    queueShowAll=!queueShowAll;
+    queueSig='';
+    renderQueue();
+  });
+  /* Shuffle / repeat buttons: they read and set the phone
+     session's modes through the bridge. When the bridge offers
+     neither (the current car build), the buttons render greyed
+     and say so when tapped — they never show a made-up state. */
+
+  $('msShuffleIc').innerHTML=IC.shuffle;
+  $('msRepeatIc').innerHTML=IC.repeat;
+  function renderModes(yt){
+    var rb=$('msRepeat'), sb=$('msShuffle');
+    if(yt){
+      rb.classList.add('unavail'); rb.classList.remove('on'); $('msRepBadge').hidden=true;
+      rb.setAttribute('aria-label', 'Repeat — YouTube is playing');
+      sb.classList.add('unavail'); sb.classList.remove('on');
+      sb.setAttribute('aria-label', 'Shuffle — YouTube is playing');
+      return;
+    }
+    var rep=PhoneBridge.getRepeatMode(), sh=PhoneBridge.getShuffleMode();
+    rb.classList.toggle('unavail', rep===null);
+    rb.classList.toggle('on', rep==='all' || rep==='one');
+    $('msRepBadge').hidden = rep!=='one';
+    rb.setAttribute('aria-label', rep===null? t('Repeat — not available from this phone app') : tf('Repeat: {x}', t(rep)));
+    sb.classList.toggle('unavail', sh===null);
+    sb.classList.toggle('on', sh===true);
+    sb.setAttribute('aria-label', sh===null? t('Shuffle — not available from this phone app') : tf('Shuffle: {x}', sh? t('on') : t('off')));
+  }
+  $('msShuffle').addEventListener('click', function(){
+    if(ytCurrent()) return;
+    var cur=PhoneBridge.getShuffleMode();
+    if(cur===null){ toast('Shuffle is not available from this phone app yet'); return; }
+    if(PhoneBridge.setShuffleMode(!cur)) setTimeout(renderMediaFromBridge, 120);
+    else toast('The phone did not accept the shuffle change');
+  });
+  $('msRepeat').addEventListener('click', function(){
+    if(ytCurrent()) return;
+    var cur=PhoneBridge.getRepeatMode();
+    if(cur===null){ toast('Repeat is not available from this phone app yet'); return; }
+    var nxt=(cur==='off')? 'all' : (cur==='all'? 'one' : 'off');
+    if(PhoneBridge.setRepeatMode(nxt)) setTimeout(renderMediaFromBridge, 120);
+    else toast('The phone did not accept the repeat change');
+  });
   /* Media screen transport: drives the CURRENT source (rule 5, extended
      to YouTube in build 62). Pressing play here while a stream owns the
      sound is the phone taking the session back (rule 3), so the stream
@@ -6265,6 +6732,30 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     mapStatus:function(){ return mapStatus; }, retryMap:initMap,
     mapCenter:function(){ if(!(mapReady && map)) return null; var c=map.getCenter(); return [c.lng, c.lat]; },
     isRouteActive:function(){ return routeActive; } };
+
+  refreshI18nScreens = function(){
+    try { buildRail(); } catch(e){}
+    try { buildMenuOrderList(); } catch(e){}
+    try { renderWeather(); } catch(e){}
+    try { renderMediaFromBridge(); } catch(e){}
+    try { renderStations(); } catch(e){}
+    try { renderFavs(); renderCalls(); } catch(e){}
+    try { renderCalendar(); } catch(e){}
+    try { renderStatusScreen(); renderPhoneStatus(); } catch(e){}
+    try { renderAlerts(); } catch(e){}
+    try { syncSettingsUI(); } catch(e){}
+    try { renderNearChips(); renderNearList(); } catch(e){}
+    try { renderPlaces(); renderStopsPanel(); } catch(e){}
+    try { updateRailHint(); renderFitInfo(); } catch(e){}
+  };
+  /* Build 68 (car): the load-time setLang() above ran while
+     refreshI18nScreens was still the no-op, so a saved Khmer choice
+     painted only the static HTML — the rail and other JS-built screens
+     stayed English until a toggle. Repaint once now that every
+     renderer is assigned: rebuild first, then walk-and-translate, so
+     a Khmer start paints Khmer on first load. */
+  refreshI18nScreens();
+  applyI18n();
 
   /* Resume on the screen the driver left open — silently, the
      same onRailTap path a tap would take. Home is the resting

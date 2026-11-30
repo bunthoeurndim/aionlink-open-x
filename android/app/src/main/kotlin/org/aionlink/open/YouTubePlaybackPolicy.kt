@@ -636,6 +636,60 @@ fun classifyPlayerSwipe(
     return if (dy < 0) PlayerSwipe.UP else PlayerSwipe.DOWN
 }
 
+/**
+ * Build 68 — the swipe state machine, pure so the JVM tests can drive it
+ * with real finger sequences. Build 67 classified only on ACTION_UP, so a
+ * swipe whose UP was stolen (or never delivered) never fired — and the
+ * classifier was only ever tested as a pure function, never through the
+ * real touch path. The tracker fires the moment the drag crosses the
+ * threshold on MOVE (the official app starts the fullscreen transition
+ * while the finger is still moving), falls back to classifying on UP, and
+ * resets on UP/CANCEL. Exactly one swipe per gesture.
+ *
+ * Actions are the [android.view.MotionEvent] values, spelled out as ints
+ * so this file stays Android-free (see the header): DOWN=0, UP=1,
+ * MOVE=2, CANCEL=3.
+ */
+class PlayerSwipeTracker {
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val ACTION_MOVE = 2
+        const val ACTION_CANCEL = 3
+    }
+
+    private var startX = 0f
+    private var startY = 0f
+    private var armed = false
+    private var fired = false
+
+    /** Feed one touch event; returns the swipe the moment it is recognised, else null. */
+    fun feed(action: Int, x: Float, y: Float, widthPx: Float, heightPx: Float, minDistancePx: Float): PlayerSwipe? {
+        when (action) {
+            ACTION_DOWN -> {
+                startX = x; startY = y; armed = true; fired = false
+            }
+            ACTION_MOVE -> {
+                if (armed && !fired) {
+                    val swipe = classifyPlayerSwipe(startX, startY, x, y, widthPx, heightPx, minDistancePx)
+                    if (swipe != null) { fired = true; return swipe }
+                }
+            }
+            ACTION_UP -> {
+                if (armed && !fired) {
+                    val swipe = classifyPlayerSwipe(startX, startY, x, y, widthPx, heightPx, minDistancePx)
+                    armed = false
+                    if (swipe != null) { fired = true; return swipe }
+                } else armed = false
+            }
+            ACTION_CANCEL -> {
+                armed = false; fired = false
+            }
+        }
+        return null
+    }
+}
+
 /** Where a double-tap landed on the player: left seeks back, right seeks forward. */
 enum class DoubleTapZone { SEEK_BACK, SEEK_FORWARD, CENTER }
 
