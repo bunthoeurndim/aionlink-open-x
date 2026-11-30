@@ -3218,9 +3218,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      episode) or the phone's media session ("Phone — <app>"). */
   /* YouTube takeover bookkeeping (renderMediaFromBridge): when the shared
      player last started playing, and whether it was playing on the last
-     poll — the 1 s grace that keeps a just-started video from being
-     mistaken for the phone taking the session back. */
-  var ytStartAt=0, ytWasPlaying=false;
+     poll — plus, build 64, whether YouTube OWNS the sound (ytOwned) and
+     whether the phone was playing on the last poll (bmWasPlaying). The
+     takeover is edge-triggered (see below): a phone session that merely
+     still reports playing — stale state, or a pause the phone app ignored
+     — must never veto the pill or pause YouTube. */
+  var ytStartAt=0, ytWasPlaying=false, ytOwned=false, bmWasPlaying=false;
   function sourceLabel(m){
     if(m && m.source==='youtube') return 'YouTube — '+(m.title||'Video');
     if(streamSt) return streamSt.live? 'Radio — Live' : 'Radio — Podcast';
@@ -3242,10 +3245,27 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        still reports playing. */
     var ym=PhoneBridge.ytNowPlaying();
     var ytPlaying=!!(ym && ym.hasVideo && ym.isPlaying);
-    if(ytPlaying && !ytWasPlaying) ytStartAt=Date.now();
+    if(ytPlaying && !ytWasPlaying){ ytStartAt=Date.now(); ytOwned=true; }
+    if(!ym || !ym.hasVideo) ytOwned=false;
     ytWasPlaying=ytPlaying;
     if(ytPlaying && streamSt && (Date.now()-streamStartAt>1000)) stopStream();
-    if(ytPlaying && bm && bm.isPlaying && bm.title && bm.title!==ym.title && (Date.now()-ytStartAt>1000)) PhoneBridge.ytPause();
+    /* Phone takeover is EDGE-triggered (build 64): only a phone session
+       that STARTS playing a different track while YouTube owns the sound
+       takes it back — a genuine "she pressed play on her phone" event.
+       The old level check fired on every poll while the phone merely
+       still reported playing (a stale session, or a pause the phone app
+       ignored after playVideo() asked it to pause), so it paused YouTube
+       ~1 s after every start AND the ytCurrent() veto below kept the
+       pill on the phone track forever: the Home pill never showed the
+       YouTube track and its buttons never drove YouTube, which is what
+       build 63 shipped. A pre-existing phone state now changes nothing;
+       only a fresh start does. */
+    var bmPlayingDiff=!!(bm && bm.isPlaying && bm.title && ym && ym.title && bm.title!==ym.title);
+    if(bmPlayingDiff && !bmWasPlaying && ytOwned && (Date.now()-ytStartAt>1000)){
+      PhoneBridge.ytPause();
+      ytOwned=false;
+    }
+    bmWasPlaying=!!(bm && bm.isPlaying);
     var m=currentMedia();
     $('pillTitle').textContent=m.title||'Nothing playing';
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
@@ -3458,7 +3478,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     Array.prototype.forEach.call($('queueList').querySelectorAll('[data-qidx]'), function(b){
       b.addEventListener('click', function(){
         var i=parseInt(b.getAttribute('data-qidx'), 10);
-        if(PhoneBridge.playIndex(i)){ stopStream(); PhoneBridge.ytPause(); queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        if(PhoneBridge.playIndex(i)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
         else toast('The phone can\'t start a queue item from here yet');
       });
     });
@@ -3473,7 +3493,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      pauses YouTube first. */
   function phoneTakeover(){
     if(streamSt) stopStream();
-    PhoneBridge.ytPause();
+    PhoneBridge.ytPause(); ytOwned=false;
   }
   $('msPlay').addEventListener('click', function(){
     if(ytCurrent()){ PhoneBridge.ytPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
@@ -4920,16 +4940,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   function currentMedia(){
     if(streamSt) return streamMedia();
-    /* YouTube is the current source when a video is loaded and the phone
-       is not itself playing something else (the phone starting playback
-       takes the session back — see the takeover check in
-       renderMediaFromBridge, which pauses YouTube for it). A paused
-       video still counts: the pill shows it so the driver can resume it. */
+    /* YouTube is the current source when a video is loaded and it owns
+       the sound — see ytCurrent() below. A paused video still counts: the
+       pill shows it so the driver can resume it. */
     var y=ytMedia();
-    if(y){
-      var bm=PhoneBridge.getMedia();
-      if(!(bm && bm.isPlaying)) return ytMediaShape(y);
-    }
+    if(y && ytCurrent()) return ytMediaShape(y);
     return PhoneBridge.getMedia();
   }
   /** The shared YouTube player, or null when no video is loaded. */
@@ -4944,13 +4959,24 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       isPlaying:!!y.isPlaying, positionSec:y.positionSec||0,
       durationSec:y.durationSec||0, route:'', art:y.art||'', source:'youtube' };
   }
-  /** True when YouTube is the source the pill and the Media screen drive. */
+  /** True when YouTube is the source the pill and the Media screen drive.
+   * Build 64: a PLAYING video always owns the sound, and a video that
+   * owns the sound (ytOwned — it started playing and no phone-takeover
+   * edge fired) is not vetoed by the phone session merely still
+   * reporting "playing". The old version returned false whenever the
+   * phone session reported playing at all, so with a stale or
+   * pause-ignoring phone session the pill never showed YouTube and its
+   * buttons never drove it — even while the video played. A paused video
+   * that does not own the sound yields to a phone playing a different
+   * track, as before. */
   function ytCurrent(){
     if(streamSt) return false;
     var y=ytMedia();
     if(!y) return false;
+    if(ytOwned) return true;
+    if(y.isPlaying) return true;
     var bm=PhoneBridge.getMedia();
-    return !(bm && bm.isPlaying);
+    return !(bm && bm.isPlaying && bm.title && y.title && bm.title!==y.title);
   }
   function stopStream(){
     if(streamAudio){
@@ -4977,7 +5003,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(bm && bm.isPlaying && bm.app!=='Radio & Podcasts') PhoneBridge.mediaPlayPause();
     /* Audio focus: a station starting pauses YouTube too — one source
        at a time, same rule as the phone pause above. */
-    PhoneBridge.ytPause();
+    PhoneBridge.ytPause(); ytOwned=false;
     streamSt=s; streamIdx=i; streamList=list; streamStartAt=Date.now(); streamPending=true;
     if(a.getAttribute('src')!==s.url) a.src=s.url;
     var p=a.play();
@@ -6066,6 +6092,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     gnavVisible:function(){ return !$('gnavScreen').hidden; },
     bearingDeg:function(){ return bearing; }, setBearing:setBearing,
     railTap:function(id){ onRailTap(id, (SCREEN_DEFS[id]||{}).name||id); },
+    /* Build 64 hooks: force a media poll, read the current-source
+       decision, and drive the pill seek — the pill/takeover checks. */
+    renderMedia:renderMediaFromBridge, ytCurrent:ytCurrent, ctlSeekFrac:ctlSeekFrac,
     screenOpen:function(id){ var ids={ nav:'gnavScreen', media:'mediaScreen', phone:'phoneScreen', weather:'weatherScreen', apps:'appsScreen', nearby:'nearbyScreen', radio:'radioScreen', alerts:'alertsScreen', voice:'voiceScreen', calendar:'calendarScreen', status:'statusScreen', settings:'settingsScreen' }; var el=$(ids[id]||''); return el? !el.hidden : false; },
     appsOpen:appsOpen, appsCurrent:function(){ return appsCurrent; },
     stationsLen:function(){ return PhoneBridge.getStations().length; },

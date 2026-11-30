@@ -53,8 +53,17 @@ class CarInfoListener : NotificationListenerService() {
             if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
         }
         /** Pause only (never resumes): the dashboard stream player frees audio focus this way. */
-        fun pause() = controller?.let { c ->
-            if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+        fun pause() {
+            // Build 64: refresh the session choice first — the controller
+            // is only re-chosen on session-change events, so a stale one
+            // would send the pause at the wrong app (or at none) and the
+            // phone session would keep reporting "playing", which the
+            // dashboard page used to read as "the phone took the session
+            // back" and pause YouTube for it.
+            instance?.refreshSessions()
+            controller?.let { c ->
+                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+            }
         }
         fun next() = controller?.transportControls?.skipToNext()
         fun previous() = controller?.transportControls?.skipToPrevious()

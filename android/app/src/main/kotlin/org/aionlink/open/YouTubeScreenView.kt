@@ -22,6 +22,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.ui.PlayerView
@@ -77,6 +78,11 @@ class YouTubeScreenView(
     private val playerView = PlayerView(context).apply {
         useController = true
         setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        // The styled controller's own fullscreen button is dead unless a
+        // listener is set (build 64 audit: build 62 claimed fullscreen,
+        // but only the custom button below was wired). It toggles the same
+        // fullscreen as the custom button.
+        setFullscreenButtonClickListener { setFullscreen(!isFullscreen) }
     }
     private val searchBox = EditText(context).apply {
         hint = "Search YouTube"
@@ -170,6 +176,46 @@ class YouTubeScreenView(
         textSize = 16f
         setTextColor(Color.WHITE)
         setBackgroundColor(Color.parseColor("#222329"))
+    }
+    /* Build 64 — full official-style transport (audit: build 62's screen
+       had NO working Next/Prev — the PlayerView controller hides its own
+       next/prev buttons for a single-item player — and NO volume control
+       at all, and NO subtitles. These are native buttons in their own row
+       under the player, shown when a video starts; each one really acts
+       (Next/Prev step the list, the slider drives the player volume,
+       Subtitles opens the language picker). */
+    private val transportRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+    }
+    private val prevButton = Button(context).apply {
+        text = "‹ Prev"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val nextButton = Button(context).apply {
+        text = "Next ›"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val subtitlesButton = Button(context).apply {
+        text = "Subtitles: Off"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+    }
+    private val volumeLabel = TextView(context).apply {
+        text = "Vol"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setPadding(dp(12), dp(8), dp(4), dp(8))
+    }
+    private val volumeSlider = SeekBar(context).apply {
+        max = 100
+        progress = (YouTubeSession.playerVolume * 100).toInt()
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
     private val descText = TextView(context).apply {
         textSize = 15f
@@ -371,6 +417,17 @@ class YouTubeScreenView(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
+        // Build 64 transport row: Prev / Next / Subtitles / volume slider.
+        transportRow.addView(prevButton)
+        transportRow.addView(nextButton)
+        transportRow.addView(subtitlesButton)
+        transportRow.addView(volumeLabel)
+        transportRow.addView(volumeSlider)
+        infoBox.addView(transportRow.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
         infoBox.addView(descText.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -410,6 +467,23 @@ class YouTubeScreenView(
         qualityButton.setOnClickListener { pickQuality() }
         speedButton.setOnClickListener { pickSpeed() }
         fullscreenButton.setOnClickListener { setFullscreen(true) }
+        // Build 64 transport: Next/Prev step the list the screen last
+        // rendered (same list the dashboard pill steps); a dead end says
+        // so instead of silently doing nothing.
+        prevButton.setOnClickListener {
+            if (!YouTubeSession.playPrev(context)) toast("No previous video in this list")
+        }
+        nextButton.setOnClickListener {
+            if (!YouTubeSession.playNext(context)) toast("No next video in this list")
+        }
+        subtitlesButton.setOnClickListener { pickSubtitles() }
+        volumeSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) YouTubeSession.setVolume(progress / 100f)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
         descToggle.setOnClickListener {
             descOpen = !descOpen
             descText.maxLines = if (descOpen) Int.MAX_VALUE else 3
@@ -417,6 +491,7 @@ class YouTubeScreenView(
         }
         relayout()
         YouTubeSession.onStateChanged = { renderNowPlaying() }
+        YouTubeSession.onErrorMessage = { statusText.text = it }
     }
 
     /**
@@ -496,6 +571,10 @@ class YouTubeScreenView(
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
         emptyPlayerText.visibility = if (YouTubeSession.currentVideo == null) View.VISIBLE else View.GONE
+        if (YouTubeSession.currentVideo != null) {
+            transportRow.visibility = View.VISIBLE
+            volumeSlider.progress = (YouTubeSession.playerVolume * 100).toInt()
+        }
         if (!trendingLoaded) loadTrending()
         renderNowPlaying()
     }
@@ -699,6 +778,11 @@ class YouTubeScreenView(
         channelBackButton.visibility = View.GONE
         nowPlayingText.text = video.title
         statusText.text = "Loading “${video.title}”…"
+        // Build 64: the transport row (Prev/Next/Subtitles/volume) belongs
+        // to the playing video — show it on play, with the session volume.
+        transportRow.visibility = View.VISIBLE
+        volumeSlider.progress = (YouTubeSession.playerVolume * 100).toInt()
+        refreshTransport()
         commentsLoaded = false
         commentsOpen = false
         commentsBox.visibility = View.GONE
@@ -754,6 +838,7 @@ class YouTubeScreenView(
             resultsBox.removeAllViews()
             details.related.forEach { resultsBox.addView(resultRow(it)) }
         }
+        refreshTransport()
     }
 
     private fun refreshLikeButton(video: YtVideo, likeCount: Long) {
@@ -963,6 +1048,59 @@ class YouTubeScreenView(
         val video = YouTubeSession.currentVideo ?: return
         val state = if (YouTubeSession.isPlaying) "Playing" else "Paused"
         nowPlayingText.text = "$state — ${video.title}"
+        refreshTransport()
+    }
+
+    /** Prev/Next enabled state + the Subtitles button label, from the live
+     * session (list, subtitle tracks, on/off + language). Called on every
+     * state change and on play, so the buttons never claim a step that
+     * is not there. */
+    private fun refreshTransport() {
+        val list = YouTubeSession.currentList
+        val cur = YouTubeSession.currentVideo
+        val idx = if (cur == null) -1 else list.indexOfFirst { it.id == cur.id }
+        prevButton.isEnabled = idx > 0
+        nextButton.isEnabled = idx >= 0 && idx < list.size - 1
+        subtitlesButton.text = when {
+            YouTubeSession.availableSubtitles.isEmpty() -> "Subtitles: None"
+            !YouTubeSession.subtitlesEnabled -> "Subtitles: Off"
+            else -> {
+                val lang = YouTubeSession.subtitleLanguage
+                val track = YouTubeSession.availableSubtitles
+                    .firstOrNull { it.languageTag == lang }
+                    ?: YouTubeSession.availableSubtitles.firstOrNull()
+                "Subtitles: ${track?.label ?: "On"}"
+            }
+        }
+        subtitlesButton.isEnabled = YouTubeSession.availableSubtitles.isNotEmpty()
+    }
+
+    /** Subtitle picker (build 64): Off plus one row per language the video
+     * offers ("English", "English (auto)" for auto-captions). The pick
+     * applies at once through the track selector — no rebuild. */
+    private fun pickSubtitles() {
+        val tracks = YouTubeSession.availableSubtitles
+        if (tracks.isEmpty()) {
+            toast("No subtitles for this video")
+            return
+        }
+        val labels = arrayOf("Off") + tracks.map { it.label }.toTypedArray()
+        val checked = if (!YouTubeSession.subtitlesEnabled) 0
+        else tracks.indexOfFirst { it.languageTag == YouTubeSession.subtitleLanguage }
+            .takeIf { it >= 0 }?.plus(1) ?: 1
+        AlertDialog.Builder(context)
+            .setTitle("Subtitles")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                if (which == 0) {
+                    YouTubeSession.setSubtitlesEnabled(false)
+                } else {
+                    YouTubeSession.selectSubtitleLanguage(tracks[which - 1].languageTag)
+                }
+                refreshTransport()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun toast(msg: String) {

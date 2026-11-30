@@ -118,27 +118,70 @@ class YouTubePlaybackTest {
 
     @Test
     fun urlPairBeatsDash() {
+        // No: build 64 prefers DASH video (bounded segments, not throttled)
+        // over a progressive video-only URL, even with URL audio on both.
         val video = listOf(
             stream("v720", 720, videoOnly = true),
             dash("d720", 720, videoOnly = true),
         )
         val audio = listOf(stream("a-high", bitrate = 128000))
         val sources = pickPlaybackSources(video, audio)
-        assertEquals("v720", sources?.videoUrl)
-        assertNull(sources?.videoDashManifest)
+        assertEquals("d720", sources?.videoDashManifest)
+        assertEquals("", sources?.videoUrl)
+        assertEquals("a-high", sources?.audioUrl)
     }
 
     @Test
-    fun progressiveBeatsDashVideoOnly() {
+    fun dashVideoOnlyBeatsProgressive() {
+        // The build-64 stall fix: a DASH video-only stream beats a
+        // progressive muxed URL — the progressive fetch is the one
+        // googlevideo throttles to ~9 s of playback.
         val video = listOf(
             dash("d720", 720, videoOnly = true),
             stream("p360", 360),
         )
         val audio = listOf(stream("a-high", bitrate = 128000))
         val sources = pickPlaybackSources(video, audio)
+        assertEquals("d720", sources?.videoDashManifest)
+        assertEquals("a-high", sources?.audioUrl)
+        assertNull(sources?.audioDashManifest)
+    }
+
+    @Test
+    fun dashProgressiveBeatsProgressiveMuxed() {
+        val video = listOf(
+            dash("dp720", 720),
+            stream("p720", 720),
+        )
+        val sources = pickPlaybackSources(video, emptyList())
+        assertEquals("dp720", sources?.videoDashManifest)
+        assertEquals("", sources?.videoUrl)
+    }
+
+    @Test
+    fun urlVideoOnlyPairBeatsProgressiveMuxed() {
+        // Both are progressive video, but the merge is still ahead of the
+        // muxed fallback in the build-64 order (DASH options first, then
+        // URL pairs, then muxed last).
+        val video = listOf(
+            stream("v720", 720, videoOnly = true),
+            stream("p360", 360),
+        )
+        val audio = listOf(stream("a-high", bitrate = 128000))
+        val sources = pickPlaybackSources(video, audio)
+        assertEquals("v720", sources?.videoUrl)
+        assertEquals("a-high", sources?.audioUrl)
+    }
+
+    @Test
+    fun progressiveMuxedStillPlaysWhenAlone() {
+        // Last resort is still better than "No playable stream": a video
+        // with only a progressive URL plays (and the stall recovery is the
+        // net if it throttles).
+        val video = listOf(stream("p360", 360))
+        val sources = pickPlaybackSources(video, emptyList())
         assertEquals("p360", sources?.videoUrl)
         assertNull(sources?.videoDashManifest)
-        assertNull(sources?.audioUrl)
     }
 
     @Test

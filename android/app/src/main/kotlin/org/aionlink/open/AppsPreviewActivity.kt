@@ -174,7 +174,24 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }
 
+    override fun onStart() {
+        super.onStart()
+        // Build 64: returning to the app clears the background state — the
+        // video stays paused where it stopped until she presses play
+        // (nothing auto-resumes).
+        YouTubeSession.onAppForegrounded()
+    }
+
     override fun onPause() { bridge?.stop(); webView?.onPause(); super.onPause() }
+
+    override fun onStop() {
+        // Build 64: minimizing / switching away / screen off stops YouTube
+        // audio. Hiding the YouTube screen for another menu does NOT go
+        // through here (the activity stays visible), so audio keeps
+        // playing inside the dashboard, as before.
+        YouTubeSession.pauseOnAppBackground()
+        super.onStop()
+    }
 
     override fun onDestroy() {
         bridge?.stop()

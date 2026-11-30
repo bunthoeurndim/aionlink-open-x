@@ -304,6 +304,10 @@ class CarDashboardView(
         addView(gnavView)
         addView(youTubeView)
         addView(homeOverlay)
+        // Build 64: the car dashboard is live on the virtual display, so
+        // the app-background rule must NOT pause YouTube while it is up —
+        // backgrounding the phone mid-drive is "still in dashboard".
+        YouTubeSession.setCarDashboardActive(true)
         AppsWebView.loadDashboard(webView)
         bridge.start()
         onAppsNote("Web dashboard opened")
@@ -326,6 +330,9 @@ class CarDashboardView(
     fun release() {
         scope.cancel()
         bridge.stop()
+        // Build 64: the car dashboard is gone — the background rule applies
+        // again (a later dashboard re-registers itself in init).
+        YouTubeSession.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
         gnavUrl = null

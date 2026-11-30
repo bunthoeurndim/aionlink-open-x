@@ -127,13 +127,19 @@ data class PlaybackSources(
 )
 
 /**
- * Pick what to play. Prefer a progressive (video+audio) stream at or below [maxHeight]
- * — the car screen is 960 px high and the encoder is already the thermal bottleneck, so
- * 720p is the cap. Fall back to the lowest progressive stream above the cap, then to a
- * video-only + audio-only merge (plain URLs first, then DASH manifests: a DASH video
- * with URL or DASH audio, then a URL video with DASH audio, then a DASH progressive
- * manifest that needs no separate audio). Pure function: no extractor, no Android,
- * unit-tested.
+ * Pick what to play. DASH video FIRST (build 64): a progressive (muxed)
+ * video URL is fetched open-ended, and googlevideo throttles open-ended
+ * progressive fetches to roughly the media bitrate (~32 KB/s measured
+ * elsewhere, versus 5–22 MB/s for bounded ranged requests) and InnerTube
+ * player URLs stop at about 1 MB without a PO token — ~1 MB of 360p
+ * progressive video is ~8–9 s, which is exactly the build-63 stall (plays
+ * ~9 s, buffer runs dry, a seek opens a fresh request and plays again).
+ * DASH segments are bounded per-segment requests, so they are not
+ * throttled the same way. Progressive video is kept only as a last resort
+ * (better a video that may stall — with the session's stall recovery —
+ * than "No playable stream"). The car screen is 960 px high and the
+ * encoder is already the thermal bottleneck, so 720p is the cap.
+ * Pure function: no extractor, no Android, unit-tested.
  */
 fun pickPlaybackSources(
     video: List<YtStream>,
@@ -143,31 +149,13 @@ fun pickPlaybackSources(
     val urlVideo = video.filter { !it.isDashManifest }
     val dashVideo = video.filter { it.isDashManifest }
 
-    // 1. Progressive (video+audio in one URL) at or below the cap, else the
-    // lowest progressive stream above it.
-    val progressive = urlVideo.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
-        .maxByOrNull { it.resolution }
-        ?: urlVideo.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
-    if (progressive != null) {
-        return PlaybackSources(
-            progressive.url, progressive.mimeType, null, null,
-            videoResolution = progressive.resolution,
-        )
-    }
-
     val urlAudio = audio.filter { !it.isDashManifest }.maxByOrNull { it.bitrate }
     val dashAudio = audio.filter { it.isDashManifest }.maxByOrNull { it.bitrate }
-
-    // 2. Video-only URL + URL audio.
-    val videoOnlyUrl = bestVideoOnly(urlVideo, maxHeight)
-    if (videoOnlyUrl != null && urlAudio != null) {
-        return PlaybackSources(
-            videoOnlyUrl.url, videoOnlyUrl.mimeType, urlAudio.url, urlAudio.mimeType,
-            videoResolution = videoOnlyUrl.resolution,
-        )
-    }
-    // 3. Video-only DASH manifest + audio (URL audio first, then DASH audio).
     val videoOnlyDash = bestVideoOnly(dashVideo, maxHeight)
+    val videoOnlyUrl = bestVideoOnly(urlVideo, maxHeight)
+
+    // 1. Video-only DASH manifest + audio (URL audio first, then DASH audio):
+    //    bounded segment fetches on the video side, the side that stalls.
     if (videoOnlyDash != null && urlAudio != null) {
         return PlaybackSources(
             "", videoOnlyDash.mimeType, urlAudio.url, urlAudio.mimeType,
@@ -181,14 +169,9 @@ fun pickPlaybackSources(
             videoResolution = videoOnlyDash.resolution,
         )
     }
-    // 4. Video-only URL + DASH audio (mixed merge).
-    if (videoOnlyUrl != null && dashAudio != null) {
-        return PlaybackSources(
-            videoOnlyUrl.url, videoOnlyUrl.mimeType, null, dashAudio.mimeType,
-            audioDashManifest = dashAudio.url, videoResolution = videoOnlyUrl.resolution,
-        )
-    }
-    // 5. DASH progressive (video+audio in one manifest) needs no separate audio.
+    // 2. DASH progressive (video+audio in one manifest) needs no separate
+    //    audio — still bounded DASH segments, still ahead of any
+    //    progressive video.
     val dashProgressive = dashVideo.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
         .maxByOrNull { it.resolution }
         ?: dashVideo.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
@@ -196,6 +179,32 @@ fun pickPlaybackSources(
         return PlaybackSources(
             "", dashProgressive.mimeType, null, null,
             videoDashManifest = dashProgressive.url, videoResolution = dashProgressive.resolution,
+        )
+    }
+    // 3. Video-only URL + audio — progressive video, throttled, may stall
+    //    (the stall recovery below is the net). URL audio first.
+    if (videoOnlyUrl != null && urlAudio != null) {
+        return PlaybackSources(
+            videoOnlyUrl.url, videoOnlyUrl.mimeType, urlAudio.url, urlAudio.mimeType,
+            videoResolution = videoOnlyUrl.resolution,
+        )
+    }
+    // 4. Video-only URL + DASH audio (mixed merge).
+    if (videoOnlyUrl != null && dashAudio != null) {
+        return PlaybackSources(
+            videoOnlyUrl.url, videoOnlyUrl.mimeType, null, dashAudio.mimeType,
+            audioDashManifest = dashAudio.url, videoResolution = videoOnlyUrl.resolution,
+        )
+    }
+    // 5. Progressive (video+audio in one URL) at or below the cap, else the
+    //    lowest progressive stream above it — last resort only.
+    val progressive = urlVideo.filter { !it.isVideoOnly && it.resolution in 1..maxHeight }
+        .maxByOrNull { it.resolution }
+        ?: urlVideo.filter { !it.isVideoOnly }.minByOrNull { it.resolution }
+    if (progressive != null) {
+        return PlaybackSources(
+            progressive.url, progressive.mimeType, null, null,
+            videoResolution = progressive.resolution,
         )
     }
     return null
@@ -356,8 +365,9 @@ class OkHttpDownloader(
 interface YouTubeDataSource {
     fun search(query: String): List<YtVideo>
     fun trending(): List<YtVideo>
-    /** Video streams first, audio streams second, for one video id. */
-    fun streams(videoId: String): Pair<List<YtStream>, List<YtStream>>
+    /** Video streams first, audio streams second, playable subtitle tracks
+     * third (from the same StreamInfo — no extra fetch), for one video id. */
+    fun streams(videoId: String): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>>
     /** Description, counts, channel link and related videos for one video id. */
     fun details(videoId: String): YtDetails
     /** Top-level comments, newest first as YouTube returns them (max 20). */
@@ -394,7 +404,7 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
             .take(12)
     }
 
-    override fun streams(videoId: String): Pair<List<YtStream>, List<YtStream>> {
+    override fun streams(videoId: String): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
         val service = ServiceList.YouTube
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
         val durationSec = info.duration
@@ -405,7 +415,22 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         val video = (info.videoStreams + info.videoOnlyStreams)
             .mapNotNull { it.toYtStream(durationSec) }
         val audio = info.audioStreams.mapNotNull { it.toYtStream(durationSec) }
-        return video to audio
+        // Subtitles ride the same StreamInfo (no extra fetch): one playable
+        // track per language, VTT preferred, timedtext srv tracks rewritten
+        // to fmt=vtt (see subtitleChoices).
+        val subtitles = subtitleChoices(
+            info.subtitles.mapNotNull { sub ->
+                val url = sub.content
+                if (url.isBlank()) null else RawSubtitle(
+                    url = url,
+                    suffix = sub.format?.suffix ?: "",
+                    languageTag = sub.languageTag ?: "",
+                    displayName = sub.displayLanguageName ?: "",
+                    autoGenerated = sub.isAutoGenerated,
+                )
+            },
+        )
+        return Triple(video, audio, subtitles)
     }
 
     override fun details(videoId: String): YtDetails {

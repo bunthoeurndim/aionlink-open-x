@@ -1,9 +1,15 @@
 package org.aionlink.open
 
 import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.ByteArrayDataSource
@@ -43,8 +49,46 @@ object YouTubeSession {
     private const val DASH_MANIFEST_URI = "yt-dash://manifest"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
+    private var appContext: Context? = null
     private var dataSource: YouTubeDataSource = ExtractorYouTubeDataSource()
+    /** The stall policy + background gate (build 64): pure state machines,
+     * unit-tested in YouTubePlaybackPolicyTest. */
+    private val stallPolicy = PlaybackStallPolicy()
+    private val backgroundGate = YouTubeBackgroundGate()
+    /** True while a stall recovery / quality rebuild is re-resolving; the
+     * watchdog must not fire a second recovery on top of it. */
+    private var recovering = false
+
+    /** The raw stream lists the current video was picked from, kept so a
+     * quality switch can re-pick without re-extracting (build 64: the old
+     * code only kept the picked source, so "quality" could only move a
+     * track cap on a single-representation manifest — no real switch). */
+    private var lastVideoStreams: List<YtStream> = emptyList()
+    private var lastAudioStreams: List<YtStream> = emptyList()
+
+    /** Subtitle tracks the current video offers (one per language); empty
+     * until the first video plays, or when the video offers none. */
+    var availableSubtitles: List<YtSubtitle> = emptyList()
+        private set
+
+    /** Subtitles on/off + the chosen language. Remembered across videos
+     * (the official app remembers the caption setting too); off by
+     * default, and off again when a video offers no such language. */
+    var subtitlesEnabled: Boolean = false
+        private set
+    var subtitleLanguage: String? = null
+        private set
+
+    /** Player volume 0–1 (the screen's volume slider); 1 = full. Applied
+     * to the player whenever a video starts or rebuilds. */
+    var playerVolume: Float = 1f
+        private set
+
+    /** The screen shows this when a stall recovery gives up (or a source
+     * error is not recoverable): "Video stopped — tap play to retry". */
+    var onErrorMessage: ((String) -> Unit)? = null
 
     var currentVideo: YtVideo? = null
         private set
@@ -84,7 +128,15 @@ object YouTubeSession {
 
     /** The video's own resolution (vertical pixels) for the quality button; 0 before any video. */
     val videoResolution: Int get() = currentSources?.videoResolution ?: 0
+    /**
+     * The quality options this video REALLY offers (build 64): Auto plus
+     * every height the extractor returned at or below the 720p thermal
+     * cap, from the retained stream lists. The old code derived the list
+     * from the single picked stream, so it could offer a quality the
+     * player could never switch to.
+     */
     fun availableQualities(): List<Int> {
+        if (lastVideoStreams.isNotEmpty()) return qualityChoices(lastVideoStreams)
         val src = currentSources ?: return emptyList()
         if (src.videoDashManifest == null) return emptyList()
         val res = src.videoResolution
@@ -101,12 +153,106 @@ object YouTubeSession {
         onStateChanged?.invoke()
     }
 
-    /** Set the quality cap (0 = Auto); applies at once when the video is DASH. */
+    /**
+     * Set the quality cap (0 = Auto); a REAL switch (build 64): when a
+     * video is loaded the sources are re-picked from the retained stream
+     * lists at the new cap and the player rebuilds at the current
+     * position — the old code only moved a track-selection cap, which on
+     * a single-representation DASH manifest (or a progressive stream)
+     * changed nothing at all. With nothing loaded the cap just applies
+     * to the next video.
+     */
     fun setQuality(maxHeight: Int) {
         qualityCap = if (maxHeight <= 0) 0 else maxHeight.coerceIn(240, 720)
-        player?.let { applyDashTrackCap(it, currentSources) }
+        val exo = player
+        val ctx = appContext
+        if (exo != null && ctx != null && currentVideo != null && lastVideoStreams.isNotEmpty()) {
+            rebuildSourceAtPosition(ctx, exo)
+        } else if (exo != null) {
+            applyDashTrackCap(exo, currentSources)
+        }
         onStateChanged?.invoke()
     }
+
+    /** Player volume 0–1; applies at once and to the next video. */
+    fun setVolume(volume: Float) {
+        playerVolume = volume.coerceIn(0f, 1f)
+        player?.volume = playerVolume
+    }
+
+    /** Subtitles on/off (build 64); applies at once via the track
+     * selector — no rebuild, no re-buffer. */
+    fun setSubtitlesEnabled(enabled: Boolean) {
+        subtitlesEnabled = enabled
+        applySubtitleSelection()
+        onStateChanged?.invoke()
+    }
+
+    /** Pick a subtitle language (BCP-47, e.g. "en"); enabling follows the
+     * pick, as in the official app. Null clears the pick (subtitles stay
+     * as toggled). */
+    fun selectSubtitleLanguage(languageTag: String?) {
+        if (languageTag != null) {
+            subtitleLanguage = languageTag
+            subtitlesEnabled = true
+        } else {
+            subtitleLanguage = null
+        }
+        applySubtitleSelection()
+        onStateChanged?.invoke()
+    }
+
+    /**
+     * Apply the subtitle on/off + language to the track selector: the text
+     * renderer is disabled when subtitles are off, enabled with the
+     * preferred language when on. No-op before any player exists.
+     */
+    private fun applySubtitleSelection() {
+        val exo = player ?: return
+        val selector = exo.trackSelector as? DefaultTrackSelector ?: return
+        val textIndex = (0 until exo.rendererCount)
+            .firstOrNull { exo.getRendererType(it) == C.TRACK_TYPE_TEXT } ?: return
+        val params = selector.buildUponParameters()
+        if (!subtitlesEnabled) {
+            params.setRendererDisabled(textIndex, true)
+        } else {
+            params.setRendererDisabled(textIndex, false)
+            subtitleLanguage?.let { params.setPreferredTextLanguage(it) }
+        }
+        selector.setParameters(params)
+    }
+
+    /** Side-loaded subtitle configs for the video MediaItem, from the
+     * tracks the extractor returned (VTT/TTML only — see subtitleChoices). */
+    private fun subtitleConfigs(): List<MediaItem.SubtitleConfiguration> =
+        availableSubtitles.map { sub ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                .setMimeType(sub.mimeType)
+                .setLanguage(sub.languageTag)
+                .setLabel(sub.label)
+                .build()
+        }
+
+    // -- App-background gate (build 64) ------------------------------------
+    // YouTube stops when the app leaves the foreground, keeps playing while
+    // the dashboard is live, and never auto-resumes on return. The phone
+    // preview calls [pauseOnAppBackground]/[onAppForegrounded] from its
+    // Activity onStop/onStart; the car dashboard reports its lifetime via
+    // [setCarDashboardActive] so backgrounding the phone mid-drive does
+    // not stop the car screen's audio ("still in dashboard").
+
+    /** The car dashboard (virtual display) is live right now. */
+    fun setCarDashboardActive(active: Boolean) = backgroundGate.setCarDashboardActive(active)
+
+    /** The app left the foreground: pause a playing video (never resume). */
+    fun pauseOnAppBackground() {
+        if (backgroundGate.onBackgrounded(isPlaying)) pause()
+    }
+
+    /** The app returned to the foreground: clear the background state.
+     * Deliberately resumes NOTHING — the video stays paused where it
+     * stopped until she presses play. */
+    fun onAppForegrounded() = backgroundGate.onForegrounded()
 
     /** Title / playing / position for the screen's own status line. */
     var onStateChanged: (() -> Unit)? = null
@@ -238,18 +384,24 @@ object YouTubeSession {
         CarInfoListener.pause()
         currentDetails = null
         currentComments = emptyList()
+        stallPolicy.onNewVideo()
+        recovering = false
         scope.launch {
-            val sources = runCatching {
+            val streamSet = runCatching {
                 withContext(Dispatchers.IO) {
-                    val (videoStreams, audioStreams) = dataSource.streams(video.id)
-                    pickPlaybackSources(videoStreams, audioStreams)
+                    dataSource.streams(video.id)
                 }
             }.onFailure {
                 // Extractor failures used to be swallowed into the generic message;
                 // surface YouTube's own reason instead (bot-gate, private, geo-block…).
                 onError(friendlyStreamError(it))
                 return@launch
-            }.getOrNull()
+            }.getOrNull() ?: return@launch
+            val (videoStreams, audioStreams, subtitles) = streamSet
+            lastVideoStreams = videoStreams
+            lastAudioStreams = audioStreams
+            availableSubtitles = subtitles
+            val sources = pickPlaybackSources(videoStreams, audioStreams, effectiveMaxHeight())
             if (sources == null) {
                 onError("No playable stream for this video")
                 return@launch
@@ -260,8 +412,114 @@ object YouTubeSession {
             exo.setMediaSource(buildSource(context.applicationContext, sources))
             exo.prepare()
             exo.setPlaybackParameters(PlaybackParameters(playbackSpeed))
-            exo.play()
+            exo.volume = playerVolume
+            // A video that finished loading while the app was backgrounded
+            // prepares paused — it must not surprise her with sound when she
+            // reopens the app (background gate).
+            exo.playWhenReady = backgroundGate.mayAutoPlay()
+            applySubtitleSelection()
             onStateChanged?.invoke()
+        }
+    }
+
+    /** The effective video cap: the driver's pick, else the 720p thermal cap. */
+    private fun effectiveMaxHeight(): Int = if (qualityCap > 0) qualityCap else 720
+
+    /**
+     * Rebuild the current video's source at the current position, keeping
+     * the play/pause intent (build 64: shared by the quality switch and
+     * the stall recovery). Re-picks from the retained stream lists at the
+     * current cap — no re-extraction, so a quality tap is fast. A no-op
+     * when the re-pick is the source already playing.
+     */
+    private fun rebuildSourceAtPosition(context: Context, exo: ExoPlayer) {
+        val sources = pickPlaybackSources(lastVideoStreams, lastAudioStreams, effectiveMaxHeight())
+            ?: return
+        if (sources == currentSources) {
+            applyDashTrackCap(exo, sources)
+            return
+        }
+        val pos = exo.currentPosition
+        val wasPlaying = exo.playWhenReady
+        currentSources = sources
+        applyDashTrackCap(exo, sources)
+        exo.setMediaSource(buildSource(context.applicationContext, sources))
+        exo.seekTo(pos)
+        exo.prepare()
+        exo.setPlaybackParameters(PlaybackParameters(playbackSpeed))
+        exo.volume = playerVolume
+        exo.playWhenReady = wasPlaying && backgroundGate.mayAutoPlay()
+        applySubtitleSelection()
+    }
+
+    /**
+     * Stall recovery (build 64): the player stopped making progress (or
+     * reported an IO/source error). Re-resolve the streams fresh — the old
+     * URLs may be the throttled/expired ones — and resume AT THE CURRENT
+     * POSITION, never from the beginning. Bounded by the policy (3 tries
+     * per video); on giving up the screen is told to say so.
+     */
+    private fun recoverFromStall() {
+        val video = currentVideo ?: return
+        val exo = player ?: return
+        val ctx = appContext ?: return
+        if (recovering) return
+        val resumeAt = stallPolicy.beginRecovery(exo.currentPosition)
+        val wasPlaying = exo.playWhenReady
+        recovering = true
+        scope.launch {
+            val fresh = runCatching {
+                withContext(Dispatchers.IO) { dataSource.streams(video.id) }
+            }.getOrNull()
+            if (fresh == null) {
+                recovering = false
+                if (stallPolicy.givenUp) {
+                    onErrorMessage?.invoke("Video stopped — check the connection and tap play to retry")
+                }
+                return@launch
+            }
+            val (videoStreams, audioStreams, subtitles) = fresh
+            lastVideoStreams = videoStreams
+            lastAudioStreams = audioStreams
+            availableSubtitles = subtitles
+            val sources = pickPlaybackSources(videoStreams, audioStreams, effectiveMaxHeight())
+            if (sources == null) {
+                recovering = false
+                onErrorMessage?.invoke("Video stopped — no playable stream for this video")
+                return@launch
+            }
+            currentSources = sources
+            applyDashTrackCap(exo, sources)
+            exo.setMediaSource(buildSource(ctx, sources))
+            exo.seekTo(resumeAt)
+            exo.prepare()
+            exo.setPlaybackParameters(PlaybackParameters(playbackSpeed))
+            exo.volume = playerVolume
+            exo.playWhenReady = wasPlaying && backgroundGate.mayAutoPlay()
+            applySubtitleSelection()
+            recovering = false
+            onStateChanged?.invoke()
+        }
+    }
+
+    /** The buffering watchdog: once a second, check whether the player is
+     * stuck in BUFFERING without advancing; a stuck player recovers at
+     * its position (never from 0). Healthy advancing playback resets the
+     * recovery budget, so one bad patch of network cannot spend it all. */
+    private val stallWatchdog = object : Runnable {
+        override fun run() {
+            val exo = player ?: return
+            val now = SystemClock.uptimeMillis()
+            val buffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady
+            if (buffering && !recovering) {
+                if (stallPolicy.notePosition(exo.currentPosition, now, true)) {
+                    recoverFromStall()
+                }
+            } else {
+                stallPolicy.notePosition(exo.currentPosition, now, false)
+                if (exo.isPlaying) stallPolicy.noteHealthyPlayback()
+            }
+            mainHandler.postDelayed(this, 1_000L)
         }
     }
 
@@ -276,16 +534,24 @@ object YouTubeSession {
     }
 
     fun release() {
+        mainHandler.removeCallbacks(stallWatchdog)
         player?.release()
         player = null
         currentVideo = null
         currentSources = null
         currentDetails = null
         currentComments = emptyList()
+        lastVideoStreams = emptyList()
+        lastAudioStreams = emptyList()
+        availableSubtitles = emptyList()
+        stallPolicy.onNewVideo()
+        backgroundGate.onReleased()
+        recovering = false
     }
 
     private fun ensurePlayer(context: Context): ExoPlayer {
         YouTubeLibrary.init(context.applicationContext)
+        appContext = context.applicationContext
         return player ?: ExoPlayer.Builder(context)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ true)
             .build()
@@ -298,8 +564,36 @@ object YouTubeSession {
                     override fun onPlaybackStateChanged(state: Int) {
                         onStateChanged?.invoke()
                     }
+
+                    /**
+                     * A source/IO error (a 403 segment, a dead stream URL)
+                     * recovers at the current position (build 64) instead of
+                     * leaving the player dead until a manual seek. Other
+                     * errors (a malformed source, a decoder failure) are
+                     * reported to the screen instead of retried.
+                     */
+                    override fun onPlayerError(error: PlaybackException) {
+                        val ioError = error.errorCode ==
+                            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                            error.errorCode ==
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                            error.errorCode ==
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                            error.errorCode ==
+                            PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                        if (stallPolicy.onError(ioError) && !recovering) {
+                            recoverFromStall()
+                        } else if (!ioError || stallPolicy.givenUp) {
+                            onErrorMessage?.invoke(
+                                "Video stopped (${error.message ?: "playback error"}) — tap play to retry",
+                            )
+                        }
+                        onStateChanged?.invoke()
+                    }
                 })
+                exo.volume = playerVolume
                 player = exo
+                mainHandler.postDelayed(stallWatchdog, 1_000L)
             }
     }
 
@@ -329,12 +623,18 @@ object YouTubeSession {
         val httpFactory = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT)
         val dataFactory = DefaultDataSource.Factory(context, httpFactory)
         val progressiveFactory = ProgressiveMediaSource.Factory(dataFactory)
+        // Side-loaded subtitles (build 64) ride the VIDEO item, whichever
+        // side the video comes from — DASH and progressive both honour the
+        // subtitle configurations, and the track selector (not a rebuild)
+        // turns them on/off and picks the language.
+        val subs = subtitleConfigs()
         val videoSource: MediaSource = sources.videoDashManifest?.let { manifestXml ->
-            dashSource(httpFactory, manifestXml)
+            dashSource(httpFactory, manifestXml, subs)
         } ?: progressiveFactory.createMediaSource(
             MediaItem.Builder()
                 .setUri(sources.videoUrl)
                 .setMimeType(sources.videoMimeType.ifBlank { null })
+                .setSubtitleConfigurations(subs)
                 .build(),
         )
         val audioDash = sources.audioDashManifest
@@ -364,6 +664,7 @@ object YouTubeSession {
     private fun dashSource(
         httpFactory: DefaultHttpDataSource.Factory,
         manifestXml: String,
+        subtitleConfigs: List<MediaItem.SubtitleConfiguration> = emptyList(),
     ): DashMediaSource {
         val manifestBytes = manifestXml.toByteArray(Charsets.UTF_8)
         val manifestFactory = DataSource.Factory { ByteArrayDataSource(manifestBytes) }
@@ -373,6 +674,7 @@ object YouTubeSession {
             MediaItem.Builder()
                 .setUri(DASH_MANIFEST_URI)
                 .setMimeType(MimeTypes.APPLICATION_MPD)
+                .setSubtitleConfigurations(subtitleConfigs)
                 .build(),
         )
     }
