@@ -97,6 +97,9 @@ class ProjectionService : Service() {
         projection?.stop()
         if (projection != null) mutableObservation.value = mutableObservation.value.copy(stage = "STOPPED")
         projection = null
+        // Build 66: a stopped share leaves no stale "consumed" behind — the
+        // next grant starts clean (onStartCommand resets it too).
+        consumed = false
         super.onDestroy()
     }
 }

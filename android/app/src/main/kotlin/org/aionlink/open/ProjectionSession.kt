@@ -73,6 +73,10 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     @Volatile private var headunitBridge: HeadunitSurfaceBridge? = null
     @Volatile private var audioCapture: AudioCapture? = null
     @Volatile private var bridgeAudio: BridgeAudio? = null
+    /** Build 66: the stream a late capture grant must feed audio into (see
+     * [onCaptureGranted]). Set when PLAY starts a dashboard stream without a
+     * grant; cleared when the audio starts or the stream stops. */
+    @Volatile private var pendingAudioStreamer: TsRtpStreamer? = null
     @Volatile private var datagrams: DatagramSocket? = null
     @Volatile private var localAddress: Inet4Address? = null
     @Volatile private var videoWidth = 0
@@ -292,14 +296,19 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         }
         try {
             val local = localAddress ?: return
-            // Dashboard and mirror sessions play on the car: silence the phone speaker for the
-            // session. Restored in stopStream on every exit path, including errors and drops.
-            if (!externalHeadunit) mutePhoneForSession()
             val audioPermitted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             // Open Headunit hands its decoded sound to AionLink through the bridge: no capture or permission needed,
             // and the phone speaker stays silent. Other sources use playback capture when it was prepared.
             val audioFromBridge = externalHeadunit && play.audioCodec == WfdFormats.AAC_48K_STEREO
             val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (audioPermitted && granted != null))
+            // Build 66: the phone is muted only when AionLink capture audio will
+            // actually flow. The old code muted whenever the stream started, so
+            // a grant-less dashboard session muted the phone while the car fell
+            // back to Bluetooth — and Bluetooth follows the phone's media
+            // volume, so the car was silent too. That, not just the missing
+            // capture, was the "connected but no sound" on reconnect. Mirror
+            // keeps muting whenever its stream starts, as before.
+            if (shouldMutePhone(carMode, withAudio, audioFromBridge)) mutePhoneForSession()
             val send: (ByteArray) -> Unit = play.rtpTcp?.let { tcpSender(it) } ?: run {
                 val socket = DatagramSocket(null).apply { reuseAddress = true }
                 try { socket.bind(InetSocketAddress(local, WfdSource.RTP_SERVER_PORT)) }
@@ -371,6 +380,14 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
                 }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value }).also { audioCapture = it; it.start() }
             } catch (error: Exception) { mutableStream.value = mutableStream.value.copy(audio = "START_${error.javaClass.simpleName}") }
+            // Build 66: the grant can land after PLAY (the owner answers the
+            // one-tap request while the stream is already running, or the app
+            // was in the background when the car connected). Remember the
+            // streamer so onCaptureGranted() can start capture audio into it;
+            // the video is already flowing, the sound joins when the grant
+            // arrives. Only when the stream could use capture audio at all.
+            if (carMode && granted == null && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
+                pendingAudioStreamer = streamer
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }
@@ -401,6 +418,32 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         mutableStream.value = mutableStream.value.copy(audio = "PUENTE_${error.javaClass.simpleName}"); null
     }
 
+    /**
+     * Build 66: a capture grant arrived after PLAY started the stream without
+     * audio (the owner answered the one-tap request late, or the app was in
+     * the background when the car connected). Take the grant and start
+     * playback capture into the running stream; the phone is muted now that
+     * AionLink audio is flowing. No-op when nothing is pending, when audio
+     * is already running, or when the grant is gone. Called on the main
+     * thread from the ViewModel's ProjectionService.observation collector.
+     * Mirror video is NOT restarted here: mirror PLAY without a grant never
+     * started a stream, and the car re-sends PLAY when it wants video.
+     */
+    fun onCaptureGranted() {
+        val streamer = pendingAudioStreamer ?: return
+        if (audioCapture != null || bridgeAudio != null) { pendingAudioStreamer = null; return }
+        val granted = ProjectionService.takeProjection() ?: return
+        pendingAudioStreamer = null
+        mutePhoneForSession()
+        try {
+            AudioCapture(granted, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
+                mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
+            }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value }).also { audioCapture = it; it.start() }
+            mutableStream.value = mutableStream.value.copy(audio = "AAC")
+            event("Capture granted late: AionLink audio started mid-stream")
+        } catch (error: Exception) { mutableStream.value = mutableStream.value.copy(audio = "START_${error.javaClass.simpleName}") }
+    }
+
     private var audioLevelsLogged = 0
     private var silentReports = 0
 
@@ -422,6 +465,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         savings.onStreamStopped()
         audioCapture?.close(); audioCapture = null
         bridgeAudio?.close(); bridgeAudio = null
+        pendingAudioStreamer = null
         audioLevelsLogged = 0; silentReports = 0
         encoder?.close(); encoder = null
         carDisplay?.let { car ->
@@ -454,6 +498,18 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         uibcServer?.close(); uibcServer = null
         source?.close(); source = null
         uibcKey?.fill(0); uibcKey = null
+        // Build 66: the session is over (car closed it, user stopped, background
+        // expiry) — stop the screen share too, unconditionally and silently.
+        // The old code left the MediaProjection + foreground service running
+        // with the grant already consumed, so the system "sharing screen"
+        // indicator stayed on after disconnect AND the next connection got no
+        // grant (takeProjection() returns null once consumed): dashboard video
+        // worked, but there was no sound. Stopping here ends the stale share;
+        // the next connection asks for a fresh grant once (see
+        // requestCaptureIfNeeded). NOT in stopStream(): a mode switch stops
+        // the stream but the session lives, and the next PLAY still needs
+        // the grant.
+        ProjectionService.stop(context)
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.
