@@ -252,6 +252,12 @@ class CarDashboardView(
         // setYouTubeFullscreen) — the controller's fullscreen button is
         // the one toggle, and this is where its state lands.
         onFullscreenChanged = { full -> main.post { setYouTubeFullscreen(full) } }
+        // Build 70 — the header's EN / ខ្មែរ toggle asks the page to
+        // switch language (the page persists it and notifies this
+        // screen back through onLanguageChanged).
+        onRequestLanguageChange = { lang ->
+            main.post { webView.evaluateJavascript("setLang('$lang')", null) }
+        }
     }
     /** GNav's own WebView (build 61): the full Google Maps page, no bridge. Below the
      * YouTube view in z-order, above the dashboard WebView; positioned by [gnavOverlay]

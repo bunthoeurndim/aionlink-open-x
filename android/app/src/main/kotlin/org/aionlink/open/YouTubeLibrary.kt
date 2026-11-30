@@ -242,6 +242,11 @@ object YouTubeLibrary {
     internal fun encodeVideo(v: YtVideo): String = listOf(
         v.id, v.title, v.uploader, v.durationSec.toString(),
         v.thumbnailUrl, v.viewCountText, v.uploaderUrl,
+        // Build 70: avatar + upload date ride along so saved lists
+        // (history, Watch Later, liked) render the same cards as fresh
+        // results. Appended at the end — older entries without them still
+        // decode (getOrElse defaults below).
+        v.uploaderAvatarUrl, v.uploadDateText,
     ).joinToString(SEP)
 
     /** One stored entry → a video, or null when it carries no id. Pure, unit-tested. */
@@ -256,6 +261,8 @@ object YouTubeLibrary {
             thumbnailUrl = f.getOrElse(4) { "" },
             viewCountText = f.getOrElse(5) { "" },
             uploaderUrl = f.getOrElse(6) { "" },
+            uploaderAvatarUrl = f.getOrElse(7) { "" },
+            uploadDateText = f.getOrElse(8) { "" },
         )
     }
 

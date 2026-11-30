@@ -96,6 +96,12 @@ class AppsPreviewActivity : ComponentActivity() {
             // Build 67: fullscreen expands the view to the whole screen
             // (see setYouTubeFullscreen) — same pattern as the car host.
             onFullscreenChanged = { full -> runOnUiThread { setYouTubeFullscreen(full) } }
+            // Build 70 — the header's EN / ខ្មែរ toggle asks the page to
+            // switch language (the page persists it and notifies this
+            // screen back through onLanguageChanged).
+            onRequestLanguageChange = { lang ->
+                runOnUiThread { webView?.evaluateJavascript("setLang('$lang')", null) }
+            }
         }
         youTubeView = ytView
         youTubeOverlay = StageOverlay(ytView,

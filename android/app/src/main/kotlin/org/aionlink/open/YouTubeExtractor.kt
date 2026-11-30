@@ -55,6 +55,10 @@ data class YtVideo(
     val viewCountText: String,
     val uploaderUrl: String = "",
     val isShort: Boolean = false,
+    /** Largest channel avatar YouTube reports for the uploader ("" when none). */
+    val uploaderAvatarUrl: String = "",
+    /** YouTube's own relative upload date ("2 years ago", "" when not reported). */
+    val uploadDateText: String = "",
 )
 
 /** One chapter of a video: its title and where it starts (seconds). */
@@ -570,7 +574,12 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         if (id.isBlank()) return null
         val thumb = thumbnails.maxByOrNull { it.height }?.url ?: ""
         val views = viewCount.let { if (it < 0) "" else formatViewCount(it) }
-        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views, uploaderUrl ?: "", isShortFormContent)
+        // Build 70 — the mockup's cards show the channel avatar and the
+        // upload date under each thumbnail: both come straight from the
+        // list item (largest avatar; YouTube's own relative date text —
+        // never computed here, so it can never disagree with YouTube).
+        val avatar = uploaderAvatars.maxByOrNull { it.height }?.url ?: ""
+        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views, uploaderUrl ?: "", isShortFormContent, avatar, textualUploadDate ?: "")
     }
 
     private fun formatViewCount(count: Long): String = when {

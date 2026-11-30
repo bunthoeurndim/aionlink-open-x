@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -23,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -105,7 +107,14 @@ private class GesturePlayerView(context: Context) : PlayerView(context) {
     var onPlayerTouch: ((MotionEvent) -> Unit)? = null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         try { onPlayerTouch?.invoke(event) } catch (_: Exception) { }
-        return super.dispatchTouchEvent(event)
+        return try {
+            super.dispatchTouchEvent(event)
+        } catch (_: Exception) {
+            // Build 70: a child throwing mid-dispatch (a view detached by
+            // a layout change under the finger, a controller mid-inflate)
+            // must never kill the app — swallow the broken stream.
+            true
+        }
     }
 }
 
@@ -120,8 +129,9 @@ class YouTubeScreenView(
         // The styled controller's own fullscreen button is dead unless a
         // listener is set (build 64 audit: build 62 claimed fullscreen,
         // but only the custom button below was wired). It toggles the same
-        // fullscreen as the custom button.
-        setFullscreenButtonClickListener { setFullscreen(!isFullscreen) }
+        // fullscreen as the swipe — through the same guard (build 70), so
+        // a button tap racing a swipe cannot stack two transitions.
+        setFullscreenButtonClickListener { requestFullscreenNow(!isFullscreen) }
         // Build 68: gestures are fed from dispatchTouchEvent (see
         // GesturePlayerView) — the build-67 content-frame listener never
         // received a touch. Build 69: the feed is GATED (see below) — only
@@ -143,6 +153,10 @@ class YouTubeScreenView(
                             feedSwipe(event)
                         }
                         gestureGate.onEnd()
+                        // Build 70: the gesture is over — a swipe that
+                        // queued a fullscreen transition may run it now,
+                        // after dispatch, with no touch stream in flight.
+                        runPendingFullscreen()
                     }
                     else -> {
                         if (gestureGate.feeding) {
@@ -188,9 +202,14 @@ class YouTubeScreenView(
         gravity = Gravity.CENTER
     }
     private val nowPlayingText = TextView(context).apply {
-        textSize = 18f
+        textSize = 24f
         setTypeface(null, Typeface.BOLD)
         setTextColor(Color.WHITE)
+    }
+    /** Build 70 — the channel avatar slot in the shared channel row
+     * (mockup: a 52dp photo left of the channel name). */
+    private val channelAvatarSlot = FrameLayout(context).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
     }
     private val channelRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -325,6 +344,41 @@ class YouTubeScreenView(
     /** Chrome buttons re-texted by [refreshLanguage], with their English label. */
     private val chromeButtons = mutableListOf<Pair<Button, String>>()
 
+    /** Build 70 — the mockup's category chips (All … Kids). */
+    private var selectedChipLabel: String = "All"
+    private val categoryChips = mutableListOf<Pair<Button, String>>()
+
+    /** The active category chip is white-on-dark (mockup); the rest are dark. */
+    private fun refreshChips() {
+        categoryChips.forEach { (chip, label) ->
+            val selected = label == selectedChipLabel
+            chip.background = roundedBg(
+                if (selected) Color.WHITE else Color.parseColor("#222329"), 12,
+            )
+            chip.setTextColor(if (selected) Color.parseColor("#0A0E0D") else Color.WHITE)
+            chip.setPadding(dp(22), 0, dp(22), 0)
+        }
+    }
+
+    /** Build 70 — the header language toggle (mockup): EN / ខ្មែរ. */
+    private lateinit var langEnButton: Button
+    private lateinit var langKmButton: Button
+
+    /** Build 70 — the host runs the page's setLang() for the header toggle. */
+    var onRequestLanguageChange: ((String) -> Unit)? = null
+
+    /** Build 70 — the header toggle's target language, via the host. */
+    private fun requestLanguageChange(lang: String) {
+        // The page owns the language: setLang() calls
+        // PhoneBridge.setLanguage, which persists and notifies this
+        // screen back via onLanguageChanged — so ask the host to run it
+        // on the page. Set it directly too, so the native chrome follows
+        // even if the page is not ready; the refresh is idempotent.
+        try { onRequestLanguageChange?.invoke(lang) } catch (_: Exception) { }
+        DashboardLanguage.set(context, lang)
+        refreshLanguage()
+    }
+
     /**
      * Build 69 — the redesign's tabs. HOME is the feed (big cards +
      * category chips), SHORTS is the short-form feed, LIBRARY is the
@@ -337,6 +391,8 @@ class YouTubeScreenView(
     private var currentTab: Tab = Tab.HOME
     private var shortsLoaded = false
     private var shortsVideos: List<YtVideo> = emptyList()
+    /** Build 70 — the focused short in the Shorts viewer. */
+    private var shortsIndex: Int = 0
     /** The Home feed as last rendered, so returning to Home re-renders
      * it instead of leaving the previous tab's list on screen. */
     private var homeVideos: List<YtVideo> = emptyList()
@@ -351,44 +407,107 @@ class YouTubeScreenView(
     private var currentChannelName: String = ""
     private var currentChannelAvatar: String = ""
 
+    /** Build 70 — the mockup's bottom tab bar (Home / Shorts / Library):
+     * an icon glyph over the label, the active tab green. The tabs live
+     * at the BOTTOM of the YouTube stage, inside it, near the driver's
+     * hand — the mockup's layout note — while the car's left rail still
+     * switches car apps. */
     private val tabRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setBackgroundColor(Color.parseColor("#0D1210"))
     }
-    private val homeTabButton = Button(context).apply {
+    private val homeTabGlyph = TextView(context).apply {
+        text = "⌂"
+        textSize = 26f
+        gravity = Gravity.CENTER
+    }
+    private val homeTabLabel = TextView(context).apply {
         text = "Home"
-        textSize = 18f
+        textSize = 14f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#2FBF9A"))
+        gravity = Gravity.CENTER
+    }
+    private val homeTabButton = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(130), dp(80))
+            .apply { leftMargin = dp(65); rightMargin = dp(65) }
+        addView(homeTabGlyph)
+        addView(homeTabLabel)
         setOnClickListener { switchTab(Tab.HOME) }
     }
-    private val shortsTabButton = Button(context).apply {
+    private val shortsTabGlyph = TextView(context).apply {
+        text = "ϟ"
+        textSize = 26f
+        gravity = Gravity.CENTER
+    }
+    private val shortsTabLabel = TextView(context).apply {
         text = "Shorts"
-        textSize = 18f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#222329"))
+        textSize = 14f
+        setTypeface(null, Typeface.BOLD)
+        gravity = Gravity.CENTER
+    }
+    private val shortsTabButton = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(130), dp(80))
+            .apply { leftMargin = dp(65); rightMargin = dp(65) }
+        addView(shortsTabGlyph)
+        addView(shortsTabLabel)
         setOnClickListener { switchTab(Tab.SHORTS) }
     }
-    private val libraryTabButton = Button(context).apply {
+    private val libraryTabGlyph = TextView(context).apply {
+        text = "▤"
+        textSize = 26f
+        gravity = Gravity.CENTER
+    }
+    private val libraryTabLabel = TextView(context).apply {
         text = "Library"
-        textSize = 18f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#222329"))
+        textSize = 14f
+        setTypeface(null, Typeface.BOLD)
+        gravity = Gravity.CENTER
+    }
+    private val libraryTabButton = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(130), dp(80))
+            .apply { leftMargin = dp(65); rightMargin = dp(65) }
+        addView(libraryTabGlyph)
+        addView(libraryTabLabel)
         setOnClickListener { switchTab(Tab.LIBRARY) }
     }
-    /** The miniplayer (build 69): the playing video's bar at the bottom
-     * of the screen while browsing another tab — thumbnail, title,
-     * play/pause, back-to-watch, close. It keeps playing while she
-     * browses, like the official app's miniplayer. */
+    /** Tab labels re-texted by [refreshLanguage], with their English label. */
+    private val tabLabels = listOf(
+        homeTabLabel to "Home",
+        shortsTabLabel to "Shorts",
+        libraryTabLabel to "Library",
+    )
+    /** Build 70 — the mockup's miniplayer: a floating card (not a bar),
+     * right-aligned, 430dp wide: a 16:9 thumbnail on top, a red progress
+     * strip at its bottom, and a row with the title + play, expand and
+     * close round buttons. It keeps playing while she browses, like the
+     * official app's miniplayer. */
     private val miniplayerBar = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        setBackgroundColor(Color.parseColor("#1A1B20"))
+        background = roundedBg(Color.parseColor("#1A1B20"), 16)
     }
     private val miniplayerThumb = ImageView(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(96), dp(54))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(242),
+        )
         setBackgroundColor(Color.parseColor("#222329"))
         scaleType = ImageView.ScaleType.CENTER_CROP
+    }
+    /** The miniplayer's red progress strip (mockup: 5dp, at its bottom). */
+    private val miniplayerProgress = View(context).apply {
+        layoutParams = LinearLayout.LayoutParams(0, dp(5))
+        setBackgroundColor(Color.parseColor("#FF0000"))
+    }
+    private val miniplayerRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(12), dp(8), dp(12), dp(12))
     }
     private val miniplayerTitle = TextView(context).apply {
         textSize = 16f
@@ -397,27 +516,32 @@ class YouTubeScreenView(
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { leftMargin = dp(12) }
+            .apply { rightMargin = dp(12) }
     }
     private val miniplayerPlayButton = Button(context).apply {
-        text = "Pause"
+        text = "❚❚"
         textSize = 16f
         setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#222329"))
+        background = circleBg(Color.parseColor("#222329"))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         setOnClickListener { togglePlayPause() }
     }
     private val miniplayerWatchButton = Button(context).apply {
-        text = "Watch"
-        textSize = 16f
+        text = "↗"
+        textSize = 18f
         setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#222329"))
+        background = circleBg(Color.parseColor("#222329"))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            .apply { leftMargin = dp(8) }
         setOnClickListener { switchTab(Tab.WATCH) }
     }
     private val miniplayerCloseButton = Button(context).apply {
         text = "✕"
         textSize = 16f
         setTextColor(Color.WHITE)
-        setBackgroundColor(Color.TRANSPARENT)
+        background = circleBg(Color.TRANSPARENT)
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            .apply { leftMargin = dp(8) }
         setOnClickListener {
             YouTubeSession.pause()
             miniplayerDismissed = true
@@ -478,6 +602,9 @@ class YouTubeScreenView(
         setTypeface(null, Typeface.BOLD)
         setTextColor(Color.WHITE)
     }
+    /** Build 70 — the Up Next / channel header row, a field so the
+     * Home feed can hide it while the grid is shown. */
+    private lateinit var upNextHeaderRow: LinearLayout
     private val resultsBox = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
     }
@@ -522,7 +649,8 @@ class YouTubeScreenView(
     private lateinit var playerGestureDetector: GestureDetector
     private val swipeTracker = PlayerSwipeTracker()
     private val gestureGate = PlayerGestureGate()
-    private val fullscreenTransition = FullscreenTransition()
+    /** Build 70 — the queued fullscreen transition (see [requestFullscreen]). */
+    private val pendingFullscreen = PendingFullscreen()
 
     private val playerGestureListener = object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -616,17 +744,96 @@ class YouTubeScreenView(
         rootLayout = root
         // Header: search only — no back button: this screen IS inside the
         // dashboard, and the rail beside it is the way back.
-        val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        headerRow = header
-        val go = Button(context).apply {
-            text = "Search"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#2FBF9A"))
-            setOnClickListener { runSearch(searchBox.text.toString()) }
+        // Build 70 — the mockup's header: red play mark + "YouTube KH",
+        // a centred pill search bar, the EN / ខ្មែរ toggle, and the
+        // on-this-device avatar. No Go button: search submits from the
+        // keyboard's search key, a suggestion tap, or a chip, like the
+        // mockup (the car has no keyboard; suggestions and chips are the
+        // tap path).
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        chromeButtons += go to "Search"
+        headerRow = header
+        val logo = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        logo.addView(TextView(context).apply {
+            text = "▶"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = roundedBg(Color.parseColor("#FF0000"), 8)
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        })
+        logo.addView(TextView(context).apply {
+            text = "YouTube"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(10) }
+        })
+        logo.addView(TextView(context).apply {
+            text = "KH"
+            textSize = 12f
+            setTextColor(Color.parseColor("#B9BCC6"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(2) }
+        })
+        header.addView(logo)
+        val searchPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(Color.parseColor("#222329"), 28)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(24); rightMargin = dp(16) }
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+        }
+        searchPill.addView(TextView(context).apply {
+            text = "⌕"
+            textSize = 20f
+            setTextColor(Color.parseColor("#8E8E93"))
+        })
+        searchBox.setBackgroundColor(Color.TRANSPARENT)
         searchBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { leftMargin = dp(10) }
+        searchPill.addView(searchBox)
+        header.addView(searchPill)
+        val langToggle = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundedBg(Color.parseColor("#222329"), 24)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        langEnButton = Button(context).apply {
+            text = "EN"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { requestLanguageChange("en") }
+        }
+        langKmButton = Button(context).apply {
+            text = "ខ្មែរ"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { requestLanguageChange("km") }
+        }
+        langToggle.addView(langEnButton)
+        langToggle.addView(langKmButton)
+        header.addView(langToggle)
+        header.addView(TextView(context).apply {
+            text = "N"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#062315"))
+            gravity = Gravity.CENTER
+            background = circleBg(Color.parseColor("#2FBF9A"))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(16) }
+        })
         searchBox.setOnEditorActionListener { _, _, _ -> runSearch(searchBox.text.toString()); true }
         searchBox.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -652,56 +859,50 @@ class YouTubeScreenView(
                 suggestRunnable?.let { uiHandler.removeCallbacks(it) }
             }
         }
-        header.addView(searchBox)
-        header.addView(go)
         root.addView(header)
         root.addView(suggestBox)
         // Build 69 — tabs: Home / Shorts / Library (the redesign). Watch
         // has no button: a video tap enters it, the miniplayer brings it
         // back. The tabs re-text with the dashboard language like the
         // other chrome (only the five dictionary strings translate).
-        tabRow.addView(homeTabButton)
-        tabRow.addView(shortsTabButton)
-        tabRow.addView(libraryTabButton)
-        chromeButtons += homeTabButton to "Home"
-        chromeButtons += shortsTabButton to "Shorts"
-        chromeButtons += libraryTabButton to "Library"
-        root.addView(tabRow.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
-        })
-        // Preset chips: the car has no keyboard, so these search without typing.
+        // Build 70 — the tabs live at the BOTTOM of the stage (mockup),
+        // added after the miniplayer below, not here.
+        // Build 70 — the mockup's category chips: All, Music, Gaming,
+        // News, Live, Podcasts, Cooking, Travel, Kids. They search (the
+        // car has no keyboard), except All, which loads Trending. The
+        // active chip is white-on-dark, like the mockup.
         val chips = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
         }
         chipsRow = chips
         val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Trending" to null, "Music" to "music", "Kids songs" to "kids songs", "News" to "news", "Cartoons" to "cartoons").forEach { (label, query) ->
+        listOf(
+            "All" to null, "Music" to "music", "Gaming" to "gaming",
+            "News" to "news", "Live" to "live streams", "Podcasts" to "podcasts",
+            "Cooking" to "cooking", "Travel" to "travel", "Kids" to "kids songs",
+        ).forEach { (label, query) ->
             val chip = Button(context).apply {
                 text = label
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#222329"))
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
                 setOnClickListener {
                     hideSuggestBox()
+                    selectedChipLabel = label
+                    refreshChips()
                     if (query == null) loadTrending() else runSearch(query)
                 }
             }
             chromeButtons += chip to label
-            chipRow.addView(chip)
+            categoryChips += chip to label
+            chipRow.addView(chip.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(46),
+                ).apply { rightMargin = dp(12) }
+            })
         }
-        val libraryChip = Button(context).apply {
-            text = "Library"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#222329"))
-            setOnClickListener { hideSuggestBox(); showLibrary() }
-        }
-        chromeButtons += libraryChip to "Library"
-        chipRow.addView(libraryChip)
         chips.addView(chipRow)
         root.addView(chips)
+        refreshChips()
         root.addView(statusText)
         // Body: player + video details on the left, the list on the right.
         // relayout() switches it between stacked (portrait) and two-pane
@@ -741,6 +942,7 @@ class YouTubeScreenView(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
         })
+        channelRow.addView(channelAvatarSlot)
         channelRow.addView(channelNameText.apply {
             setOnClickListener { openChannel() }
         })
@@ -828,7 +1030,7 @@ class YouTubeScreenView(
         rightCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         // Build 69 — the list header row: the section title plus the
         // autoplay toggle, which only shows on the watch screen (Up Next).
-        val upNextHeaderRow = LinearLayout(context).apply {
+        upNextHeaderRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
         rightHeader.layoutParams = LinearLayout.LayoutParams(
@@ -847,19 +1049,40 @@ class YouTubeScreenView(
         bodyRow.addView(leftCol)
         bodyRow.addView(rightCol)
         root.addView(bodyRow)
-        // Build 69 — the miniplayer bar at the bottom of the screen: the
-        // playing video while browsing another tab.
-        miniplayerBar.addView(miniplayerThumb)
-        miniplayerBar.addView(miniplayerTitle)
-        miniplayerBar.addView(miniplayerPlayButton)
-        miniplayerBar.addView(miniplayerWatchButton)
-        miniplayerBar.addView(miniplayerCloseButton)
-        root.addView(miniplayerBar.apply {
+        // Build 70 — the bottom tab bar (mockup): the last row in the
+        // root flow, under a divider.
+        root.addView(View(context).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1),
+            ).apply { topMargin = dp(12) }
+            setBackgroundColor(Color.parseColor("#2A3631"))
+        })
+        tabRow.addView(homeTabButton)
+        tabRow.addView(shortsTabButton)
+        tabRow.addView(libraryTabButton)
+        root.addView(tabRow.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(80),
+            )
         })
         addView(root)
+        // Build 70 — the mockup's floating miniplayer card: it floats over
+        // the feed at the bottom-right, above the tab bar, instead of
+        // taking a row in the layout.
+        miniplayerRow.addView(miniplayerTitle)
+        miniplayerRow.addView(miniplayerPlayButton)
+        miniplayerRow.addView(miniplayerWatchButton)
+        miniplayerRow.addView(miniplayerCloseButton)
+        miniplayerBar.addView(miniplayerThumb)
+        miniplayerBar.addView(miniplayerProgress)
+        miniplayerBar.addView(miniplayerRow)
+        addView(miniplayerBar, FrameLayout.LayoutParams(
+            dp(430), ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            gravity = Gravity.END or Gravity.BOTTOM
+            rightMargin = dp(26)
+            bottomMargin = dp(104)
+        })
         likeButton.setOnClickListener { toggleLike() }
         watchLaterButton.setOnClickListener { toggleWatchLater() }
         shareButton.setOnClickListener { shareCurrent() }
@@ -963,9 +1186,16 @@ class YouTubeScreenView(
      * still dispatching that very touch stream, and the host resize was
      * posted on top of it. That is the crash: the controller-button path
      * never crashed because an onClick runs AFTER dispatch completes.
-     * The transition is therefore posted to run after dispatch, and the
-     * [FullscreenTransition] guard drops a second request while one is
-     * in flight, so rapid repeated swipes cannot stack transitions.
+     *
+     * Build 69 deferred the transition with `playerView.post` — but a
+     * post runs on the next main-loop pass, i.e. BETWEEN the gesture's
+     * MOVE events, still mid-gesture, with the finger still down and the
+     * player resizing under it. The crash came back on build 69, so
+     * build 70 defers further: the swipe only QUEUES the transition
+     * ([PendingFullscreen]), and it runs from [runPendingFullscreen]
+     * after the gesture ENDS (ACTION_UP/CANCEL), when no touch stream
+     * is in flight at all. A second request while one is queued or in
+     * flight is dropped — the first wins.
      */
     private fun feedSwipe(event: MotionEvent) {
         if (YouTubeSession.currentVideo == null) return
@@ -980,23 +1210,48 @@ class YouTubeScreenView(
         }
     }
 
+    /** The swipe path: queue the transition — it runs at gesture end. */
     private fun requestFullscreen(on: Boolean) {
         if (on == isFullscreen) return
-        if (!fullscreenTransition.request()) return
-        // The rest of this gesture must not be re-classified against the
-        // resized player (the transition changes its size mid-gesture).
+        if (!pendingFullscreen.queue(on)) return
+        // The rest of this gesture must not be re-classified against a
+        // resized player: the tracker is dropped now, and the transition
+        // runs only after ACTION_UP/CANCEL (see runPendingFullscreen).
         swipeTracker.reset()
         gestureGate.onEnd()
-        playerView.post {
+    }
+
+    /**
+     * The button / back-key path: queue and run on the next main-loop
+     * pass. An onClick already runs after dispatch, so one post is
+     * enough here — and the queue still drops a tap that races a swipe.
+     */
+    private fun requestFullscreenNow(on: Boolean) {
+        if (on == isFullscreen) return
+        if (!pendingFullscreen.queue(on)) return
+        runPendingFullscreen()
+    }
+
+    /**
+     * Run a queued fullscreen transition — only ever called after the
+     * gesture is over (or from an onClick path). Posted on the main
+     * handler, NOT on the view: a post on a detached view never runs,
+     * which would strand the transition in flight forever; the handler
+     * runs and drops it cleanly instead. The whole transition is
+     * guarded: a fullscreen change must never crash the app.
+     */
+    private fun runPendingFullscreen() {
+        uiHandler.post {
+            val target = pendingFullscreen.take() ?: return@post
             try {
                 if (isAttachedToWindow && YouTubeSession.currentVideo != null) {
-                    setFullscreen(on)
+                    setFullscreen(target)
                 }
             } catch (_: Exception) {
-                // A gesture must never crash the player: the transition
-                // is best-effort; the screen stays usable.
+                // A fullscreen transition must never crash the app: the
+                // transition is best-effort; the screen stays usable.
             } finally {
-                fullscreenTransition.complete()
+                pendingFullscreen.complete()
             }
         }
     }
@@ -1170,22 +1425,28 @@ class YouTubeScreenView(
         val video = YouTubeSession.currentVideo
         val wasPlaying = YouTubeSession.isPlaying
         isFullscreen = on
-        // The controller's own fullscreen button is the ONE toggle: keep
-        // its icon (enter/exit) in step with the state.
-        try { playerView.setFullscreenButtonState(on) } catch (_: Exception) { }
-        // The host expands this view to the whole display (or restores
-        // it); relayout fills the view itself.
-        onFullscreenChanged?.invoke(on)
-        relayout()
-        if (video != null && wasPlaying &&
-            YouTubeSession.currentVideo?.id == video.id && !YouTubeSession.isPlaying
-        ) {
-            YouTubeSession.play()
+        try {
+            // The controller's own fullscreen button is the ONE toggle:
+            // keep its icon (enter/exit) in step with the state.
+            try { playerView.setFullscreenButtonState(on) } catch (_: Exception) { }
+            // The host expands this view to the whole display (or
+            // restores it); relayout fills the view itself. A host that
+            // throws must not take the player down with it.
+            try { onFullscreenChanged?.invoke(on) } catch (_: Exception) { }
+            relayout()
+            if (video != null && wasPlaying &&
+                YouTubeSession.currentVideo?.id == video.id && !YouTubeSession.isPlaying
+            ) {
+                try { YouTubeSession.play() } catch (_: Exception) { }
+            }
+        } catch (_: Exception) {
+            // Build 70: the whole transition is guarded — worst case the
+            // layout is stale until the next relayout(), never a crash.
         }
     }
 
     /** Exit fullscreen from outside the player (Android back, swipe down). */
-    fun exitFullscreen() = setFullscreen(false)
+    fun exitFullscreen() = requestFullscreenNow(false)
 
     /**
      * Build 69 — switch tabs. Home loads Trending the first time; Shorts
@@ -1213,13 +1474,16 @@ class YouTubeScreenView(
         relayout()
     }
 
-    /** The active tab reads as the green one, like the dashboard rail. */
+    /** The active tab reads as the green one (mockup: green icon + label). */
     private fun refreshTabs() {
         val on = Color.parseColor("#2FBF9A")
-        val off = Color.parseColor("#222329")
-        homeTabButton.setBackgroundColor(if (currentTab == Tab.HOME) on else off)
-        shortsTabButton.setBackgroundColor(if (currentTab == Tab.SHORTS) on else off)
-        libraryTabButton.setBackgroundColor(if (currentTab == Tab.LIBRARY) on else off)
+        val off = Color.parseColor("#8E8E93")
+        homeTabGlyph.setTextColor(if (currentTab == Tab.HOME) on else off)
+        homeTabLabel.setTextColor(if (currentTab == Tab.HOME) on else off)
+        shortsTabGlyph.setTextColor(if (currentTab == Tab.SHORTS) on else off)
+        shortsTabLabel.setTextColor(if (currentTab == Tab.SHORTS) on else off)
+        libraryTabGlyph.setTextColor(if (currentTab == Tab.LIBRARY) on else off)
+        libraryTabLabel.setTextColor(if (currentTab == Tab.LIBRARY) on else off)
     }
 
     /**
@@ -1238,8 +1502,15 @@ class YouTubeScreenView(
         }
         miniplayerBar.visibility = View.VISIBLE
         miniplayerTitle.text = video.title
-        miniplayerPlayButton.text = if (YouTubeSession.isPlaying) "Pause" else "Play"
+        miniplayerPlayButton.text = if (YouTubeSession.isPlaying) "❚❚" else "▶"
         loadThumb(miniplayerThumb, video.thumbnailUrl)
+        // Build 70 — the red progress strip: live position over duration.
+        val dur = YouTubeSession.durationMs
+        val pos = YouTubeSession.positionMs
+        val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        miniplayerProgress.layoutParams = LinearLayout.LayoutParams(
+            (dp(430) * frac).toInt().coerceAtLeast(if (frac > 0f) dp(8) else 0), dp(5),
+        )
     }
 
     /** The autoplay toggle's label + visibility (watch screen only). */
@@ -1308,6 +1579,13 @@ class YouTubeScreenView(
     fun refreshLanguage() {
         val lang = DashboardLanguage.get(context)
         chromeButtons.forEach { (b, en) -> b.text = youtubeChrome(en, lang) }
+        tabLabels.forEach { (v, en) -> v.text = youtubeChrome(en, lang) }
+        searchBox.hint = youtubeChrome("Search", lang)
+        val enOn = lang != "km"
+        langEnButton.background = pillToggleBg(enOn)
+        langKmButton.background = pillToggleBg(!enOn)
+        langEnButton.setTextColor(if (enOn) Color.parseColor("#062315") else Color.parseColor("#B9BCC6"))
+        langKmButton.setTextColor(if (!enOn) Color.parseColor("#062315") else Color.parseColor("#B9BCC6"))
         descToggle.text = if (descOpen) youtubeChrome("Show less", lang) else "Show more"
         val h = rightHeader.text.toString()
         if (h == "Up next" || h == "បន្ទាប់") rightHeader.text = youtubeChrome("Up next", lang)
@@ -1386,9 +1664,12 @@ class YouTubeScreenView(
                 val ranked = YouTubeSession.rankedRelated(last, details)
                 val picks = ranked.videos.filter { it.id != last.id }.take(4)
                 if (picks.isEmpty()) return@loadDetails
+                // Build 70 — the recommended strip is the mockup's grid
+                // too: small cards, two to a row on the car stage, with
+                // the same avatar/title/meta structure as the Home feed.
                 resultsBox.addView(sectionLabel("Recommended for you"), 0)
-                picks.forEachIndexed { i, v -> resultsBox.addView(feedRow(v), i + 1) }
-                layoutFeedThumbs()
+                resultsBox.addView(feedGridRow(picks), 1)
+                layoutGridThumbs()
             },
             onError = { /* no recommendations — Trending stands on its own */ },
         )
@@ -1422,16 +1703,210 @@ class YouTubeScreenView(
         )
     }
 
+    /**
+     * Build 70 — the mockup's Shorts viewer: a centred 9:16 card with
+     * the channel row and title at its bottom, an action rail (Like,
+     * Share) and up/down nav beside it, and a "More Shorts" side list.
+     * Dislike and Comments are omitted, not faked: there is no local
+     * dislike storage, and comments belong to the watch screen. Tapping
+     * the card (or moving up/down) plays the short in the main player.
+     */
     private fun renderShortsList() {
         exitChannel()
         rightHeader.text = "Shorts"
+        upNextHeaderRow.visibility = View.VISIBLE
+        setResultsPadding(dp(16), dp(8), dp(16), dp(24))
         resultsBox.removeAllViews()
         if (shortsVideos.isEmpty()) {
             statusText.text = "No Shorts found right now — try again later."
             return
         }
         statusText.text = "${shortsVideos.size} Shorts — tap one to play"
-        shortsVideos.forEach { resultsBox.addView(resultRow(it)) }
+        shortsIndex = shortsIndex.coerceIn(0, shortsVideos.size - 1)
+        val video = shortsVideos[shortsIndex]
+        val viewer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        // The 9:16 card (420dp wide, 747dp tall).
+        val card = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(420), dp(747))
+        }
+        val thumb = ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(Color.parseColor("#222329"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        loadThumb(thumb, video.thumbnailUrl)
+        card.addView(thumb)
+        val bottom = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            ).apply { leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(16) }
+        }
+        val chanRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        chanRow.addView(channelAvatarView(video.uploaderAvatarUrl, video.uploader, 46))
+        chanRow.addView(TextView(context).apply {
+            text = video.uploader
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(10); gravity = Gravity.CENTER_VERTICAL }
+        })
+        bottom.addView(chanRow)
+        bottom.addView(TextView(context).apply {
+            text = video.title
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            setPadding(0, dp(10), 0, 0)
+        })
+        card.addView(bottom)
+        card.setOnClickListener { play(video) }
+        viewer.addView(card)
+        // The action rail: Like (real, persisted) and Share (real intent).
+        val rail = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ).apply { leftMargin = dp(20) }
+        }
+        val liked = YouTubeSession.isLiked(video.id)
+        rail.addView(shortsActionButton(if (liked) "♥" else "♡", if (liked) "Liked" else "Like") {
+            val now = YouTubeSession.toggleLiked(video)
+            toast(if (now) "Liked on this phone" else "Like removed")
+            renderShortsList()
+        })
+        rail.addView(shortsActionButton("↗", "Share") { shareVideo(video) })
+        viewer.addView(rail)
+        // Up/down nav: moving plays the next short, like swiping Shorts.
+        val nav = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ).apply { leftMargin = dp(16) }
+        }
+        nav.addView(shortsActionButton("↑", "Previous") {
+            if (shortsIndex > 0) {
+                shortsIndex--
+                renderShortsList()
+                play(shortsVideos[shortsIndex])
+            }
+        })
+        nav.addView(shortsActionButton("↓", "Next") {
+            if (shortsIndex < shortsVideos.size - 1) {
+                shortsIndex++
+                renderShortsList()
+                play(shortsVideos[shortsIndex])
+            }
+        })
+        viewer.addView(nav)
+        // The "More Shorts" side list.
+        val side = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(dp(400), ViewGroup.LayoutParams.MATCH_PARENT)
+                .apply { leftMargin = dp(32) }
+        }
+        side.addView(TextView(context).apply {
+            text = "More Shorts"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        })
+        shortsVideos.forEachIndexed { i, v ->
+            if (i == shortsIndex) return@forEachIndexed
+            side.addView(shortsSideRow(v) {
+                shortsIndex = i
+                renderShortsList()
+                play(v)
+            })
+        }
+        viewer.addView(side)
+        resultsBox.addView(viewer)
+    }
+
+    /** One round Shorts action button (rail / nav): glyph over a label. */
+    private fun shortsActionButton(glyph: String, label: String, onTap: () -> Unit): View {
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(10))
+            setOnClickListener { onTap() }
+        }
+        col.addView(TextView(context).apply {
+            text = glyph
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = circleBg(Color.parseColor("#222329"))
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
+        })
+        col.addView(TextView(context).apply {
+            text = label
+            textSize = 14f
+            setTextColor(Color.parseColor("#B9BCC6"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        })
+        return col
+    }
+
+    /** One "More Shorts" side item: 74×118 thumb + title + channel · views. */
+    private fun shortsSideRow(video: YtVideo, onTap: () -> Unit): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(8))
+            setOnClickListener { onTap() }
+        }
+        val thumb = ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(74), dp(118))
+            setBackgroundColor(Color.parseColor("#222329"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        loadThumb(thumb, video.thumbnailUrl)
+        row.addView(thumb)
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(12) }
+        }
+        texts.addView(TextView(context).apply {
+            text = video.title
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+        })
+        texts.addView(TextView(context).apply {
+            text = listOf(video.uploader, video.viewCountText)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            textSize = 14f
+            setTextColor(Color.parseColor("#B9BCC6"))
+        })
+        row.addView(texts)
+        return row
+    }
+
+    /** Share any video (the Shorts rail shares the focused short). */
+    private fun shareVideo(video: YtVideo) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${video.id}")
+            }
+            context.startActivity(Intent.createChooser(send, "Share video"))
+        } catch (_: Exception) {
+            toast("Sharing is not available here")
+        }
     }
 
     private fun runSearch(query: String) {
@@ -1519,89 +1994,210 @@ class YouTubeScreenView(
         exitChannel()
         YouTubeSession.currentList = homeVideos
         rightHeader.text = homeHeader
+        // Build 70 — the mockup's Home has no section header above the
+        // grid: chips, then cards. The header row stays for Up Next and
+        // the channel view.
+        upNextHeaderRow.visibility = View.GONE
         resultsBox.removeAllViews()
+        setResultsPadding(dp(32), dp(24), dp(32), dp(40))
         if (homeVideos.isEmpty()) {
             statusText.text = "No results."
             return
         }
         statusText.text = "${homeVideos.size} results — tap one to play"
-        // Build 69 — the Home feed is big cards (the redesign), not the
-        // small rows the watch screen's Up Next uses.
-        homeVideos.forEach { video ->
-            resultsBox.addView(feedRow(video))
+        addGridRows(homeVideos)
+        layoutGridThumbs()
+    }
+
+    /** Columns for the feed grid from the feed's measured width (dp). */
+    private fun gridColumnCount(): Int {
+        val wDp = if (resultsBox.width > 0) (resultsBox.width / resources.displayMetrics.density).toInt() else 0
+        return feedGridColumns(wDp)
+    }
+
+    /** Append grid rows for [videos] (mockup: 4 across on the car stage). */
+    private fun addGridRows(videos: List<YtVideo>) {
+        chunkFeed(videos, gridColumnCount()).forEach { rowVideos ->
+            resultsBox.addView(feedGridRow(rowVideos))
         }
-        layoutFeedThumbs()
+    }
+
+    /** One grid row: up to a row's cards, 26dp apart, 30dp below. */
+    private fun feedGridRow(videos: List<YtVideo>): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            tag = "feedGridRow"
+        }
+        videos.forEach { video ->
+            val card = feedCard(video)
+            card.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(13); rightMargin = dp(13); bottomMargin = dp(30) }
+            row.addView(card)
+        }
+        return row
     }
 
     /**
-     * Build 69 — the Home feed's big card: a full-width thumbnail, the
-     * title under it, channel · duration · views. The thumbnail height
-     * is fixed until the layout pass measures the column, then
-     * [layoutFeedThumbs] sets it to the true 16:9 height.
+     * Build 70 — one Home feed card, exactly the mockup's card: a 16:9
+     * thumbnail (duration pill — or a red LIVE badge — bottom-right),
+     * then a meta row of channel avatar + title (2 lines) + channel ·
+     * views · date, and a ⋮ menu with Save to Watch Later. The whole
+     * card is ONE unit built from ONE video, so a title can never sit
+     * over another video's thumbnail: build 69's stacked list made each
+     * card taller than the viewport, so a scrolled feed read as
+     * title / image / title / image with the pairings crossed. The grid
+     * keeps every card compact and self-contained, several visible at
+     * once, with a clear 30dp gutter between rows.
      */
-    private fun feedRow(video: YtVideo): View {
+    private fun feedCard(video: YtVideo): View {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             tag = "feedCard"
-            setPadding(dp(4), dp(10), dp(4), dp(10))
             setOnClickListener { play(video) }
         }
-        val thumb = ImageView(context).apply {
+        val thumbWrap = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(280),
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(200),
+            )
+        }
+        val thumb = ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             )
             setBackgroundColor(Color.parseColor("#222329"))
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
         loadThumb(thumb, video.thumbnailUrl)
-        val title = TextView(context).apply {
+        thumbWrap.addView(thumb)
+        val live = video.durationSec < 0
+        thumbWrap.addView(TextView(context).apply {
+            text = feedBadgeText(video.durationSec)
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(9), dp(3), dp(9), dp(3))
+            background = roundedBg(
+                if (live) Color.parseColor("#FF0000") else Color.parseColor("#D6000000"), 7,
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END,
+            ).apply { rightMargin = dp(10); bottomMargin = dp(10) }
+        })
+        card.addView(thumbWrap)
+        val meta = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(14) }
+        }
+        meta.addView(channelAvatarView(video.uploaderAvatarUrl, video.uploader, 44))
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(13) }
+        }
+        texts.addView(TextView(context).apply {
             text = video.title
-            textSize = 20f
+            textSize = 17.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             maxLines = 2
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
-        }
-        val meta = TextView(context).apply {
-            text = listOf(video.uploader, formatDuration(video.durationSec), video.viewCountText)
-                .filter { it.isNotBlank() }.joinToString(" · ")
-            textSize = 16f
+        })
+        val secondLine = listOf(video.viewCountText, video.uploadDateText)
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        val subLines = listOf(video.uploader, secondLine).filter { it.isNotBlank() }
+        texts.addView(TextView(context).apply {
+            text = subLines.joinToString("\n")
+            textSize = 14.5f
             setTextColor(Color.parseColor("#B9BCC6"))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(4) }
-        }
-        card.addView(thumb)
-        card.addView(title)
+            setPadding(0, dp(5), 0, 0)
+        })
+        meta.addView(texts)
+        meta.addView(TextView(context).apply {
+            text = "⋮"
+            textSize = 20f
+            setTextColor(Color.parseColor("#B9BCC6"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setOnClickListener { showCardMenu(it, video) }
+        })
         card.addView(meta)
         return card
     }
 
     /**
-     * Build 69 — size the feed thumbnails to the column's true 16:9
-     * height once it is measured (clamped so a narrow phone column does
-     * not get a cinema-tall thumb and a wide car column does not get a
-     * shallow strip). Runs after the layout pass; a column with no width
-     * yet keeps the fixed height from [feedRow].
+     * Build 70 — a channel avatar (mockup: round photo left of the
+     * title). The real avatar when YouTube reports one; otherwise the
+     * channel's initial on a green tile — never a borrowed cover.
      */
-    private fun layoutFeedThumbs() {
+    private fun channelAvatarView(avatarUrl: String, name: String, sizeDp: Int): View {
+        if (avatarUrl.isBlank()) {
+            return TextView(context).apply {
+                text = name.firstOrNull()?.uppercase() ?: "▶"
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#062315"))
+                gravity = Gravity.CENTER
+                background = circleBg(Color.parseColor("#2FBF9A"))
+                layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            }
+        }
+        return ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            background = circleBg(Color.parseColor("#2A3631"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+        }.also { loadThumb(it, avatarUrl) }
+    }
+
+    /** Build 70 — a feed card's ⋮ menu (mockup): Save to Watch Later. */
+    private fun showCardMenu(anchor: View, video: YtVideo) {
+        try {
+            val menu = PopupMenu(context, anchor)
+            val saved = YouTubeSession.isWatchLater(video.id)
+            menu.menu.add(if (saved) "Remove from Watch Later" else "Save to Watch Later")
+            menu.setOnMenuItemClickListener {
+                val now = YouTubeSession.toggleWatchLater(video)
+                toast(if (now) "Saved to Watch Later on this phone" else "Removed from Watch Later")
+                true
+            }
+            menu.show()
+        } catch (_: Exception) {
+            // A menu must never crash the feed.
+        }
+    }
+
+    /**
+     * Build 70 — size the grid thumbnails to each card's true 16:9
+     * height once laid out. Runs after the layout pass; a card with no
+     * width yet keeps the fixed height from [feedCard].
+     */
+    private fun layoutGridThumbs() {
         resultsBox.post {
-            val w = resultsBox.width
-            if (w <= 0) return@post
-            val h = (w * 9 / 16).coerceIn(dp(180), dp(520))
             for (i in 0 until resultsBox.childCount) {
-                val card = resultsBox.getChildAt(i) as? LinearLayout ?: continue
-                if (card.tag != "feedCard") continue
-                val thumb = card.getChildAt(0) ?: continue
-                val lp = thumb.layoutParams
-                if (lp.height != h) {
-                    lp.height = h
-                    thumb.layoutParams = lp
+                val row = resultsBox.getChildAt(i) as? LinearLayout ?: continue
+                if (row.tag != "feedGridRow") continue
+                for (j in 0 until row.childCount) {
+                    val card = row.getChildAt(j) as? LinearLayout ?: continue
+                    if (card.tag != "feedCard") continue
+                    val thumbWrap = card.getChildAt(0) as? FrameLayout ?: continue
+                    val w = card.width
+                    if (w <= 0) continue
+                    val h = (w * 9 / 16).coerceIn(dp(120), dp(400))
+                    val lp = thumbWrap.layoutParams
+                    if (lp.height != h) {
+                        lp.height = h
+                        thumbWrap.layoutParams = lp
+                    }
                 }
             }
         }
+    }
+
+    /** The feed/list area's padding for the current render (grid vs list). */
+    private fun setResultsPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        resultsBox.setPadding(left, top, right, bottom)
     }
 
     /**
@@ -1611,14 +2207,33 @@ class YouTubeScreenView(
      * Next follows the new order because the move updates the session's
      * current list. A tap on the row itself plays the video.
      */
+    /** Fill the shared channel row's avatar slot (mockup: 52dp photo). */
+    private fun setChannelAvatar(avatarUrl: String, name: String) {
+        channelAvatarSlot.removeAllViews()
+        channelAvatarSlot.addView(channelAvatarView(avatarUrl, name, 52))
+    }
+
+    /** One Up Next row (mockup: number, 168dp thumb, title, sub, ↑/↓). */
     private fun queueRow(video: YtVideo, index: Int, total: Int): View {
+        // Build 70 — the mockup's Up Next row: its number, and a
+        // green-dim highlight on the video playing now.
+        val now = video.id == YouTubeSession.currentVideo?.id
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(8), dp(4), dp(8))
+            if (now) setBackgroundColor(Color.parseColor("#1A2B26"))
             setOnClickListener { play(video) }
         }
+        row.addView(TextView(context).apply {
+            text = "${index + 1}"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (now) Color.parseColor("#2FBF9A") else Color.parseColor("#B9BCC6"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT)
+        })
         val thumb = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(160), dp(90))
+            layoutParams = LinearLayout.LayoutParams(dp(168), dp(90))
             setBackgroundColor(Color.parseColor("#222329"))
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
@@ -1682,6 +2297,8 @@ class YouTubeScreenView(
     private fun renderUpNext() {
         val list = YouTubeSession.currentList
         rightHeader.text = youtubeChrome("Up next", DashboardLanguage.get(context))
+        upNextHeaderRow.visibility = View.VISIBLE
+        setResultsPadding(dp(16), dp(8), dp(16), dp(24))
         resultsBox.removeAllViews()
         refreshAutoplayButton()
         if (list.isEmpty()) {
@@ -1708,11 +2325,15 @@ class YouTubeScreenView(
     private fun showLibrary() {
         exitChannel()
         rightHeader.text = "Library — on this phone"
+        upNextHeaderRow.visibility = View.VISIBLE
+        setResultsPadding(dp(16), dp(8), dp(16), dp(24))
         resultsBox.removeAllViews()
         refreshAutoplayButton()
         statusText.text = "Saved on this phone — nothing leaves the device"
-        // Build 69 — local subscriptions first: channels subscribed to
-        // here, on this phone only. A tap opens the channel's videos.
+        // Build 70 — local subscriptions as the mockup's subs row: round
+        // avatars with names (a green dot counts nothing — the count is
+        // the channel's videos, shown on its page). A tap opens the
+        // channel's videos.
         val subs = YouTubeSession.subscribedChannels()
         resultsBox.addView(sectionLabel("Subscriptions"))
         if (subs.isEmpty()) {
@@ -1723,16 +2344,29 @@ class YouTubeScreenView(
                 setPadding(dp(4), dp(12), dp(4), dp(12))
             })
         } else {
-            subs.forEach { ch ->
-                resultsBox.addView(TextView(context).apply {
-                    text = ch.name.ifBlank { ch.url }
-                    textSize = 18f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(4), dp(12), dp(4), dp(12))
-                    setOnClickListener { openChannelUrl(ch.url, ch.name, ch.avatarUrl) }
-                })
+            val subsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(4), dp(4), dp(4), dp(12))
             }
+            subs.forEach { ch ->
+                val chip = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setOnClickListener { openChannelUrl(ch.url, ch.name, ch.avatarUrl) }
+                }
+                chip.addView(channelAvatarView(ch.avatarUrl, ch.name.ifBlank { ch.url }, 82))
+                chip.addView(TextView(context).apply {
+                    text = ch.name.ifBlank { ch.url }
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setPadding(0, dp(8), 0, 0)
+                })
+                subsRow.addView(chip)
+            }
+            resultsBox.addView(subsRow)
         }
         val later = YouTubeSession.watchLaterVideos()
         val liked = YouTubeSession.likedVideos()
@@ -1750,7 +2384,8 @@ class YouTubeScreenView(
                 setPadding(dp(4), dp(12), dp(4), dp(12))
             })
         } else {
-            history.take(10).forEach { resultsBox.addView(resultRow(it)) }
+            // Build 70 — history as the mockup's horizontal grid cards.
+            addGridRows(history.take(10))
             resultsBox.addView(TextView(context).apply {
                 text = "Clear watch history"
                 textSize = 16f
@@ -1773,12 +2408,13 @@ class YouTubeScreenView(
         }
         if (later.isNotEmpty()) {
             resultsBox.addView(sectionLabel("Watch Later"))
-            later.forEach { resultsBox.addView(resultRow(it)) }
+            addGridRows(later)
         }
         if (liked.isNotEmpty()) {
             resultsBox.addView(sectionLabel("Liked"))
-            liked.forEach { resultsBox.addView(resultRow(it)) }
+            addGridRows(liked)
         }
+        layoutGridThumbs()
     }
 
     private fun sectionLabel(text: String): View = TextView(context).apply {
@@ -1787,43 +2423,6 @@ class YouTubeScreenView(
         setTypeface(null, Typeface.BOLD)
         setTextColor(Color.WHITE)
         setPadding(dp(4), dp(16), dp(4), dp(4))
-    }
-
-    private fun resultRow(video: YtVideo): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            setOnClickListener { play(video) }
-        }
-        val thumb = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(160), dp(90))
-            setBackgroundColor(Color.parseColor("#222329"))
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }
-        loadThumb(thumb, video.thumbnailUrl)
-        val texts = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { leftMargin = dp(12) }
-        }
-        val title = TextView(context).apply {
-            text = video.title
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            maxLines = 2
-        }
-        val meta = TextView(context).apply {
-            text = listOf(video.uploader, formatDuration(video.durationSec), video.viewCountText)
-                .filter { it.isNotBlank() }.joinToString(" · ")
-            textSize = 15f
-            setTextColor(Color.parseColor("#B9BCC6"))
-        }
-        texts.addView(title)
-        texts.addView(meta)
-        row.addView(thumb)
-        row.addView(texts)
-        return row
     }
 
     private fun loadThumb(thumb: ImageView, url: String) {
@@ -1888,6 +2487,7 @@ class YouTubeScreenView(
         nowPlayingText.text = video.title
         // Channel row: name opens the channel view; subs only when reported.
         channelNameText.text = video.uploader.ifBlank { "YouTube" }
+        setChannelAvatar(video.uploaderAvatarUrl, video.uploader)
         val subs = formatShortCount(details.uploaderSubscriberCount)
         channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
         channelRow.visibility = View.VISIBLE
@@ -1895,7 +2495,7 @@ class YouTubeScreenView(
         currentChannelUrl = details.uploaderUrl.takeIf { it.isNotBlank() }
             ?: video.uploaderUrl
         currentChannelName = video.uploader
-        currentChannelAvatar = ""
+        currentChannelAvatar = video.uploaderAvatarUrl
         refreshSubscribeButton()
         // Like is a LOCAL bookmark (no account): the count is YouTube's own,
         // the toggle only saves the video on this phone.
@@ -2033,15 +2633,7 @@ class YouTubeScreenView(
 
     private fun shareCurrent() {
         val video = YouTubeSession.currentVideo ?: return
-        try {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=${video.id}")
-            }
-            context.startActivity(Intent.createChooser(send, "Share video"))
-        } catch (_: Exception) {
-            toast("Sharing is not available here")
-        }
+        shareVideo(video)
     }
 
     private fun refreshQualityButton() {
@@ -2186,6 +2778,7 @@ class YouTubeScreenView(
         channelBackButton.visibility = View.VISIBLE
         val subs = formatShortCount(channel.subscriberCount)
         channelNameText.text = channel.name
+        setChannelAvatar(channel.avatarUrl, channel.name)
         channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
         channelRow.visibility = View.VISIBLE
         // Build 69 — the channel view's Subscribe button: the loaded
@@ -2197,6 +2790,8 @@ class YouTubeScreenView(
         descText.text = if (d.isBlank()) "No channel description." else d
         descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
         rightHeader.text = channel.name
+        upNextHeaderRow.visibility = View.VISIBLE
+        setResultsPadding(dp(32), dp(24), dp(32), dp(40))
         resultsBox.removeAllViews()
         if (channel.videos.isEmpty()) {
             resultsBox.addView(TextView(context).apply {
@@ -2207,7 +2802,9 @@ class YouTubeScreenView(
             })
             return
         }
-        channel.videos.forEach { resultsBox.addView(resultRow(it)) }
+        // Build 70 — the channel's videos are the mockup's grid too.
+        addGridRows(channel.videos)
+        layoutGridThumbs()
     }
 
     private fun exitChannel() {
@@ -2306,4 +2903,19 @@ class YouTubeScreenView(
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    /** A solid rounded-rectangle background (mockup cards, chips, pills). */
+    private fun roundedBg(color: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(radiusDp).toFloat() }
+
+    /** A solid circular background (avatars, round buttons). */
+    private fun circleBg(color: Int): GradientDrawable =
+        GradientDrawable().apply { setColor(color); shape = GradientDrawable.OVAL }
+
+    /** The header language toggle's pill: green when selected, clear when not. */
+    private fun pillToggleBg(selected: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(if (selected) Color.parseColor("#2FBF9A") else Color.TRANSPARENT)
+            cornerRadius = dp(20).toFloat()
+        }
 }

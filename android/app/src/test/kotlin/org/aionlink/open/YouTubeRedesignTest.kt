@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * JVM unit tests for build 69 (branch feature/native-youtube): the
+ * JVM unit tests for build 70 (branch feature/native-youtube): the
  * gesture/fullscreen crash fixes and the YouTube redesign's pure pieces.
  * Only extractor-agnostic, Android-free functions are tested here — the
  * screen's view hit-test and the player itself need Android, so both are
@@ -61,38 +61,62 @@ class YouTubeRedesignTest {
     // -- Bug 1: the fullscreen-transition guard ----------------------------
     // Build 68 ran setFullscreen() synchronously inside dispatchTouchEvent
     // (the swipe fires on MOVE, mid-gesture), mutating the dispatching
-    // view's ancestors mid-dispatch — the crash. The transition is now
-    // requested and posted, and this guard drops a second request while
-    // one is in flight, so rapid repeated swipes cannot stack transitions.
+    // view's ancestors mid-dispatch — the crash. Build 69 deferred it via
+    // playerView.post, which still ran mid-gesture (between MOVE events)
+    // — the crash survived. Build 70 only QUEUES the transition on the
+    // swipe and runs it after the gesture ends, via uiHandler.post (a post
+    // on a detached view never runs, so the host's handler is used). This
+    // guard drops a second request while one is queued or in flight, so
+    // rapid repeated swipes cannot stack transitions.
 
     @Test
-    fun firstTransitionRequestWins() {
-        val transition = FullscreenTransition()
-        assertTrue(transition.request())
-        assertTrue(transition.inFlight)
+    fun firstTransitionQueueWins() {
+        val pending = PendingFullscreen()
+        assertTrue(pending.queue(true))
+        assertEquals(true, pending.pending)
         // A second swipe (or a button tap) in the same window is dropped.
-        assertFalse(transition.request())
+        assertFalse(pending.queue(false))
+        assertEquals(true, pending.pending)
     }
 
     @Test
-    fun transitionRequestAfterCompleteWins() {
-        val transition = FullscreenTransition()
-        assertTrue(transition.request())
-        transition.complete()
-        assertFalse(transition.inFlight)
-        assertTrue(transition.request())
+    fun queuedTransitionTakesAndCompletes() {
+        val pending = PendingFullscreen()
+        assertTrue(pending.queue(true))
+        assertEquals(true, pending.take())
+        assertTrue(pending.inFlight)
+        // While one is in flight, nothing else can be taken or queued.
+        assertNull(pending.take())
+        assertFalse(pending.queue(false))
+        pending.complete()
+        assertFalse(pending.inFlight)
+        assertTrue(pending.queue(false))
+        assertEquals(false, pending.take())
     }
 
     @Test
-    fun rapidRepeatedSwipesRequestOneTransition() {
+    fun rapidRepeatedSwipesQueueOneTransition() {
         // Two full swipe gestures back to back, the second starting before
         // the first transition ran: the guard admits exactly one.
-        val transition = FullscreenTransition()
+        val pending = PendingFullscreen()
         var admitted = 0
-        repeat(3) { if (transition.request()) admitted++ }
+        repeat(3) { if (pending.queue(true)) admitted++ }
         assertEquals(1, admitted)
-        transition.complete()
-        assertTrue(transition.request())
+        assertEquals(true, pending.take())
+        pending.complete()
+        assertTrue(pending.queue(true))
+    }
+
+    @Test
+    fun cancelPendingDropsTheQueuedTransition() {
+        // A gesture that ends without running (or a hide) must not leave
+        // a stale transition to fire later.
+        val pending = PendingFullscreen()
+        assertTrue(pending.queue(true))
+        pending.cancelPending()
+        assertNull(pending.pending)
+        assertNull(pending.take())
+        assertTrue(pending.queue(false))
     }
 
     @Test
@@ -289,5 +313,81 @@ class YouTubeRedesignTest {
         val video = YtVideo("id", "Title", "Channel", 120, "", "1K views")
         assertFalse(video.isShort)
         assertTrue(video.copy(isShort = true).isShort)
+    }
+
+    // -- Build 70: the mockup's grid feed ---------------------------------
+    // Build 69's stacked list made each card taller than the viewport, so
+    // a scrolled feed read as title / image / title / image with the
+    // pairings crossed — the screenshot Naomi rejected. The grid keeps
+    // every card compact and self-contained; these tests prove the grid
+    // math: every video lands in exactly one row exactly once (so one
+    // card per video, and a card's title/channel/thumbnail all come from
+    // that same video — feedCard builds one card from one YtVideo), the
+    // column count follows the width, and the badge is a duration pill
+    // or a red LIVE badge.
+
+    @Test
+    fun feedGridColumnsFollowTheWidth() {
+        assertEquals(4, feedGridColumns(0))
+        assertEquals(4, feedGridColumns(1920))
+        assertEquals(4, feedGridColumns(1400))
+        assertEquals(3, feedGridColumns(1200))
+        assertEquals(3, feedGridColumns(900))
+        assertEquals(2, feedGridColumns(899))
+        assertEquals(2, feedGridColumns(500))
+    }
+
+    @Test
+    fun chunkFeedCoversEveryVideoExactlyOnce() {
+        val videos = (1..10).toList()
+        val rows = chunkFeed(videos, 4)
+        assertEquals(listOf(listOf(1, 2, 3, 4), listOf(5, 6, 7, 8), listOf(9, 10)), rows)
+        // No video dropped, none duplicated, order kept.
+        assertEquals(videos, rows.flatten())
+        assertEquals(10, rows.flatten().distinct().size)
+    }
+
+    @Test
+    fun chunkFeedHandlesShortAndEmptyLists() {
+        assertEquals(listOf(listOf("a", "b")), chunkFeed(listOf("a", "b"), 4))
+        assertEquals(listOf(listOf("a")), chunkFeed(listOf("a"), 4))
+        assertEquals(emptyList<List<String>>(), chunkFeed<String>(emptyList(), 4))
+        assertEquals(listOf(listOf("a"), listOf("b")), chunkFeed(listOf("a", "b"), 0))
+    }
+
+    @Test
+    fun feedBadgeIsDurationOrLive() {
+        assertEquals("2:05", feedBadgeText(125))
+        assertEquals("1:02:03", feedBadgeText(3723))
+        assertEquals("● LIVE", feedBadgeText(-1))
+        assertEquals("0:00", feedBadgeText(0))
+    }
+
+    // -- Build 70: saved videos keep their avatar + date ------------------
+    // The grid cards in Library/history need the same avatar and date a
+    // fresh result has; the two fields ride in the stored entry (fields
+    // 7–8), and an older entry without them still decodes.
+
+    @Test
+    fun videoEncodeDecodeRoundTripsAvatarAndDate() {
+        val video = YtVideo(
+            "abc", "Title", "Channel", 125, "https://img/t.jpg", "1K views",
+            uploaderUrl = "https://www.youtube.com/@ch",
+            uploaderAvatarUrl = "https://img/a.jpg",
+            uploadDateText = "3 days ago",
+        )
+        assertEquals(video, YouTubeLibrary.decodeVideo(YouTubeLibrary.encodeVideo(video)))
+    }
+
+    @Test
+    fun videoDecodeAcceptsOldEntriesWithoutAvatarAndDate() {
+        val old = listOf(
+            "abc", "Title", "Channel", "125", "https://img/t.jpg",
+            "1K views", "https://www.youtube.com/@ch",
+        ).joinToString("\u0001")
+        val decoded = YouTubeLibrary.decodeVideo(old)
+        assertEquals("abc", decoded?.id)
+        assertEquals("", decoded?.uploaderAvatarUrl)
+        assertEquals("", decoded?.uploadDateText)
     }
 }

@@ -762,34 +762,95 @@ class PlayerGestureGate {
  * visibility on the sibling columns, padding on the root — while the
  * framework was still dispatching that very touch stream, and the host
  * resize was posted on top of it. The controller-button path never
- * crashed because an onClick runs AFTER dispatch completes. The
- * transition is therefore requested, not run: the screen posts it to run
- * after dispatch, and this guard makes sure at most one transition is
- * ever in flight, so rapid repeated swipes (or a swipe plus a button
- * tap in the same frame) cannot stack two transitions on top of each
- * other.
+ * crashed because an onClick runs AFTER dispatch completes.
+ *
+ * Build 69 deferred the transition with `playerView.post` — but a post
+ * runs on the next main-loop pass, i.e. BETWEEN the gesture's MOVE
+ * events, still mid-gesture, with the finger still down and the player
+ * still resizing under it. The crash came back on build 69, so build 70
+ * defers further: the swipe only QUEUES the transition, and it runs
+ * after the gesture ENDS (ACTION_UP/CANCEL), when no touch stream is
+ * in flight at all. This class is the queue: at most one transition
+ * queued, at most one in flight.
  */
-class FullscreenTransition {
-    /** True while a transition has been requested and not yet run. */
+class PendingFullscreen {
+    /** A queued target (true = enter, false = exit), or null. */
+    var pending: Boolean? = null
+        private set
+
+    /** True while a queued transition has been taken and not yet run. */
     var inFlight: Boolean = false
         private set
 
     /**
-     * Request a transition: true when this request is the one to run
-     * (nothing else in flight), false when one is already in flight and
-     * this request must be dropped.
+     * Queue a transition: true when it is the one to run (nothing
+     * queued or in flight), false when one is already queued or in
+     * flight and this request must be dropped. A second swipe in the
+     * same gesture, or a button tap racing a swipe, is dropped — the
+     * first request wins.
      */
-    fun request(): Boolean {
-        if (inFlight) return false
-        inFlight = true
+    fun queue(on: Boolean): Boolean {
+        if (pending != null || inFlight) return false
+        pending = on
         return true
     }
 
-    /** The posted transition ran (or was dropped): a new one may start. */
+    /**
+     * Take the queued transition to run it: marks it in flight and
+     * returns its target, or null when nothing is queued (or one is
+     * already in flight — the caller must not run two).
+     */
+    fun take(): Boolean? {
+        if (inFlight) return null
+        val target = pending ?: return null
+        pending = null
+        inFlight = true
+        return target
+    }
+
+    /** Drop a queued transition without running it. */
+    fun cancelPending() {
+        pending = null
+    }
+
+    /** The taken transition ran (or was dropped): a new one may start. */
     fun complete() {
         inFlight = false
     }
 }
+
+/**
+ * Build 70 — the Home feed grid (the approved mockup: 4 cards across on
+ * the wide car stage, fewer on a narrow column). Columns from the feed's
+ * measured width in dp; 0 or an unmeasured width means the car stage,
+ * i.e. 4. Pure, unit-tested.
+ */
+fun feedGridColumns(widthDp: Int): Int = when {
+    widthDp <= 0 -> 4
+    widthDp >= 1400 -> 4
+    widthDp >= 900 -> 3
+    else -> 2
+}
+
+/**
+ * Build 70 — the feed's videos chunked into grid rows of [columns]
+ * cards, in order, none dropped or duplicated. The last row may be
+ * short. Pure, unit-tested.
+ */
+fun <T> chunkFeed(videos: List<T>, columns: Int): List<List<T>> {
+    val cols = columns.coerceAtLeast(1)
+    if (videos.isEmpty()) return emptyList()
+    return videos.chunked(cols)
+}
+
+/**
+ * Build 70 — a feed card's thumbnail badge (the mockup: a duration pill
+ * bottom-right, a red LIVE badge on live videos). Live is a negative
+ * duration (the extractor's convention); anything else is the formatted
+ * duration. Pure, unit-tested.
+ */
+fun feedBadgeText(durationSec: Long): String =
+    if (durationSec < 0) "● LIVE" else formatDuration(durationSec)
 
 /**
  * Build 69 — move one item inside the Up Next queue (the redesign's
