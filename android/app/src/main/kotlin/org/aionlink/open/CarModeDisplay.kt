@@ -157,8 +157,17 @@ class CarModeDisplay(
         event.recycle()
     }
 
-    /** The car's back key closes nothing yet; it is accepted so it never reaches the phone. */
-    fun key(keyCode: Int) = Unit
+    /**
+     * The car's back key (UIBC): with a native view up (YouTube / GNav) it
+     * goes back to Home in the dashboard — build 65: GNav's Google login
+     * page had no way back at all, and this key used to do nothing.
+     * Otherwise it still does nothing (it never reaches the phone).
+     */
+    fun key(keyCode: Int) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            main.post { dashboard?.handleBackKey() }
+        }
+    }
 
     private fun drain(encoder: MediaCodec) {
         val info = MediaCodec.BufferInfo()
@@ -249,6 +258,26 @@ class CarDashboardView(
     private val youTubeOverlay = StageOverlay(youTubeView,
         onShow = { youTubeView.show() }, onHide = { youTubeView.hide() })
     private val gnavOverlay = StageOverlay(gnavView)
+    /** Build 65 — the way back from GNav: a small "‹ Back" pill at the
+     * bottom-left of the GNav rect, shown only while GNav is up. Google's
+     * own page has no back button, and its sign-in page had none either —
+     * the driver was trapped. Tapping it tells the PAGE to go Home
+     * (railTap), so the page hides the native view through the bridge and
+     * its own state stays in sync; hiding the native view directly would
+     * leave the page thinking GNav is open, and its next fit() re-send
+     * would pop the view back up. Positioned from the same placement the
+     * page passes for the view itself. */
+    private val gnavBackButton: TextView = TextView(context).apply {
+        text = "‹ Back"
+        textSize = 20f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setPadding(dp(22), dp(12), dp(22), dp(12))
+        background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(0xCC17181C.toInt()) }
+        visibility = View.GONE
+        isClickable = true
+        setOnClickListener { handleBackKey() }
+    }
     private val bridge: DashboardBridge = DashboardBridge(
         context, audioRoute,
         onOpenBrowser = { url ->
@@ -260,9 +289,22 @@ class CarDashboardView(
         },
         onHideYouTube = { main.post { hideYouTube() } },
         onShowGnav = { x, y, w, h, scale, stageX, stageY ->
-            main.post { gnavOverlay.show(x, y, w, h, scale, stageX, stageY) }
+            main.post {
+                gnavOverlay.show(x, y, w, h, scale, stageX, stageY)
+                // Build 65: the Back pill rides the GNav rect's bottom-left.
+                val density = resources.displayMetrics.density
+                val (mLeft, mTop) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
+                val mBottom = ((stageY + (y + h) * scale) * density).toInt()
+                gnavBackButton.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    leftMargin = mLeft + dp(16)
+                    topMargin = (mBottom - dp(72)).coerceAtLeast(0)
+                }
+                gnavBackButton.visibility = View.VISIBLE
+            }
         },
-        onHideGnav = { main.post { gnavOverlay.hide() } },
+        onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
         onGnavNavigate = { url -> main.post { navigateGnav(url) } },
     )
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
@@ -299,9 +341,24 @@ class CarDashboardView(
 
     private fun hideYouTube() { youTubeOverlay.hide() }
 
+    /**
+     * Back from a native view (GNav's "‹ Back" pill, the car's back key):
+     * tell the PAGE to go Home (railTap), so the page hides the native
+     * view through the bridge and its own state stays in sync. Hiding the
+     * native view directly would leave the page thinking the screen is
+     * open, and its next fit() re-send would pop the view back up. True
+     * when a native view was open.
+     */
+    fun handleBackKey(): Boolean {
+        if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible) return false
+        webView.evaluateJavascript("NightMapTest.railTap('home')", null)
+        return true
+    }
+
     init {
         addView(webView)
         addView(gnavView)
+        addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
         // Build 64: the car dashboard is live on the virtual display, so
@@ -335,6 +392,7 @@ class CarDashboardView(
         YouTubeSession.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
+        gnavBackButton.visibility = View.GONE
         gnavUrl = null
         youTubeView.release()
         gnavView.stopLoading()

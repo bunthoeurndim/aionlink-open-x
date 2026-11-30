@@ -8,6 +8,10 @@ import android.content.SharedPreferences
  * - Watch Later: videos the driver saved to watch later.
  * - Liked: videos the driver liked here.
  * - Search history: recent searches, shown under the search box.
+ * - Watch history (build 65): videos actually played, most recent first —
+ *   the local-only basis for history-based "Up next" suggestions (no
+ *   account, no sync: the official app's "because you watched" needs a
+ *   signed-in account, this one reads the phone's own list instead).
  *
  * Nothing syncs anywhere: there is no Google account in this build, by
  * design, so these lists live and die on this phone. A like here is a
@@ -26,8 +30,11 @@ object YouTubeLibrary {
     private const val KEY_LIKED = "liked"
     private const val KEY_WATCH_LATER = "watch_later"
     private const val KEY_HISTORY = "search_history"
+    private const val KEY_WATCH_HISTORY = "watch_history"
     const val MAX_HISTORY = 10
     const val MAX_LIST = 100
+    /** Watch history keeps the last 50 played videos, most recent first. */
+    const val MAX_WATCH_HISTORY = 50
 
     /** Field separator inside one stored video entry. */
     internal const val SEP = "\u0001"
@@ -71,6 +78,28 @@ object YouTubeLibrary {
 
     fun clearHistory() {
         prefs?.edit()?.remove(KEY_HISTORY)?.apply()
+    }
+
+    /** Record a played video in the local watch history (most recent first). */
+    fun recordWatched(video: YtVideo) {
+        writeList(KEY_WATCH_HISTORY, pushWatched(readList(KEY_WATCH_HISTORY), video))
+    }
+
+    /** Videos played on this phone, most recent first — the suggestion basis. */
+    fun watchHistory(): List<YtVideo> = readList(KEY_WATCH_HISTORY)
+
+    fun clearWatchHistory() {
+        prefs?.edit()?.remove(KEY_WATCH_HISTORY)?.apply()
+    }
+
+    /** Prepend [video] to [history] (deduped by id, most recent first, capped). Pure, unit-tested. */
+    internal fun pushWatched(
+        history: List<YtVideo>,
+        video: YtVideo,
+        max: Int = MAX_WATCH_HISTORY,
+    ): List<YtVideo> {
+        if (video.id.isBlank()) return history
+        return (listOf(video) + history.filter { it.id != video.id }).take(max)
     }
 
     private fun readList(key: String): List<YtVideo> =

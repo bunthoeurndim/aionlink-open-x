@@ -337,4 +337,113 @@ class DashboardBridgeDataTest {
         assertEquals(null, rewriteMapAppUrl("https://www.google.com/maps/@11.55,104.92,14z"))
         assertEquals(null, rewriteMapAppUrl("https://example.com/page"))
     }
+
+    // --- build 65: GNav login wall ---
+
+    @Test
+    fun googleLoginUrlsAreDetected() {
+        assertTrue(isGoogleLoginUrl("https://accounts.google.com/signin/v2/identifier"))
+        assertTrue(isGoogleLoginUrl("https://accounts.google.com/ServiceLogin?continue=https://www.google.com/maps"))
+        assertTrue(isGoogleLoginUrl("https://www.google.com/ServiceLogin?passive=1209600"))
+    }
+
+    @Test
+    fun mapsAndConsentUrlsAreNotLoginUrls() {
+        assertFalse(isGoogleLoginUrl("https://www.google.com/maps/@11.55,104.92,14z"))
+        assertFalse(isGoogleLoginUrl("https://www.google.com/maps/search/TK+Avenue"))
+        assertFalse(isGoogleLoginUrl("https://www.google.com/maps/dir/?api=1&destination=11.55,104.92"))
+        assertFalse(isGoogleLoginUrl("https://consent.google.com/ml?continue=https://www.google.com/maps"))
+        assertFalse(isGoogleLoginUrl("https://example.com/login"))
+    }
+
+    // --- build 65: GPS speed fallback ---
+
+    @Test
+    fun speedFromTwoFixes() {
+        // 100 m in 10 s = 36 km/h (0.0009 deg lat ~= 100 m).
+        val kmh = speedKmhFromFixes(11.55, 104.92, 0L, 11.5509, 104.92, 10_000L)
+        assertTrue(kmh != null)
+        assertEquals(36.0, kmh!!, 2.0)
+    }
+
+    @Test
+    fun speedFromFixesNeedsTimeAndPlausibleDistance() {
+        assertEquals(null, speedKmhFromFixes(11.55, 104.92, 0L, 11.56, 104.92, 0L))
+        // 10 km in 1 s is a fix error, not driving.
+        assertEquals(null, speedKmhFromFixes(11.55, 104.92, 0L, 11.64, 104.92, 1_000L))
+        // Stationary phone: 0 km/h, not null.
+        assertEquals(0.0, speedKmhFromFixes(11.55, 104.92, 0L, 11.55, 104.92, 5_000L)!!, 0.001)
+    }
+
+    // --- build 65: queue walk start ---
+
+    @Test
+    fun queueStartPrefersSessionThenHint() {
+        assertEquals(3, resolveQueueStart(3, 1))
+        assertEquals(2, resolveQueueStart(null, 2))
+        assertEquals(0, resolveQueueStart(null, 0))
+        assertEquals(null, resolveQueueStart(null, -1))
+        assertEquals(1, resolveQueueStart(-1, 1))
+    }
+
+    @Test
+    fun youtubeVideoIdShape() {
+        assertTrue(isYouTubeVideoId("kPa7bsKwL-c"))
+        assertTrue(isYouTubeVideoId("dQw4w9WgXcQ"))
+        assertFalse(isYouTubeVideoId(""))
+        assertFalse(isYouTubeVideoId("short"))
+        assertFalse(isYouTubeVideoId("kPa7bsKwL-cX"))
+        assertFalse(isYouTubeVideoId("kPa7bsKwL c"))
+    }
+
+    // --- build 65: history-based related ranking ---
+
+    private fun ytVideo(id: String, title: String, uploader: String) =
+        YtVideo(id = id, title = title, uploader = uploader, durationSec = 200L,
+            thumbnailUrl = "", viewCountText = "", uploaderUrl = "")
+
+    @Test
+    fun watchingChangesTheRanking() {
+        val current = ytVideo("cur", "Chill Vibes Playlist", "Morning Serenity")
+        val related = listOf(
+            ytVideo("r1", "Lo-fi beats to relax", "Other Channel"),
+            ytVideo("r2", "GMENGZ - MOONLIGHT ft JADY", "GMENGZ"),
+            ytVideo("r3", "Random pop hits 2026", "Pop Daily"),
+        )
+        // No history: the extractor's own order stands, no because-line.
+        val plain = rankRelated(current, related, emptyList())
+        assertEquals(listOf("r1", "r2", "r3"), plain.videos.map { it.id })
+        assertEquals(null, plain.becauseVideo)
+        // Watched A (same channel as r2): r2 floats to the top and the
+        // section names A.
+        val watchedA = ytVideo("a1", "GMENGZ - MOONLIGHT ft JADY", "GMENGZ")
+        val ranked = rankRelated(current, related, listOf(watchedA))
+        assertEquals("r2", ranked.videos.first().id)
+        assertEquals("a1", ranked.becauseVideo?.id)
+    }
+
+    @Test
+    fun watchedVideosSinkToTheEnd() {
+        val current = ytVideo("cur", "Chill Vibes Playlist", "Morning Serenity")
+        val related = listOf(
+            ytVideo("r1", "Lo-fi beats to relax", "Other Channel"),
+            ytVideo("r2", "GMENGZ - MOONLIGHT ft JADY", "GMENGZ"),
+        )
+        val ranked = rankRelated(current, related, listOf(ytVideo("r1", "Lo-fi beats to relax", "Other Channel")))
+        assertEquals("r2", ranked.videos.first().id)
+        assertEquals("r1", ranked.videos.last().id)
+    }
+
+    @Test
+    fun topicWordsMatchAcrossTitles() {
+        val current = ytVideo("cur", "Peaceful Chill Playlist", "Morning Serenity")
+        val related = listOf(
+            ytVideo("r1", "Unrelated football highlights", "Sports"),
+            ytVideo("r2", "Peaceful acoustic love songs", "Acoustic Daily"),
+        )
+        val watched = ytVideo("a1", "Peaceful Chill Playlist", "Morning Serenity")
+        val ranked = rankRelated(current, related, listOf(watched))
+        assertEquals("r2", ranked.videos.first().id)
+        assertEquals("a1", ranked.becauseVideo?.id)
+    }
 }

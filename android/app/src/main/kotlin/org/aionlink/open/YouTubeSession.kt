@@ -376,6 +376,21 @@ object YouTubeSession {
     fun clearSearchHistory() = YouTubeLibrary.clearHistory()
     fun recordSearch(query: String) = YouTubeLibrary.addSearch(query)
 
+    // Watch history (build 65): a video counts as watched once it starts
+    // playing here — the local-only basis for history-based suggestions.
+    fun watchHistory(): List<YtVideo> = YouTubeLibrary.watchHistory()
+    fun clearWatchHistory() = YouTubeLibrary.clearWatchHistory()
+
+    /**
+     * The playing video's related list, re-ranked with the local watch
+     * history ([rankRelated]): same-channel / same-topic videos the driver
+     * has watched before float up, already-watched videos sink to the
+     * end, and [RankedRelated.becauseVideo] names the watched video the
+     * top section leans on (null when the history matches nothing).
+     */
+    fun rankedRelated(video: YtVideo, details: YtDetails): RankedRelated =
+        rankRelated(video, details.related, YouTubeLibrary.watchHistory())
+
     fun playVideo(context: Context, video: YtVideo, onError: (String) -> Unit) {
         val exo = ensurePlayer(context.applicationContext)
         // One source at a time (the same audio-focus rule as radio): a YouTube
@@ -409,6 +424,10 @@ object YouTubeSession {
             currentSources = sources
             applyDashTrackCap(exo, sources)
             currentVideo = video
+            // Build 65: a video counts as watched once it starts playing —
+            // the local watch history that ranks "Up next" like the official
+            // app's history-based suggestions (on this phone only).
+            YouTubeLibrary.recordWatched(video)
             exo.setMediaSource(buildSource(context.applicationContext, sources))
             exo.prepare()
             exo.setPlaybackParameters(PlaybackParameters(playbackSpeed))

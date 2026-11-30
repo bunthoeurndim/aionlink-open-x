@@ -168,6 +168,22 @@ object AppsWebView {
      * overview and zoomed it to fit, which misaligned the tiles (white gaps, map
      * shifted down-right) — both are off now, so the page lays out at the view's
      * own CSS width, 1:1 with the dashboard's design rect.
+     *
+     * Build 65: the desktop agent did not end the sign-in trouble — Google
+     * detects the embedded WebView (its X-Requested-With header names the
+     * app) and redirects the full page to its sign-in page
+     * (accounts.google.com), with no way back from inside Google's page.
+     * This client refuses that navigation ([isGoogleLoginUrl]) and bounces
+     * back to the last good Maps URL; a redirect is caught in onPageStarted
+     * as well as shouldOverrideUrlLoading, because a server redirect does
+     * not always go through the latter. If Google keeps pushing sign-in
+     * for the same page (3 bounces), the view falls back to the keyless
+     * embed centred on the same place — the embed never demands sign-in
+     * (verified v0.6.3) — rather than trapping the driver on a login page
+     * she cannot use. The way back is the native "‹ Back" button the hosts
+     * show while GNav is up (plus Android back in the preview, plus the
+     * rail) — all of them tell the dashboard page to go Home, so the page
+     * and the native view can never disagree about GNav being open.
      */
     fun createGnavWebView(context: Context): WebView {
         mobileAgent = WebSettings.getDefaultUserAgent(context)
@@ -180,8 +196,36 @@ object AppsWebView {
             settings.builtInZoomControls = false
             settings.userAgentString = DESKTOP_USER_AGENT
             webViewClient = object : WebViewClient() {
+                /** Last Maps URL that loaded without a sign-in push. */
+                var lastGoodUrl: String? = null
+                /** Consecutive sign-in bounces for the current page. */
+                var loginBounces = 0
+
+                /** Refuse the sign-in page; bounce back to the map. */
+                private fun bounceFromLogin(view: WebView): Boolean {
+                    loginBounces++
+                    if (loginBounces >= 3) {
+                        // Google will not serve this page to this WebView
+                        // without sign-in: fall back to the keyless embed
+                        // centred on the same place, which never asks.
+                        loginBounces = 0
+                        val ll = lastGoodUrl?.let { extractLatLng(it) }
+                        val embed = if (ll != null) {
+                            "https://www.google.com/maps?q=${ll.first},${ll.second}&z=14&output=embed"
+                        } else {
+                            "https://www.google.com/maps?q=11.55,104.92&z=14&output=embed"
+                        }
+                        view.loadUrl(embed)
+                        return true
+                    }
+                    lastGoodUrl?.let { view.loadUrl(it) }
+                        ?: view.loadUrl("https://www.google.com/maps/@11.55,104.92,14z")
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url.toString()
+                    if (isGoogleLoginUrl(url)) return bounceFromLogin(view)
                     rewriteIntentUrl(url)?.let { view.loadUrl(it); return true }
                     // Maps-app links: rewrite into the web page, or swallow (store /
                     // phone links) — never let Google offer to open the Maps app.
@@ -197,6 +241,23 @@ object AppsWebView {
                     if (scheme != "http" && scheme != "https") return true
                     return false
                 }
+
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    val u = url ?: return
+                    if (isGoogleLoginUrl(u)) {
+                        // A server redirect: shouldOverrideUrlLoading may
+                        // never have seen it. Stop it and bounce back.
+                        view.stopLoading()
+                        bounceFromLogin(view)
+                        return
+                    }
+                    if (u.startsWith("https://www.google.com/maps") ||
+                        u.startsWith("https://google.com/maps")) {
+                        lastGoodUrl = u
+                        loginBounces = 0
+                    }
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
@@ -206,6 +267,17 @@ object AppsWebView {
                 }
             }
         }
+    }
+
+    /** "lat,lng" out of a Maps @lat,lng,zoom URL (or a q=lat,lng search), or null. */
+    private fun extractLatLng(url: String): Pair<Double, Double>? {
+        return runCatching {
+            val at = Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(url)
+            if (at != null) return at.groupValues[1].toDouble() to at.groupValues[2].toDouble()
+            val q = Regex("[?&]q=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(url)
+            if (q != null) return q.groupValues[1].toDouble() to q.groupValues[2].toDouble()
+            null
+        }.getOrNull()
     }
 
     /** Load the web dashboard (from the local server when it is up). */

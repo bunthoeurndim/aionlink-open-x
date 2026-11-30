@@ -85,14 +85,30 @@ class CarInfoListener : NotificationListenerService() {
          * that call is fire-and-forget and many media apps leave the base callback
          * a no-op, so the tap silently did nothing while the dashboard reported
          * success.
+         *
+         * Build 65, why the build-63 walk still failed on YT Music: the walk
+         * needed the CURRENT row to step from, and YT Music often reports
+         * neither an active queue id nor a media id the queue recognises, so
+         * [currentQueueIndex] returned null and the walk gave up before its
+         * first step; and its fixed 150 ms settle was shorter than YT Music's
+         * async session update, so steps were issued against a stale active
+         * row and the bounded walk ran out. Now the page passes the row it
+         * rendered as playing ([currentHint]), the walk waits for each step
+         * to land before issuing the next, and when the session still will
+         * not move, the tap falls back to opening that track in YT Music
+         * itself (last resort — the media id is the video id, so the app
+         * opens straight onto the track and the dashboard session follows
+         * it). A tap that does nothing except a toast is not acceptable.
          */
-        fun playQueueIndex(index: Int): Boolean {
+        fun playQueueIndex(index: Int): Boolean = playQueueIndex(index, -1, null)
+
+        fun playQueueIndex(index: Int, currentHint: Int, context: Context?): Boolean {
             val c = controller ?: return false
             val items = c.queue ?: return false
             if (index !in items.indices) return false
             val actions = c.playbackState?.actions ?: 0L
             val mediaId = items[index].description?.mediaId
-            return try {
+            val played = try {
                 when (queueJumpStrategy(actions, !mediaId.isNullOrBlank())) {
                     QueueJump.SKIP_TO_QUEUE_ITEM -> {
                         c.transportControls.skipToQueueItem(items[index].queueId)
@@ -102,22 +118,49 @@ class CarInfoListener : NotificationListenerService() {
                         c.transportControls.playFromMediaId(mediaId, null)
                         true
                     }
-                    QueueJump.NO_JUMP -> stepQueueTo(c, index)
+                    QueueJump.NO_JUMP -> stepQueueTo(c, index, currentHint)
                 }
+            } catch (_: Exception) { false }
+            if (played) return true
+            // Last resort: the session will not move to the row at all. Open
+            // that track in YT Music itself (the row's media id is the video
+            // id) — the app plays it and the dashboard media session follows
+            // the new track, so the tap still plays what she tapped.
+            if (context != null && !mediaId.isNullOrBlank() && isYouTubeVideoId(mediaId)) {
+                return openTrackInYouTubeMusic(context, mediaId)
+            }
+            return false
+        }
+
+        /** Open a track in the YT Music app, straight onto that video id. */
+        private fun openTrackInYouTubeMusic(context: Context, videoId: String): Boolean {
+            return try {
+                val intent = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://music.youtube.com/watch?v=$videoId"),
+                ).apply {
+                    setPackage("com.google.android.apps.youtube.music")
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
             } catch (_: Exception) { false }
         }
 
         /**
          * Walk the queue with Next/Prev until the tapped row is current. Each step
-         * is verified against the session's live active row (re-read after a short
-         * settle), the target is re-located by queue id every step (a live queue
-         * can shift under us), and the walk stops honestly — false — when the
-         * session ignores a skip, the target leaves the queue, or the bounded step
-         * count runs out. Runs on the bridge thread (not the UI thread), so the
-         * short sleeps cannot ANR the app; the page's queue tap waits at most
-         * ~1.5 s for the answer.
+         * is verified against the session's live active row: after issuing a skip
+         * the walk WAITS for the active row to change (polling up to ~800 ms —
+         * YT Music updates its session asynchronously, and the old fixed
+         * 150 ms settle was shorter than that update, so steps were issued
+         * against a stale row and the walk ran out) and only then counts the
+         * step; a step that never lands ends the walk honestly. The start row
+         * comes from the session when it says, else from the page's hint
+         * ([resolveQueueStart]); the target is re-located by queue id every
+         * step (a live queue can shift under us). Runs on the bridge thread
+         * (not the UI thread), so the waits cannot ANR the app.
          */
-        private fun stepQueueTo(c: MediaController, targetIndex: Int): Boolean {
+        private fun stepQueueTo(c: MediaController, targetIndex: Int, currentHint: Int): Boolean {
             var items = c.queue ?: return false
             if (targetIndex !in items.indices) return false
             val targetQueueId = items[targetIndex].queueId
@@ -126,21 +169,39 @@ class CarInfoListener : NotificationListenerService() {
                 items = c.queue ?: return false
                 val target = items.indexOfFirst { it.queueId == targetQueueId }
                 if (target < 0) return false
-                val current = currentQueueIndex(c) ?: return false
-                if (current == target) return true
-                val plan = queueStepPlan(c.playbackState?.actions ?: 0L, current, target) ?: return false
+                val start = resolveQueueStart(currentQueueIndex(c), currentHint) ?: return false
+                if (start == target) return true
+                val plan = queueStepPlan(c.playbackState?.actions ?: 0L, start, target) ?: return false
                 if (plan.first == QueueStep.NEXT) c.transportControls.skipToNext()
                 else c.transportControls.skipToPrevious()
+                // Wait for the step to land: the active row must move off
+                // `start` (toward the target) before the next step is issued.
+                if (!waitForRowChange(c, start)) return false
                 steps++
-                try { Thread.sleep(QUEUE_STEP_DELAY_MS) } catch (_: InterruptedException) { return false }
             }
             items = c.queue ?: return false
             val target = items.indexOfFirst { it.queueId == targetQueueId }
             if (target < 0) return false
-            return currentQueueIndex(c) == target
+            return resolveQueueStart(currentQueueIndex(c), currentHint) == target
         }
 
-        /** The session's current row: active queue id first, current track's media id second. */
+        /** Poll (100 ms, up to ~800 ms) until the session's active row leaves [from]. */
+        private fun waitForRowChange(c: MediaController, from: Int): Boolean {
+            repeat(8) {
+                try { Thread.sleep(100) } catch (_: InterruptedException) { return false }
+                val now = currentQueueIndex(c)
+                if (now != null && now != from) return true
+            }
+            return false
+        }
+
+        /**
+         * The session's current row: active queue id first, current track's
+         * media id second, and — build 65 — the current track's TITLE third:
+         * YT Music often reports neither an id the queue recognises, while
+         * its metadata title does match the row (the page renders the same
+         * queue, so the title is a real signal, not a guess).
+         */
         private fun currentQueueIndex(c: MediaController): Int? {
             val items = c.queue ?: return null
             val activeId = c.playbackState?.activeQueueItemId ?: -1L
@@ -151,6 +212,13 @@ class CarInfoListener : NotificationListenerService() {
             val currentMediaId = c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
             if (!currentMediaId.isNullOrBlank()) {
                 val i = items.indexOfFirst { it.description?.mediaId == currentMediaId }
+                if (i >= 0) return i
+            }
+            val currentTitle = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            if (!currentTitle.isNullOrBlank()) {
+                val i = items.indexOfFirst {
+                    it.description?.title?.toString()?.trim()?.equals(currentTitle.trim(), ignoreCase = true) == true
+                }
                 if (i >= 0) return i
             }
             return null

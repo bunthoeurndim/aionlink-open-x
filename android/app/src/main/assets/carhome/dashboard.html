@@ -2202,12 +2202,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var m=PhoneBridge.getMedia();
       return { queue:[{ title:m.title||'', artist:m.artist||'', durationSec:m.durationSec||0 }], index:0 };
     },
-    playIndex: function(i){
+    playIndex: function(i, currentHint){
       /* The native answer IS the answer: a void return used to read as
          "nothing happened" for every queue tap, and the old wrapper made
          it worse by returning true unconditionally. False means the phone's
-         media app will not let the dashboard pick that track. */
-      if (nativeBridge && nativeBridge.mediaPlayIndex){ try { return !!nativeBridge.mediaPlayIndex(i); } catch(e){} }
+         media app will not let the dashboard pick that track.
+         Build 65: [currentHint] is the row this page rendered as playing
+         — the walk's start row when the session itself will not say which
+         row is current (YT Music). */
+      if (nativeBridge && nativeBridge.mediaPlayIndex){ try { return !!nativeBridge.mediaPlayIndex(i, (typeof currentHint==='number')? currentHint : -1); } catch(e){} }
       return false;
     },
     getCalls: function(){
@@ -2555,10 +2558,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     gnavRefreshBottom();
   }
   function hideGNav(){
-    /* Only tell the native side when the view is actually open:
-       closeAllScreens() runs on every rail tap, and a redundant
-       gnavHide() on every switch is noise (build 63). */
-    if(!document.body.classList.contains('gnav-open')) return;
+    /* Build 65: ALWAYS tell the native side, even when this page's own
+       'gnav-open' class is already gone — the class and the native view
+       can disagree (Android back hid the view without telling the page,
+       or a fit re-send re-showed it), and a native view this page thinks
+       is closed stays on top of every other menu. The native hide is
+       idempotent, so the redundant call is harmless. */
     $('gnavScreen').hidden=true;
     document.body.classList.remove('gnav-open');
     document.body.classList.remove('gnav-native');
@@ -2755,10 +2760,16 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      next rail tap — the pill stays hidden on a screen the page still
      thinks is YouTube, which is the correct state for that screen. */
   function hideYouTubeScreen(){
-    /* Only tell the native side when the view is actually open:
-       onRailTap runs this on every non-YouTube tap, and a redundant
-       ytHide() on every switch is noise (build 63). */
-    if(!document.body.classList.contains('yt-open')) return;
+    /* Build 65: ALWAYS tell the native side, even when this page's own
+       'yt-open' class is already gone — the class and the native view
+       can disagree (Android back hid the view without telling the page,
+       or a fit re-send re-showed it after the class was dropped), and a
+       native view this page thinks is closed stays on top of every
+       other menu — including its own settings dialogs, which are
+       window-level and outlive the view. The native hide is idempotent
+       (StageOverlay) and the view's own hide() dismisses its dialogs, so
+       the redundant call is harmless. Audio keeps playing: hiding the
+       view never stops the session. */
     document.body.classList.remove('yt-open');
     PhoneBridge.ytHide();
   }
@@ -3478,7 +3489,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     Array.prototype.forEach.call($('queueList').querySelectorAll('[data-qidx]'), function(b){
       b.addEventListener('click', function(){
         var i=parseInt(b.getAttribute('data-qidx'), 10);
-        if(PhoneBridge.playIndex(i)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        if(PhoneBridge.playIndex(i, q.index)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
         else toast('The phone can\'t start a queue item from here yet');
       });
     });
@@ -3815,6 +3826,27 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var src=map.getSource('nightmap-loc');
     if(src) src.setData({type:'Feature', geometry:{type:'Point', coordinates:[lng, lat]}, properties:{}});
   }
+  /* Build 65 — follow mode: the Home map follows the phone while driving.
+     The 1 s GPS tick used to move only the blue dot, so the dot drove off
+     the edge of the screen and the map never came back to it. Follow is ON
+     by default: when the fix has moved ~120 m from the map's centre, the
+     map eases back onto it (zoom and bearing untouched — follow never
+     fights the driver's zoom). Dragging or rotating the map by hand pauses
+     follow so the driver can look around; the centre button (or tapping
+     it again) resumes it. While Ferrostar is navigating, Ferrostar owns
+     the camera and the page does not fight it. */
+  var followMode=true;
+  var navigating=false;
+  function followTick(){
+    if(!followMode || navigating || !mapReady || !map) return;
+    var ll=currentLatLng();
+    if(!ll[0] || !ll[1]) return;
+    try{
+      var c=map.getCenter();
+      var dLat=Math.abs(c.lat-ll[0]), dLng=Math.abs(c.lng-ll[1]);
+      if(dLat+dLng > 0.0011){ map.easeTo({center:[ll[1], ll[0]], duration:500}); }
+    }catch(e){}
+  }
   function updateLocMarker(){
     var ll=currentLatLng();
     setLocSource(ll[0], ll[1]);
@@ -3822,12 +3854,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var loc=PhoneBridge.getLocation();
       window.FerrostarNav.setLocation(ll[0], ll[1], loc && loc.speedKmh ? loc.speedKmh : 0);
     }
+    followTick();
   }
   /* GPS dot + Ferrostar location, once a second while the map is live. */
   setInterval(function(){ if(mapReady){ updateLocMarker(); checkOsrmArrival(); } }, 1000);
   function centerOnLocation(){
     var ll=currentLatLng();
     if(!mapReady || !map) return;
+    followMode=true;
     map.flyTo({center:[ll[1], ll[0]], zoom:Math.max(map.getZoom(), 15), duration:800});
     updateLocMarker();
   }
@@ -3933,6 +3967,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function renderNavState(state){
     if(!state) return;
     if(state.Navigating){
+      navigating=true;
       var nav=state.Navigating;
       var vis=nav.visualInstruction;
       var text=vis && vis.primaryContent ? vis.primaryContent.text : '';
@@ -3945,6 +3980,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         text || 'Follow the route', '',
         fmtNavEta(eta)+(remain ? ' · '+fmtNavDist(remain) : '')+((legDest||navDest) ? ' · '+(legDest||navDest).name : ''));
     } else if(state.Complete){
+      navigating=false;
       /* Leg finished: drop the stop just reached from the trip, then
          start the next leg; only the final leg clears the route. */
       if(routeLegs && routeLegs.length>1){
@@ -3990,6 +4026,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     setBasemap(['road','sat','both'].indexOf(sv.mode)>=0 ? sv.mode : 'road');
     map.on('load', ensureMapLayers);
     map.on('styledata', ensureMapLayers);
+    /* Build 65 follow mode: a hand drag or a hand rotation pauses follow
+       so the driver can look around; the centre button resumes it. (A
+       programmatic move — follow's own easeTo, a flyTo — does not fire
+       dragstart/rotatestart, so follow never pauses itself.) */
+    map.on('dragstart', function(){ followMode=false; });
+    map.on('rotatestart', function(){ followMode=false; });
     map.on('rotate', function(){
       try{ bearing=map.getBearing()||0; if(bearing>359.5) bearing=0; }catch(e){}
       syncNeedle();
@@ -4103,6 +4145,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   function clearRoute(){
     routeActive=false; navDest=null; stops=[]; routesData=[]; activeRouteIdx=0; routeLegs=null; legDest=null;
+    navigating=false;
     $('maneuverCard').hidden=true;
     $('etaChip').hidden=true;
     $('etaTxt').textContent='';
@@ -6074,6 +6117,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     sessionSaved:function(){ try { return JSON.parse(localStorage.getItem('nightmap.session.v1')||'null'); } catch(e){ return null; } },
     saveSessionNow:saveSession,
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
+    followMode:function(){ return followMode; }, setFollowMode:function(v){ followMode=!!v; }, followTick:followTick,
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
     fitMode:function(){ return fitMode; }, setFitMode:setFitMode,

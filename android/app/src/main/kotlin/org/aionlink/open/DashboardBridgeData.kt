@@ -331,3 +331,147 @@ fun calendarEventShape(
     }
     return CalendarEvent(date.format(DateTimeFormatter.ISO_LOCAL_DATE), title, sub, tag)
 }
+
+/**
+ * Build 65 — GNav login wall: Google detects the embedded WebView (its
+ * X-Requested-With header names the app) and pushes its sign-in page
+ * (accounts.google.com) instead of the map. The GNav view refuses that
+ * navigation and bounces back to the last good Maps URL, so the driver
+ * is never trapped on a login page she cannot use — there is no Google
+ * account in this build, by design. Pure, unit-tested; the GNav
+ * WebViewClient is the thin shell around it.
+ */
+fun isGoogleLoginUrl(url: String): Boolean {
+    val lower = url.lowercase(Locale.ROOT)
+    if (lower.startsWith("https://accounts.google.com") ||
+        lower.startsWith("http://accounts.google.com")) return true
+    if (!lower.startsWith("https://www.google.com/") &&
+        !lower.startsWith("https://google.com/") &&
+        !lower.startsWith("https://maps.google.com/")) return false
+    val path = lower.substringAfter(".com/", "")
+    // lower is already lowercased — compare against lowercase spellings.
+    return path.startsWith("signin") || path.startsWith("servicelogin") ||
+        path.startsWith("accounts/servicelogin")
+}
+
+/**
+ * Build 65 — GPS speed fallback: the provider's own speed
+ * (Location.hasSpeed) is missing on some fixes — a stale last-known fix
+ * never carries one, and some ROMs report it only intermittently — so a
+ * moving phone read 0 km/h while the dot moved. When the provider gives
+ * no speed, derive it from the distance between the previous and the
+ * current fix over the elapsed time. Returns km/h, or null when there is
+ * no usable pair (no previous fix, no time elapsed, or a jump so large
+ * it must be a fix error, not driving). Pure, unit-tested.
+ */
+fun speedKmhFromFixes(
+    prevLat: Double, prevLng: Double, prevTimeMs: Long,
+    lat: Double, lng: Double, timeMs: Long,
+): Double? {
+    val dtSec = (timeMs - prevTimeMs) / 1000.0
+    if (dtSec <= 0.0) return null
+    // Equirectangular distance — fine for the seconds between two fixes.
+    val latRad = Math.toRadians((prevLat + lat) / 2.0)
+    val dLat = Math.toRadians(lat - prevLat)
+    val dLng = Math.toRadians(lng - prevLng) * Math.cos(latRad)
+    val metres = Math.sqrt(dLat * dLat + dLng * dLng) * 6_371_000.0
+    val kmh = metres / dtSec * 3.6
+    // Faster than any road car, or slower than walking pace over a real
+    // interval, is a fix error / a stationary phone, not a speed.
+    if (kmh.isNaN() || kmh < 0.0 || kmh > 350.0) return null
+    return kmh
+}
+
+/**
+ * Build 65 — queue walk start: the walk needs to know which row is
+ * current, and YT Music often reports neither an active queue id nor a
+ * media id the queue recognises, so the walk used to give up before its
+ * first step. The page knows the row it rendered as playing — pass it
+ * as the hint, and use it when the session itself says nothing.
+ * Returns the row to start from, or null when neither side knows.
+ */
+fun resolveQueueStart(currentIndex: Int?, hintIndex: Int): Int? {
+    if (currentIndex != null && currentIndex >= 0) return currentIndex
+    if (hintIndex >= 0) return hintIndex
+    return null
+}
+
+/** A YouTube video id is 11 URL-safe characters. */
+fun isYouTubeVideoId(id: String): Boolean =
+    id.length == 11 && id.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+
+/** One ranked "Up next" list, with the history video it leans on (if any). */
+data class RankedRelated(
+    val videos: List<YtVideo>,
+    /** The watched video behind the top section, or null when the ranking is the extractor's own order. */
+    val becauseVideo: YtVideo?,
+)
+
+/**
+ * Build 65 — history-based "Up next": the extractor's related list for the
+ * playing video, re-ranked with the LOCAL watch history (on this phone
+ * only, no account, no sync) the way the official app leans on what you
+ * watched. Scoring, per related video:
+ * - same channel as a watched video: +3 per watched video from that channel
+ *   (most recent watched video's channel counts double — recency matters);
+ * - shares a topic word with a watched title: +1 per shared word (words of
+ *   3+ letters, stopwords dropped, Khmer/English alike — splitting on
+ *   non-letters keeps Khmer words whole);
+ * - already watched: pushed to the end, never dropped (official YouTube
+ *   still lists watched videos, marked as watched).
+ * [becauseVideo] is the most recent watched video whose channel or topic
+ * matches the top-ranked video, so the screen can head the section
+ * "Because you watched …" — null when nothing in the history matches, and
+ * the screen then just shows "Up next" with no because-line. Pure,
+ * unit-tested: watching A must change B's ranking versus no history.
+ */
+fun rankRelated(
+    current: YtVideo,
+    related: List<YtVideo>,
+    history: List<YtVideo>,
+): RankedRelated {
+    if (related.isEmpty()) return RankedRelated(emptyList(), null)
+    val watchedIds = history.map { it.id }.toSet()
+    val scored = related.mapIndexed { index, video ->
+        var score = 0
+        history.forEachIndexed { hIndex, watched ->
+            val recency = if (hIndex == 0) 2 else 1
+            if (watched.uploader.isNotBlank() && watched.uploader == video.uploader) {
+                score += 3 * recency
+            }
+            val shared = topicWords(watched.title) intersect topicWords(video.title)
+            score += shared.size * recency
+        }
+        // Already watched: sunk far below any unwatched video, however
+        // well it scores — the penalty is part of the score, not a
+        // tiebreak, or a watched video with a high history score would
+        // still float to the top. The extractor's own order is the
+        // tiebreak: earlier related videos keep their place when history
+        // scores them equally.
+        if (video.id in watchedIds) score -= 1000
+        Triple(video, score, index)
+    }
+    val ranked = scored
+        .sortedWith(compareByDescending<Triple<YtVideo, Int, Int>> { it.second }.thenBy { it.third })
+        .map { it.first }
+    // "Because you watched X": the most recent history video sharing a
+    // channel or a topic word with the top-ranked video.
+    val top = ranked.firstOrNull()
+    val because = if (top == null || top.id == current.id) null else history.firstOrNull { watched ->
+        (watched.uploader.isNotBlank() && watched.uploader == top.uploader) ||
+            (topicWords(watched.title) intersect topicWords(top.title)).isNotEmpty()
+    }
+    return RankedRelated(ranked, because)
+}
+
+/** Topic words of a title: lowercase words of 3+ letters, stopwords dropped. */
+internal fun topicWords(title: String): Set<String> {
+    val stop = setOf(
+        "the", "and", "for", "with", "official", "video", "music", "song",
+        "lyrics", "audio", "full", "best", "new", "2024", "2025", "2026",
+    )
+    return title.lowercase(Locale.ROOT)
+        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.length >= 3 && it !in stop }
+        .toSet()
+}

@@ -37,6 +37,11 @@ class AppsPreviewActivity : ComponentActivity() {
     private var gnavView: WebView? = null
     private var gnavOverlay: StageOverlay? = null
     private var gnavUrl: String? = null
+    /** Build 65 — the way back from GNav (same pill as the car host): a
+     * small "‹ Back" at the bottom-left of the GNav rect, shown only while
+     * GNav is up. Google's own page has no back button, and its sign-in
+     * page had none either. Tapping it tells the page to go Home. */
+    private var gnavBackButton: TextView? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -44,17 +49,15 @@ class AppsPreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // A native view up: back hides the topmost one (playback continues as
-                // audio for YouTube) instead of finishing the preview. The page
-                // still thinks the screen is open, but its fit() re-send dedupes
-                // on the unchanged rect, so the view stays hidden until the user
-                // re-opens the screen (forced re-send) or the fit moves.
-                if (youTubeOverlay?.isVisible == true) {
-                    hideYouTube()
-                    return
-                }
-                if (gnavOverlay?.isVisible == true) {
-                    gnavOverlay?.hide()
+                // Build 65: a native view up — back goes Home IN THE PAGE
+                // (railTap), so the page hides the view through the bridge
+                // and its own state stays in sync. The old code hid the
+                // native view directly, leaving the page thinking the
+                // screen was open — its next fit() re-send popped the view
+                // back up, and on GNav's login page there was no way back
+                // at all. Nothing open: back finishes the preview.
+                if (youTubeOverlay?.isVisible == true || gnavOverlay?.isVisible == true) {
+                    webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
                     return
                 }
                 this@AppsPreviewActivity.finish()
@@ -103,9 +106,21 @@ class AppsPreviewActivity : ComponentActivity() {
             },
             onHideYouTube = { runOnUiThread { hideYouTube() } },
             onShowGnav = { x, y, w, h, scale, stageX, stageY ->
-                runOnUiThread { gnavOverlay?.show(x, y, w, h, scale, stageX, stageY) }
+                runOnUiThread {
+                    gnavOverlay?.show(x, y, w, h, scale, stageX, stageY)
+                    val density = resources.displayMetrics.density
+                    val (mLeft, _) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
+                    val mBottom = ((stageY + (y + h) * scale) * density).toInt()
+                    gnavBackButton?.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        leftMargin = mLeft + dp(16)
+                        topMargin = (mBottom - dp(72)).coerceAtLeast(0)
+                    }
+                    gnavBackButton?.visibility = View.VISIBLE
+                }
             },
-            onHideGnav = { runOnUiThread { gnavOverlay?.hide() } },
+            onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
         )
         bridge = dashBridge
@@ -115,6 +130,19 @@ class AppsPreviewActivity : ComponentActivity() {
         webView = web
         root.addView(web)
         root.addView(gnavWebView)
+        gnavBackButton = TextView(this).apply {
+            text = "‹ Back"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(0xCC17181C.toInt()) }
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener {
+                webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
+            }
+        }.also { root.addView(it) }
         root.addView(ytView)
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"

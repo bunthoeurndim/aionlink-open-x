@@ -263,6 +263,25 @@ class YouTubeScreenView(
     private var descOpen = false
     private var inChannel = false
     private var suggestRunnable: Runnable? = null
+    /* Build 65: the Quality / Speed / Subtitles pickers are AlertDialogs —
+       window-level dialogs owned by the Activity, NOT children of this
+       view. Hiding the view used to leave an open picker on top of every
+       other menu (the view went GONE, the dialog stayed). Track the open
+       one and dismiss it in hide()/release(), and hide the PlayerView
+       controller too (its own settings popup is window-level as well). */
+    private var activeDialog: AlertDialog? = null
+    private fun showDialog(builder: AlertDialog.Builder): AlertDialog {
+        activeDialog?.dismiss()
+        val dialog = builder.create()
+        dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
+        activeDialog = dialog
+        dialog.show()
+        return dialog
+    }
+    private fun dismissActiveDialog() {
+        try { activeDialog?.dismiss() } catch (_: Exception) { }
+        activeDialog = null
+    }
     private lateinit var bodyRow: LinearLayout
     private lateinit var leftCol: LinearLayout
     private lateinit var rightCol: LinearLayout
@@ -579,13 +598,19 @@ class YouTubeScreenView(
         renderNowPlaying()
     }
 
-    /** Hide only — playback continues as audio; [show] resumes the video. */
+    /** Hide only — playback continues as audio; [show] resumes the video.
+     * Build 65: an open settings picker (Quality / Speed / Subtitles) is
+     * dismissed here, and the player controller hidden, so NOTHING visual
+     * from YouTube can linger on top of the next menu. */
     fun hide() {
+        dismissActiveDialog()
+        try { playerView.hideController() } catch (_: Exception) { }
         YouTubeSession.detachView(playerView)
         visibility = View.GONE
     }
 
     fun release() {
+        dismissActiveDialog()
         scope.cancel()
         YouTubeSession.detachView(playerView)
         YouTubeSession.release()
@@ -595,8 +620,34 @@ class YouTubeScreenView(
         trendingLoaded = true
         statusText.text = "Loading trending…"
         YouTubeSession.loadTrending(
-            onResult = { renderResults(it, "Trending") },
+            onResult = { renderResults(it, "Trending"); maybeShowRecommended() },
             onError = { statusText.text = "YouTube is unavailable right now (${it}). Try a search." },
+        )
+    }
+
+    /**
+     * Build 65 — history-based suggestions on the YouTube home: when the
+     * phone has a watch history, the most recent watched video's related
+     * videos (re-ranked with the history) go on top of Trending as
+     * "Recommended for you". With no history there is no section — the
+     * screen never fakes one. Skipped while a video is playing, so the
+     * details load cannot clobber the playing video's details.
+     */
+    private fun maybeShowRecommended() {
+        if (YouTubeSession.currentVideo != null) return
+        val last = YouTubeSession.watchHistory().firstOrNull() ?: return
+        YouTubeSession.loadDetails(last,
+            onResult = { details ->
+                // The user may have moved on (search, another video) since
+                // the call started — only prepend while Trending is showing.
+                if (rightHeader.text != "Trending") return@loadDetails
+                val ranked = YouTubeSession.rankedRelated(last, details)
+                val picks = ranked.videos.filter { it.id != last.id }.take(4)
+                if (picks.isEmpty()) return@loadDetails
+                resultsBox.addView(sectionLabel("Recommended for you"), 0)
+                picks.forEachIndexed { i, v -> resultsBox.addView(resultRow(v), i + 1) }
+            },
+            onError = { /* no recommendations — Trending stands on its own */ },
         )
     }
 
@@ -690,6 +741,32 @@ class YouTubeScreenView(
         statusText.text = "Saved on this phone — nothing leaves the device"
         val later = YouTubeSession.watchLaterVideos()
         val liked = YouTubeSession.likedVideos()
+        val history = YouTubeSession.watchHistory()
+        /* Build 65 — watch history, on this phone only: what she played,
+           most recent first. It is the basis for the history-based "Up
+           next" suggestions, and the screen says so when it is empty
+           instead of showing a blank list. */
+        resultsBox.addView(sectionLabel("Watch history"))
+        if (history.isEmpty()) {
+            resultsBox.addView(TextView(context).apply {
+                text = "No watch history yet — videos you play will appear here, and shape your recommendations."
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+        } else {
+            history.take(10).forEach { resultsBox.addView(resultRow(it)) }
+            resultsBox.addView(TextView(context).apply {
+                text = "Clear watch history"
+                textSize = 16f
+                setTextColor(Color.parseColor("#8AB4F8"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+                setOnClickListener {
+                    YouTubeSession.clearWatchHistory()
+                    showLibrary()
+                }
+            })
+        }
         if (later.isEmpty() && liked.isEmpty()) {
             resultsBox.addView(TextView(context).apply {
                 text = "Nothing saved yet — tap “+ Watch Later” or “Like” on a video."
@@ -831,12 +908,39 @@ class YouTubeScreenView(
         commentsHeader.text = "Comments"
         commentsHeader.visibility = View.VISIBLE
         // "Up next": the related videos take over the right column, and
-        // Next/Prev step through them.
+        // Next/Prev step through them. Build 65: the list is re-ranked with
+        // the LOCAL watch history (rankedRelated) — same-channel and
+        // same-topic videos she has watched before float up, already-watched
+        // videos sink to the end — and the section it leans on is headed
+        // "Because you watched …", the way the official app's history-based
+        // suggestions read. With no matching history there is no
+        // because-line, just "Up next".
         if (details.related.isNotEmpty()) {
-            YouTubeSession.currentList = details.related
+            val ranked = YouTubeSession.rankedRelated(video, details)
+            YouTubeSession.currentList = ranked.videos
             rightHeader.text = "Up next"
             resultsBox.removeAllViews()
-            details.related.forEach { resultsBox.addView(resultRow(it)) }
+            val because = ranked.becauseVideo
+            if (because != null) {
+                val becauseRows = ranked.videos.filter { v ->
+                    v.id != video.id &&
+                        (v.uploader.isNotBlank() && v.uploader == because.uploader ||
+                            (topicWords(v.title) intersect topicWords(because.title)).isNotEmpty())
+                }
+                if (becauseRows.isNotEmpty()) {
+                    resultsBox.addView(sectionLabel("Because you watched “${because.title}”"))
+                    becauseRows.take(5).forEach { resultsBox.addView(resultRow(it)) }
+                    val rest = ranked.videos.filter { it !in becauseRows }
+                    if (rest.isNotEmpty()) {
+                        resultsBox.addView(sectionLabel("More like this"))
+                        rest.forEach { resultsBox.addView(resultRow(it)) }
+                    }
+                } else {
+                    ranked.videos.forEach { resultsBox.addView(resultRow(it)) }
+                }
+            } else {
+                ranked.videos.forEach { resultsBox.addView(resultRow(it)) }
+            }
         }
         refreshTransport()
     }
@@ -907,7 +1011,7 @@ class YouTubeScreenView(
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .let { showDialog(it) }
     }
 
     private fun speedLabel(speed: Float): String =
@@ -925,7 +1029,7 @@ class YouTubeScreenView(
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .let { showDialog(it) }
     }
 
     private fun toggleComments() {
@@ -1100,7 +1204,7 @@ class YouTubeScreenView(
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .let { showDialog(it) }
     }
 
     private fun toast(msg: String) {

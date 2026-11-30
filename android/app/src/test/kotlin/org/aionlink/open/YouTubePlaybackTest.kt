@@ -449,4 +449,20 @@ class YouTubePlaybackTest {
         assertEquals(listOf("c", "a"), capped)
         assertEquals(listOf("a"), YouTubeLibrary.pushHistory(listOf("a"), "   "))
     }
+
+    @Test
+    fun watchHistoryPrependsDedupesAndCaps() {
+        val a = sampleVideo("a")
+        val b = sampleVideo("b")
+        var history = YouTubeLibrary.pushWatched(emptyList(), a)
+        assertEquals(listOf("a"), history.map { it.id })
+        history = YouTubeLibrary.pushWatched(history, b)
+        assertEquals(listOf("b", "a"), history.map { it.id })
+        // Re-watching moves it back to the front, no duplicate.
+        history = YouTubeLibrary.pushWatched(history, a)
+        assertEquals(listOf("a", "b"), history.map { it.id })
+        val capped = YouTubeLibrary.pushWatched(listOf(a, b), sampleVideo("c"), max = 2)
+        assertEquals(listOf("c", "a"), capped.map { it.id })
+        assertEquals(listOf(a), YouTubeLibrary.pushWatched(listOf(a), sampleVideo("")))
+    }
 }

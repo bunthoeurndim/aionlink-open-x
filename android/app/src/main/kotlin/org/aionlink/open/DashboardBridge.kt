@@ -71,8 +71,15 @@ class DashboardBridge(
     private val appContext = context.applicationContext
 
     @Volatile private var lastLocation: Location? = null
+    /** Previous fix, for the computed-speed fallback when the provider reports no speed. */
+    @Volatile private var prevLocation: Location? = null
+    @Volatile private var prevLocationTimeMs: Long = 0L
     private val locationManager = appContext.getSystemService(LocationManager::class.java)
-    private val locationListener = LocationListener { location -> lastLocation = location }
+    private val locationListener = LocationListener { location ->
+        prevLocation = lastLocation
+        prevLocationTimeMs = lastLocation?.time ?: 0L
+        lastLocation = location
+    }
 
     /** Phone GPS speed for the gauge. Start with the dashboard, stop with it. */
     fun start() {
@@ -143,14 +150,31 @@ class DashboardBridge(
             .toString()
     }
 
-    /** GPS speed in km/h; -1 when the location permission is not granted. */
+    /**
+     * GPS speed in km/h; -1 when the location permission is not granted.
+     * Build 65: the provider's own speed is missing on some fixes (a stale
+     * last-known fix never carries one, and some ROMs report it only
+     * intermittently), so a moving phone read 0 km/h while the dot moved.
+     * When the provider gives no speed, derive it from the distance
+     * between the previous and the current fix ([speedKmhFromFixes]).
+     */
     @JavascriptInterface
     fun getLocation(): String {
         if (!hasLocationPermission()) {
             return JSONObject().put("speedKmh", -1).put("lat", 0.0).put("lng", 0.0).put("place", "").toString()
         }
         val loc = lastLocation
-        val speedKmh = if (loc?.hasSpeed() == true) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else 0
+        val speedKmh = when {
+            loc?.hasSpeed() == true -> (loc.speed * 3.6f).toInt().coerceAtLeast(0)
+            loc != null && prevLocation != null -> {
+                val derived = speedKmhFromFixes(
+                    prevLocation!!.latitude, prevLocation!!.longitude, prevLocationTimeMs,
+                    loc.latitude, loc.longitude, loc.time,
+                )
+                derived?.toInt()?.coerceAtLeast(0) ?: 0
+            }
+            else -> 0
+        }
         val place = when {
             loc == null -> ""
             kotlin.math.abs(loc.latitude - 11.55) < 0.5 && kotlin.math.abs(loc.longitude - 104.92) < 0.5 -> "Phnom Penh"
@@ -187,8 +211,14 @@ class DashboardBridge(
      * the answer, so a void return used to read as "nothing happened" for every
      * queue tap (the same void-returns-false trap [dial] had below).
      */
+    /** Queue tap: play the row at [i]. [currentHint] is the row the page
+     * rendered as playing — the walk's start row when the session itself
+     * will not say which row is current (YT Music, build 65). */
+    @JavascriptInterface fun mediaPlayIndex(i: Int): Boolean = mediaPlayIndex(i, -1)
+
     @JavascriptInterface
-    fun mediaPlayIndex(i: Int): Boolean = CarInfoListener.playQueueIndex(i)
+    fun mediaPlayIndex(i: Int, currentHint: Int): Boolean =
+        CarInfoListener.playQueueIndex(i, currentHint, appContext)
 
     /**
      * Recent phone notifications, newest first: [{id, app, pkg, sender, text, when}].
