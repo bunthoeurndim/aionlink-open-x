@@ -1,6 +1,7 @@
 package org.aionlink.open
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -31,6 +32,21 @@ class AppsPreviewActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var bridge: DashboardBridge? = null
     private var homeOverlay: TextView? = null
+    private var youTubeView: YouTubeScreenView? = null
+    private var youTubeOverlay: StageOverlay? = null
+    /** Build 67: the last rect the page passed for YouTube, and whether it
+     * is fullscreen — same pattern as the car host (see
+     * setYouTubeFullscreen). */
+    private var lastYtPlacement: StageOverlay.Placement? = null
+    private var ytFullscreen = false
+    private var gnavView: WebView? = null
+    private var gnavOverlay: StageOverlay? = null
+    private var gnavUrl: String? = null
+    /** Build 65 — the way back from GNav (same pill as the car host): a
+     * small "‹ Back" at the bottom-left of the GNav rect, shown only while
+     * GNav is up. Google's own page has no back button, and its sign-in
+     * page had none either. Tapping it tells the page to go Home. */
+    private var gnavBackButton: TextView? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -38,6 +54,23 @@ class AppsPreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // Build 65: a native view up — back goes Home IN THE PAGE
+                // (railTap), so the page hides the view through the bridge
+                // and its own state stays in sync. The old code hid the
+                // native view directly, leaving the page thinking the
+                // screen was open — its next fit() re-send popped the view
+                // back up, and on GNav's login page there was no way back
+                // at all. Nothing open: back finishes the preview.
+                if (youTubeView?.isFullscreen == true) {
+                    // Build 67: back exits fullscreen first (official-app
+                    // behaviour) — only a second back leaves the screen.
+                    youTubeView?.exitFullscreen()
+                    return
+                }
+                if (youTubeOverlay?.isVisible == true || gnavOverlay?.isVisible == true) {
+                    webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
+                    return
+                }
                 this@AppsPreviewActivity.finish()
             }
         })
@@ -51,6 +84,35 @@ class AppsPreviewActivity : ComponentActivity() {
             setBackgroundColor(0xFF0B0F14.toInt())
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        // Native YouTube screen (branch feature/native-youtube): embedded in the
+        // dashboard's fitted stage by [youTubeOverlay] from the rect the page passes
+        // (same inset as the car — right of the rail, below the top chrome — inside
+        // the 1920x960 stage). There is no back button on the screen: it already
+        // sits inside the dashboard, and the rail beside it is the way back.
+        // The YouTube screen is a landscape two-pane layout, so showing it also
+        // holds the preview in sensor-landscape (see showYouTube/hideYouTube).
+        val ytView = YouTubeScreenView(this).apply {
+            visibility = View.GONE
+            // Build 67: fullscreen expands the view to the whole screen
+            // (see setYouTubeFullscreen) — same pattern as the car host.
+            onFullscreenChanged = { full -> runOnUiThread { setYouTubeFullscreen(full) } }
+            // Build 70 — the header's EN / ខ្មែរ toggle asks the page to
+            // switch language (the page persists it and notifies this
+            // screen back through onLanguageChanged).
+            onRequestLanguageChange = { lang ->
+                runOnUiThread { webView?.evaluateJavascript("setLang('$lang')", null) }
+            }
+        }
+        youTubeView = ytView
+        youTubeOverlay = StageOverlay(ytView,
+            onShow = { ytView.show() }, onHide = { ytView.hide() })
+        // GNav's own WebView (build 61): the full Google Maps page, no bridge,
+        // below the YouTube view in z-order; positioned by [gnavOverlay].
+        val gnavWebView = AppsWebView.createGnavWebView(this).apply {
+            visibility = View.GONE
+        }
+        gnavView = gnavWebView
+        gnavOverlay = StageOverlay(gnavWebView)
         val dashBridge = DashboardBridge(
             this,
             isPreviewMode = true,
@@ -59,6 +121,28 @@ class AppsPreviewActivity : ComponentActivity() {
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }
                 homeOverlay?.visibility = View.VISIBLE
             },
+            onShowYouTube = { x, y, w, h, scale, stageX, stageY ->
+                runOnUiThread { showYouTube(x, y, w, h, scale, stageX, stageY) }
+            },
+            onHideYouTube = { runOnUiThread { hideYouTube() } },
+            onShowGnav = { x, y, w, h, scale, stageX, stageY ->
+                runOnUiThread {
+                    gnavOverlay?.show(x, y, w, h, scale, stageX, stageY)
+                    val density = resources.displayMetrics.density
+                    val (mLeft, _) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
+                    val mBottom = ((stageY + (y + h) * scale) * density).toInt()
+                    gnavBackButton?.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        leftMargin = mLeft + dp(16)
+                        topMargin = (mBottom - dp(72)).coerceAtLeast(0)
+                    }
+                    gnavBackButton?.visibility = View.VISIBLE
+                }
+            },
+            onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
+            onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
+            onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
         )
         bridge = dashBridge
         val web = AppsWebView.createDashboard(this, dashBridge).apply {
@@ -66,6 +150,21 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         webView = web
         root.addView(web)
+        root.addView(gnavWebView)
+        gnavBackButton = TextView(this).apply {
+            text = "‹ Back"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(0xCC17181C.toInt()) }
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener {
+                webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
+            }
+        }.also { root.addView(it) }
+        root.addView(ytView)
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"
             textSize = 22f
@@ -88,12 +187,99 @@ class AppsPreviewActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    /** Load a GNav URL, unless the view already shows it (same rule as the car
+     * host: re-showing GNav must not yank the user back to the page's start). */
+    private fun navigateGnav(url: String) {
+        if (gnavUrl == url) return
+        gnavUrl = url
+        gnavView?.loadUrl(url)
+    }
+
+    /**
+     * Show the native YouTube screen (embedded in the stage at the rect the page
+     * passes) and hold the preview in landscape while it is up — the screen lays
+     * out two-pane (player left, results right) in landscape, and the player is
+     * unusable squashed into a portrait phone. SENSOR_LANDSCAPE still lets the user
+     * flip between the two landscape orientations. The orientation hold is set only
+     * on the hidden -> visible transition: a mere reposition (rotation, rail-style
+     * change) must not re-request it. Restored on hide. NOTE: this only works
+     * without losing the WebView/YouTube view if the activity handles rotation
+     * itself — the manifest needs
+     * android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+     * on this activity, otherwise requesting landscape recreates the activity,
+     * reloads the WebView and drops the YouTube view (audio survives: the
+     * session is a shared object).
+     */
+    private fun showYouTube(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        val wasVisible = youTubeOverlay?.isVisible == true
+        lastYtPlacement = StageOverlay.Placement(x, y, w, h, scale, stageX, stageY)
+        // Build 67: a fit() re-send while fullscreen re-applies the
+        // fullscreen rect instead of shrinking the view back.
+        if (ytFullscreen) setYouTubeFullscreen(true)
+        else youTubeOverlay?.show(x, y, w, h, scale, stageX, stageY)
+        if (!wasVisible) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    private fun hideYouTube() {
+        ytFullscreen = false
+        youTubeOverlay?.hide()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    /**
+     * Build 67: true fullscreen covers the WHOLE phone screen. Same
+     * derivation as the car host: the YouTube rect is the standalone
+     * full-stage rect right of the rail (x = rail width, y = 0), so the
+     * stage is x + w wide and h tall, at the same fit scale and origin.
+     * Exit restores the page's rect. A no-op while YouTube is hidden.
+     */
+    private fun setYouTubeFullscreen(full: Boolean) {
+        ytFullscreen = full
+        if (youTubeOverlay?.isVisible != true) return
+        val last = lastYtPlacement ?: return
+        if (full) {
+            youTubeOverlay?.show(0.0, 0.0, last.x + last.w, last.h, last.scale, last.stageX, last.stageY)
+        } else {
+            youTubeOverlay?.show(last.x, last.y, last.w, last.h, last.scale, last.stageX, last.stageY)
+        }
+    }
+
     override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }
+
+    override fun onStart() {
+        super.onStart()
+        // Build 64: returning to the app clears the background state — the
+        // video stays paused where it stopped until she presses play
+        // (nothing auto-resumes).
+        YouTubeSession.onAppForegrounded()
+    }
 
     override fun onPause() { bridge?.stop(); webView?.onPause(); super.onPause() }
 
+    override fun onStop() {
+        // Build 64: minimizing / switching away / screen off stops YouTube
+        // audio. Hiding the YouTube screen for another menu does NOT go
+        // through here (the activity stays visible), so audio keeps
+        // playing inside the dashboard, as before.
+        YouTubeSession.pauseOnAppBackground()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         bridge?.stop()
+        youTubeOverlay?.release()
+        gnavOverlay?.release()
+        gnavUrl = null
+        youTubeView?.release()
+        youTubeView = null
+        youTubeOverlay = null
+        gnavView?.let { gnav ->
+            gnav.stopLoading()
+            (gnav.parent as? ViewGroup)?.removeView(gnav)
+            gnav.destroy()
+        }
+        gnavView = null
+        gnavOverlay = null
         DashboardHttpServer.stop()
         webView?.let { web ->
             web.stopLoading()

@@ -181,22 +181,73 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun captureGranted(resultCode: Int, data: android.content.Intent?) {
         captureRequestPending = false
+        cancelCaptureNotification()
         if (resultCode != android.app.Activity.RESULT_OK || data == null) { event("Screen capture not authorized"); return }
         ProjectionService.start(getApplication(), resultCode, data)
         event("Screen capture authorized for this session; will be used after the receiver sends PLAY")
     }
 
-    /** Mirror mode needs a capture grant for video; dashboard video needs none, so this is
-     * mirror only. The system dialog still needs one tap every time (Android privacy gate);
-     * zero-tap auto-share is impossible. */
+    /**
+     * Build 66: ask for a capture grant at authentication, for mirror video
+     * AND for dashboard audio (dashboard video needs none, but its AionLink
+     * audio is playback capture). Lite needs none — its sound comes from the
+     * Open Headunit bridge. The system dialog still needs one tap per grant
+     * (Android privacy gate); zero-tap auto-share is impossible, and a
+     * stopped grant's token is dead, so the share is re-requested every
+     * connection. Exactly once per connection: the pending flag + timestamp
+     * emission, re-emitted from resumed() if the app was in the background,
+     * cleared on grant/deny/session end. When the app is in the background
+     * the dialog cannot launch, so a notification says so once instead of
+     * waiting silently.
+     */
     private fun requestCaptureIfNeeded() {
-        if (projection.quality.mode() != ProjectionMode.MIRROR || ProjectionService.projection != null) {
+        val audioPermitted = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Build 68: a projection that exists but was already consumed by a
+        // previous stream is NOT a grant — build 66 read `projection != null`
+        // here, so after auth destroyed a pre-started share (or a previous
+        // stream consumed it) the prompt was suppressed and no audio ever
+        // started. captureReady is false for a consumed/stale projection,
+        // so the system dialog is shown once for the fresh grant.
+        if (!captureNeeded(projection.quality.mode(), ProjectionService.captureReady, audioPermitted)) {
             captureRequestPending = false
+            cancelCaptureNotification()
             return
         }
         captureRequestPending = true
         mutableCaptureRequest.value = System.currentTimeMillis()
-        event("Mirror mode needs screen capture; opening the system dialog")
+        event("Screen capture needed for the car session; opening the system dialog")
+        if (!activityResumed) notifyCaptureNeeded()
+    }
+
+    /** One notification per capture request, opening the app so the system
+     * dialog can launch (it cannot launch while the app is in the background).
+     * Cancelled when the dialog is answered or the session ends. */
+    private fun notifyCaptureNeeded() {
+        if (captureNotified) return
+        val app = getApplication<Application>()
+        if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        captureNotified = true
+        val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(android.app.NotificationChannel(captureChannel, "Car sound",
+            android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = android.content.Intent(app, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = android.app.PendingIntent.getActivity(app, 0, open,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val notification = android.app.Notification.Builder(app, captureChannel)
+            .setContentTitle("Car sound needs one tap")
+            .setContentText("Tap to share the screen once — choose \"Entire screen\" so the sound follows")
+            .setSmallIcon(android.R.drawable.ic_menu_upload)
+            .setContentIntent(pending).setAutoCancel(true).build()
+        try { manager.notify(captureNotifyId, notification) } catch (_: SecurityException) { }
+    }
+
+    private fun cancelCaptureNotification() {
+        captureNotified = false
+        try { getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)?.cancel(captureNotifyId) }
+        catch (_: Exception) { }
     }
     fun event(message: String) {
         // Events are already anonymized for export; mirroring them to the local log lets ADB follow a test.
@@ -221,6 +272,12 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val mutableCaptureRequest = MutableStateFlow(0L)
     val captureRequest = mutableCaptureRequest.asStateFlow()
     private var captureRequestPending = false
+    /** True while the activity is resumed; the capture dialog only launches then. */
+    private var activityResumed = false
+    /** The capture notification was already posted for this request; one per request, not one per reconnect attempt. */
+    private var captureNotified = false
+    private val captureChannel = "aionlink-capture"
+    private val captureNotifyId = 5
     private class Prepared(val peerId: String, val local: LocalP2p)
     private var prepared: Prepared? = null
     private var attemptNumber = 0
@@ -323,6 +380,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private fun stopAll(reason: String, restartWatch: Boolean = true) {
         prepareHandler.removeCallbacks(backgroundExpiry)
         captureRequestPending = false
+        cancelCaptureNotification()
         clearAutoAuth("Automatic AUTH cancelled: $reason")
         cancelPrepared(reason); discovery.stop(); gatt.cancel(); bootstrap.cancel(reason); network.stop(reason)
         projection.stop(reason)
@@ -534,6 +592,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun resumed() {
+        activityResumed = true
         prepareHandler.removeCallbacks(backgroundExpiry)
         projection.quality.refreshAutoWatch()
         resumeWatchIfIdle()
@@ -656,6 +715,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         else restartWatchAfterFailedAutoScan()
     }
     fun background() {
+        activityResumed = false
         if (projection.active) {
             discovery.stop(); gatt.cancel(); usb.stop()
             event("Projection session active; kept in the background until Stop")
@@ -761,6 +821,12 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
     init {
         savings.restorePending()
+        // Build 66: a capture grant that lands after PLAY (the owner answered
+        // the one-tap request late, or the app was in the background when the
+        // car connected) starts dashboard audio into the running stream.
+        viewModelScope.launch { ProjectionService.observation.collect {
+            if (it.stage == "READY") projection.onCaptureGranted()
+        } }
         viewModelScope.launch { bootstrap.state.collect {
             event("BLE exchange: ${it.stage}; ${it.message}")
             if (it.stage in setOf(org.aionlink.bluetooth.BootstrapStage.ERROR, org.aionlink.bluetooth.BootstrapStage.CANCELLED) && bootstrap.state.value == it) {
@@ -968,10 +1034,11 @@ class MainActivity : ComponentActivity() {
     val connectionNotice by model.connectionNotice.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
     LaunchedEffect(connectionNotice) { scroll.animateScrollTo(0) }
-    // Semi-auto screen share (build 55): a mirror-mode session that authenticated without a
-    // capture grant asks for capture itself. The dialog only launches while the activity is
-    // resumed; if it was in the background when the request fired, the ViewModel re-emits
-    // it from resumed() and this runs then.
+    // Semi-auto screen share (build 55, extended to dashboard audio in build 66): a session
+    // that authenticated without a capture grant asks for capture itself. The dialog only
+    // launches while the activity is resumed; if it was in the background when the request
+    // fired, the ViewModel re-emits it from resumed() and this runs then (and a notification
+    // says so once in the meantime).
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val captureRequest by model.captureRequest.collectAsStateWithLifecycle()
     LaunchedEffect(captureRequest) {

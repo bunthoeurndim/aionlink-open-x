@@ -11,16 +11,20 @@ import android.graphics.Bitmap
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.CallLog
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -30,9 +34,10 @@ import java.io.ByteArrayOutputStream
  * object it talks to, through the `window.AndroidBridge` the page wraps as PhoneBridge.
  *
  * Only the local dashboard page ever sees it: the dashboard WebView pins its main frame
- * to the local file (AppsWebView), so no third-party page can load there, and the pages
- * the dashboard opens (YouTube, Maps, …) run in the dashboard's own iframe, which is a
- * different origin and cannot reach the bridge. The bridge exposes reads and media
+ * to the local file (AppsWebView), so no third-party page can load there. The pages the
+ * dashboard opens run in the dashboard's own iframe, a different origin that cannot reach
+ * the bridge — and Maps and YouTube run in their own native views with NO bridge at all
+ * (AppsWebView.createGnavWebView, YouTubeScreenView). The bridge exposes reads and media
  * controls only — it never runs code, opens the car session, or touches the car.
  *
  * Methods are synchronous getters returning JSON, because the page polls them every few
@@ -49,12 +54,37 @@ class DashboardBridge(
     private val onExitPreview: () -> Unit = {},
     /** Open a URL as the WebView's main document, without the bridge (dashboard browser). */
     private val onOpenBrowser: (String) -> Unit = {},
+    /** Show the native YouTube screen (branch feature/native-youtube), embedded in the
+     * dashboard's fitted stage at the rect the page passes (CSS px == dp: x, y, w, h),
+     * scaled by the fit scale about the stage origin (stageX, stageY) — the native
+     * view is laid out at design size and scaled, the same way the stage itself is. */
+    private val onShowYouTube: (Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _ -> },
+    /** Hide the native YouTube screen; playback continues as audio. */
+    private val onHideYouTube: () -> Unit = {},
+    /** Show the native GNav WebView (full Google Maps page) at the rect the page passes. */
+    private val onShowGnav: (Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _ -> },
+    /** Hide the native GNav WebView (the page keeps its place while hidden). */
+    private val onHideGnav: () -> Unit = {},
+    /** Navigate the native GNav WebView to a full google.com/maps URL. */
+    private val onGnavNavigate: (String) -> Unit = {},
+    /** The dashboard language changed (the page's Settings toggle, or its
+     * load-time read): the host re-texts native chrome that lives outside
+     * the WebView — the native YouTube screen. The host posts to main;
+     * bridge calls arrive on a WebView thread, never the UI thread. */
+    private val onLanguageChanged: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
     @Volatile private var lastLocation: Location? = null
+    /** Previous fix, for the computed-speed fallback when the provider reports no speed. */
+    @Volatile private var prevLocation: Location? = null
+    @Volatile private var prevLocationTimeMs: Long = 0L
     private val locationManager = appContext.getSystemService(LocationManager::class.java)
-    private val locationListener = LocationListener { location -> lastLocation = location }
+    private val locationListener = LocationListener { location ->
+        prevLocation = lastLocation
+        prevLocationTimeMs = lastLocation?.time ?: 0L
+        lastLocation = location
+    }
 
     /** Phone GPS speed for the gauge. Start with the dashboard, stop with it. */
     fun start() {
@@ -122,17 +152,39 @@ class DashboardBridge(
             .put("durationSec", (info.mediaDurationMs / 1000L).coerceAtLeast(0L))
             .put("route", audioRoute())
             .put("art", artDataUri(info.mediaArt))
+            // Build 68: repeat/shuffle state + support, for the Media page's buttons.
+            .put("repeatMode", info.mediaRepeatMode)
+            .put("shuffleMode", info.mediaShuffleMode)
+            .put("repeatSupported", info.mediaRepeatSupported)
+            .put("shuffleSupported", info.mediaShuffleSupported)
             .toString()
     }
 
-    /** GPS speed in km/h; -1 when the location permission is not granted. */
+    /**
+     * GPS speed in km/h; -1 when the location permission is not granted.
+     * Build 65: the provider's own speed is missing on some fixes (a stale
+     * last-known fix never carries one, and some ROMs report it only
+     * intermittently), so a moving phone read 0 km/h while the dot moved.
+     * When the provider gives no speed, derive it from the distance
+     * between the previous and the current fix ([speedKmhFromFixes]).
+     */
     @JavascriptInterface
     fun getLocation(): String {
         if (!hasLocationPermission()) {
             return JSONObject().put("speedKmh", -1).put("lat", 0.0).put("lng", 0.0).put("place", "").toString()
         }
         val loc = lastLocation
-        val speedKmh = if (loc?.hasSpeed() == true) (loc.speed * 3.6f).toInt().coerceAtLeast(0) else 0
+        val speedKmh = when {
+            loc?.hasSpeed() == true -> (loc.speed * 3.6f).toInt().coerceAtLeast(0)
+            loc != null && prevLocation != null -> {
+                val derived = speedKmhFromFixes(
+                    prevLocation!!.latitude, prevLocation!!.longitude, prevLocationTimeMs,
+                    loc.latitude, loc.longitude, loc.time,
+                )
+                derived?.toInt()?.coerceAtLeast(0) ?: 0
+            }
+            else -> 0
+        }
         val place = when {
             loc == null -> ""
             kotlin.math.abs(loc.latitude - 11.55) < 0.5 && kotlin.math.abs(loc.longitude - 104.92) < 0.5 -> "Phnom Penh"
@@ -163,27 +215,285 @@ class DashboardBridge(
     @JavascriptInterface fun mediaPrev() = CarInfoListener.previous()
     @JavascriptInterface fun mediaSeek(seconds: Int) = CarInfoListener.seekTo(seconds.coerceAtLeast(0) * 1000L)
 
-    /** Open a real app on the phone (the dashboard's fallback for sites that refuse framing). */
-    @JavascriptInterface
-    fun openApp(pkg: String) {
-        if (pkg.isBlank()) return
-        try {
-            appContext.packageManager.getLaunchIntentForPackage(pkg)?.let { intent ->
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext.startActivity(intent)
-            }
-        } catch (_: Exception) { }
+    /**
+     * Build 68 — repeat / shuffle for the Media page's buttons. Modes are
+     * the [REPEAT_MODE_*] / [SHUFFLE_MODE_*] values (see DashboardBridgeData
+     * for why the framework cannot read the session's own mode: the page
+     * shows the last mode the dashboard set, and "supported" in getMedia()
+     * means a session is active). The setters return false when there is
+     * no session; the command itself is fire-and-forget.
+     */
+    @JavascriptInterface fun getRepeatMode(): Int = CarInfoListener.info.value.mediaRepeatMode
+    @JavascriptInterface fun setRepeatMode(mode: Int): Boolean = CarInfoListener.setRepeatMode(mode)
+    @JavascriptInterface fun getShuffleMode(): Int = CarInfoListener.info.value.mediaShuffleMode
+    @JavascriptInterface fun setShuffleMode(mode: Int): Boolean = CarInfoListener.setShuffleMode(mode)
+
+    /**
+     * Build 68 — dashboard language (English / Khmer toggle in Settings).
+     * English is the default: no saved choice reads "en"; Khmer only when
+     * explicitly picked, and the choice persists. The native YouTube screen
+     * reads the same value through [DashboardLanguage].
+     */
+    @JavascriptInterface fun getLanguage(): String = DashboardLanguage.get(appContext)
+    @JavascriptInterface fun setLanguage(lang: String) {
+        DashboardLanguage.set(appContext, lang)
+        onLanguageChanged()
     }
 
-    /** Open the phone's dialer with the number typed on the dashboard keypad. */
+    /**
+     * Play the media session queue row at [i]. False when there is no queue or the
+     * row is out of range — the page's PhoneBridge.playIndex treats the result as
+     * the answer, so a void return used to read as "nothing happened" for every
+     * queue tap (the same void-returns-false trap [dial] had below).
+     */
+    /** Queue tap: play the row at [i]. [currentHint] is the row the page
+     * rendered as playing — the walk's start row when the session itself
+     * will not say which row is current (YT Music, build 65). */
+    @JavascriptInterface fun mediaPlayIndex(i: Int): Boolean = mediaPlayIndex(i, -1)
+
     @JavascriptInterface
-    fun dial(number: String) {
-        val digits = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-        if (digits.isBlank()) return
+    fun mediaPlayIndex(i: Int, currentHint: Int): Boolean =
+        CarInfoListener.playQueueIndex(i, currentHint, appContext)
+
+    /**
+     * Recent phone notifications, newest first: [{id, app, pkg, sender, text, when}].
+     * `id` is the system's stable notification key, so dismiss and the page's
+     * local-hide map work across polls; `when` is a relative display string
+     * ("now", "2 min", "1 h"). Empty when the listener has seen nothing yet.
+     */
+    @JavascriptInterface
+    fun getNotifications(): String {
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
+        CarInfoListener.recentNotifications().forEach { n ->
+            arr.put(JSONObject()
+                .put("id", n.key)
+                .put("app", n.app)
+                .put("pkg", n.pkg)
+                .put("sender", n.sender)
+                .put("text", n.text)
+                .put("when", formatRelativeTime(n.postTimeMs, now)))
+        }
+        return arr.toString()
+    }
+
+    /** Dismiss one notification (also cancels it on the phone). False when unknown. */
+    @JavascriptInterface
+    fun dismissNotification(id: String): Boolean = CarInfoListener.dismissNotification(id)
+
+    /** Clear every captured notification (also cancels them on the phone). */
+    @JavascriptInterface
+    fun clearNotifications(): Boolean = CarInfoListener.clearNotifications()
+
+    /**
+     * Recent calls, newest first (max 30): [{name, number, when, type, dur}].
+     * `type` is "in" / "out" / "missed", `dur` seconds (0 for missed/unanswered),
+     * `when` a relative display string. [] when READ_CALL_LOG is not granted —
+     * the page then shows its honest empty state; no permission prompt here.
+     */
+    @JavascriptInterface
+    fun getCalls(): String {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CALL_LOG)
+            != PackageManager.PERMISSION_GRANTED) return "[]"
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
         try {
+            val projection = arrayOf(
+                CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.DATE,
+                CallLog.Calls.DURATION, CallLog.Calls.TYPE)
+            appContext.contentResolver.query(
+                CallLog.Calls.CONTENT_URI, projection, null, null,
+                "${CallLog.Calls.DATE} DESC")?.use { cursor ->
+                val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+                val durIdx = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                while (cursor.moveToNext() && arr.length() < 30) {
+                    val number = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                    val dur = if (durIdx >= 0) cursor.getLong(durIdx).coerceAtLeast(0L) else 0L
+                    val type = if (typeIdx >= 0) cursor.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
+                    arr.put(JSONObject()
+                        .put("name", name?.takeIf { it.isNotBlank() } ?: number)
+                        .put("number", number)
+                        .put("when", formatRelativeTime(date, now))
+                        .put("type", callTypeLabel(type))
+                        .put("dur", dur))
+                }
+            }
+        } catch (_: Exception) { return "[]" }
+        return arr.toString()
+    }
+
+    /**
+     * Calendar events from today for the next 30 days, by start time (max 50):
+     * [{date, title, sub, tag}] where `date` is "yyyy-MM-dd" (renderCalendar
+     * marks the month grid from it), `sub` the time range ("10:00 – 11:00")
+     * or "All day", `tag` "Today" / "Tomorrow" / weekday ("Mon").
+     * [] when READ_CALENDAR is not granted — the page then says the phone is
+     * not sharing events; no permission prompt here.
+     */
+    @JavascriptInterface
+    fun getEvents(): String {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CALENDAR)
+            != PackageManager.PERMISSION_GRANTED) return "[]"
+        val arr = JSONArray()
+        try {
+            val now = System.currentTimeMillis()
+            val zone = java.time.ZoneId.systemDefault()
+            val startOfToday = java.time.LocalDate.now(zone).atStartOfDay(zone)
+                .toInstant().toEpochMilli()
+            val endRange = startOfToday + 30L * 24 * 60 * 60 * 1000
+            val projection = arrayOf(
+                CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART,
+                CalendarContract.Events.DTEND, CalendarContract.Events.ALL_DAY)
+            val selection = "${CalendarContract.Events.DTSTART} >= ? AND " +
+                "${CalendarContract.Events.DTSTART} < ? AND ${CalendarContract.Events.DELETED} = 0"
+            appContext.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI, projection, selection,
+                arrayOf(startOfToday.toString(), endRange.toString()),
+                "${CalendarContract.Events.DTSTART} ASC")?.use { cursor ->
+                val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
+                val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
+                val endIdx = cursor.getColumnIndex(CalendarContract.Events.DTEND)
+                val allDayIdx = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
+                while (cursor.moveToNext() && arr.length() < 50) {
+                    val start = if (startIdx >= 0) cursor.getLong(startIdx) else continue
+                    val allDay = allDayIdx >= 0 && cursor.getInt(allDayIdx) == 1
+                    val end = if (endIdx >= 0 && !cursor.isNull(endIdx)) cursor.getLong(endIdx)
+                        else start + 60 * 60 * 1000L
+                    val title = if (titleIdx >= 0) cursor.getString(titleIdx) ?: "" else ""
+                    val shape = calendarEventShape(start, end, allDay, title, now)
+                    arr.put(JSONObject()
+                        .put("date", shape.date)
+                        .put("title", shape.title)
+                        .put("sub", shape.sub)
+                        .put("tag", shape.tag))
+                }
+            }
+        } catch (_: Exception) { return "[]" }
+        return arr.toString()
+    }
+
+    /** Phone media volume as {level: 0..100}. No permission needed. */
+    @JavascriptInterface
+    fun getVolume(): String {
+        val audio = appContext.getSystemService(AudioManager::class.java)
+        val level = if (audio == null) 0 else {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max).coerceIn(0, 100)
+        }
+        return JSONObject().put("level", level).toString()
+    }
+
+    /** Set the phone media volume (0..100, clamped). True when applied. */
+    @JavascriptInterface
+    fun setVolume(level: Int): Boolean {
+        return try {
+            val audio = appContext.getSystemService(AudioManager::class.java) ?: return false
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (level.coerceIn(0, 100) * max / 100).coerceIn(0, max)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * The phone media session's queue: {queue: [{title, artist, durationSec}], index}.
+     * The session's own queue when it shares one, else just the current track
+     * (the page's own fallback shape); empty when nothing is playing.
+     */
+    @JavascriptInterface
+    fun getQueue(): String {
+        val info = CarInfoListener.info.value
+        val current = if (info.mediaTitle.isNullOrBlank() && info.mediaArtist.isNullOrBlank()) null
+            else QueueTrack(
+                info.mediaTitle ?: "",
+                info.mediaArtist ?: "",
+                (info.mediaDurationMs / 1000L).coerceAtLeast(0L))
+        val shared = CarInfoListener.mediaQueue()
+        val (queue, index) = buildQueue(current, shared?.first, shared?.second ?: 0)
+        val arr = JSONArray()
+        queue.forEach { t ->
+            arr.put(JSONObject()
+                .put("title", t.title)
+                .put("artist", t.artist)
+                .put("durationSec", t.durationSec)
+                .put("mediaId", t.mediaId))
+        }
+        return JSONObject().put("queue", arr).put("index", index).toString()
+    }
+
+    /**
+     * The curated Featured stations/episodes: [{title, sub, live, durationSec, url}].
+     * The dashboard plays the streams itself with its own audio element — the
+     * bridge only supplies the list. (Cambodian stations come from the page's
+     * own Radio Browser fetch, not here.)
+     */
+    @JavascriptInterface
+    fun getStations(): String {
+        val arr = JSONArray()
+        featuredStations().forEach { s ->
+            arr.put(JSONObject()
+                .put("title", s.title)
+                .put("sub", s.sub)
+                .put("live", s.live)
+                .put("durationSec", s.durationSec)
+                .put("url", s.url))
+        }
+        return arr.toString()
+    }
+
+    /**
+     * Phone-side fallback for a Featured row with no stream url: pause the
+     * phone's media (audio focus — the station is about to play) and report
+     * whether the index exists. All five curated stations carry a url, so the
+     * page plays them itself and this path is currently unreachable for
+     * Featured rows; it exists for a url-less row, which the page calls
+     * WITHOUT pausing first (unlike playStreamFrom), so the pause here is the
+     * actual focus handover, not belt-and-braces. True iff in range.
+     */
+    @JavascriptInterface
+    fun playStation(i: Int): Boolean {
+        if (i !in featuredStations().indices) return false
+        CarInfoListener.pause()
+        return true
+    }
+
+    /**
+     * Open a real app on the phone (the dashboard's fallback for sites that refuse framing).
+     * Returns true when the app was launched — the page's PhoneBridge.openApp
+     * treats the result as the answer, so a void return used to read as "cannot
+     * be opened" for every tap (e.g. a notification row).
+     */
+    @JavascriptInterface
+    fun openApp(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return try {
+            val intent = appContext.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * Open the phone's dialer with the number typed on the dashboard keypad.
+     * Returns true when the dialer was opened: the page's dialNumber wraps the
+     * result in `!!`, so a void return read as false and the page toasted
+     * "Couldn't open the phone dialer" even though ACTION_DIAL had fired.
+     */
+    @JavascriptInterface
+    fun dial(number: String): Boolean {
+        val digits = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (digits.isBlank()) return false
+        return try {
             appContext.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { }
+            true
+        } catch (_: Exception) { false }
     }
 
     /** True only in the on-phone preview; the car dashboard is never a preview. */
@@ -201,6 +511,93 @@ class DashboardBridge(
     fun openBrowser(url: String) {
         if (url.isBlank()) return
         onOpenBrowser(url)
+    }
+
+    /**
+     * Native YouTube screen (branch feature/native-youtube): the dashboard's YouTube rail
+     * item calls [ytShow] with the rect the page passes (CSS px == dp), so the screen
+     * sits embedded in the dashboard's fitted stage — right of the rail, below the top
+     * chrome — instead of covering the whole display. The rail stays visible and
+     * tappable beside it, so the user can jump to another menu while a video plays.
+     * Hiding the screen never stops playback (audio continues, video resumes on return).
+     * The GNav screen below is the same pattern for the full Google Maps page.
+     */
+    @JavascriptInterface fun ytAvailable(): Boolean = true
+
+    /** Show the native YouTube screen embedded in the stage at the design rect
+     * (x, y, w, h) in dp, scaled by the fit [scale] about the stage origin
+     * ([stageX], [stageY]) — the same design-size + scale placement as GNav. */
+    @JavascriptInterface
+    fun ytShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) =
+        onShowYouTube(x, y, w, h, scale, stageX, stageY)
+
+    @JavascriptInterface fun ytHide() = onHideYouTube()
+
+    /**
+     * YouTube as a media source for the dashboard's Home pill and Media screen
+     * (build 62, fix #4): the same transport the phone session and the radio
+     * stream get. [ytNowPlaying] is what the page's currentMedia() reads when
+     * YouTube is the current source; the rest drive the shared YouTubeSession.
+     * Next/Prev step through the list the screen last rendered (search results
+     * / Trending / Up next) and report honestly when there is nothing in that
+     * direction. [ytPause] is the audio-focus side of the same rule: starting
+     * phone music or radio pauses YouTube, and starting a video pauses the phone.
+     */
+    @JavascriptInterface
+    fun ytNowPlaying(): String {
+        val video = YouTubeSession.nowPlaying
+        return JSONObject()
+            .put("title", video?.title ?: "")
+            .put("app", "YouTube")
+            .put("isPlaying", YouTubeSession.isPlaying)
+            // Build 67: the page must tell a paused video from a
+            // re-buffering one — both report isPlaying=false, but only
+            // the paused one yields the pill to the phone (see the
+            // yield in renderMediaFromBridge). A buffering video still
+            // owns the sound.
+            .put("isBuffering", YouTubeSession.isBuffering)
+            .put("positionSec", (YouTubeSession.positionMs / 1000L).coerceAtLeast(0L))
+            .put("durationSec", (YouTubeSession.durationMs / 1000L).coerceAtLeast(0L))
+            .put("hasVideo", video != null)
+            .put("art", video?.thumbnailUrl ?: "")
+            .toString()
+    }
+
+    @JavascriptInterface fun ytPlayPause() {
+        if (YouTubeSession.isPlaying) YouTubeSession.pause() else YouTubeSession.play()
+    }
+
+    @JavascriptInterface fun ytPause() = YouTubeSession.pause()
+
+    @JavascriptInterface
+    fun ytNext(): Boolean = YouTubeSession.playNext(appContext)
+
+    @JavascriptInterface
+    fun ytPrev(): Boolean = YouTubeSession.playPrev(appContext)
+
+    @JavascriptInterface fun ytSeek(seconds: Int) = YouTubeSession.seekTo(seconds.coerceAtLeast(0))
+
+    /**
+     * GNav (build 61): the full google.com/maps page in its OWN separate WebView
+     * (AppsWebView.createGnavWebView) — the framed output=embed iframe answered
+     * ERR_BLOCKED_BY_RESPONSE in the car's WebView. That view has NO JavascriptInterface:
+     * these methods only position it and tell it where to go; Google never sees the
+     * bridge. The rect is the stage's viewable area (right of the rail, below the top
+     * chrome, above the bottom stack), in CSS px == dp, re-sent from the page's fit()
+     * while GNav is open. Google draws its own blue dot from the geolocation the
+     * native view grants it, and its own place cards / Directions — the dashboard
+     * keeps only its Find-a-place pill, Directions sheet and Your-location pill.
+     */
+    @JavascriptInterface
+    fun gnavShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) =
+        onShowGnav(x, y, w, h, scale, stageX, stageY)
+
+    @JavascriptInterface fun gnavHide() = onHideGnav()
+
+    @JavascriptInterface
+    fun gnavNavigate(url: String) {
+        if (url.isBlank()) return
+        onGnavNavigate(url)
     }
 
     private fun deviceName(): String {
@@ -249,5 +646,26 @@ class DashboardBridge(
             art.compress(Bitmap.CompressFormat.JPEG, 80, out)
             "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (_: Exception) { "" }
+    }
+}
+
+/**
+ * Build 68 — dashboard language storage, shared by the page (via
+ * [DashboardBridge.getLanguage]/[DashboardBridge.setLanguage]) and the
+ * native YouTube screen. English is the default: no saved choice reads
+ * "en"; Khmer only when explicitly picked ([resolveLanguage] enforces
+ * that on both read and write, so a stray value can never flip the
+ * default).
+ */
+object DashboardLanguage {
+    private const val PREFS = "aionlink-dashboard"
+    private const val KEY = "language"
+
+    fun get(context: Context): String =
+        resolveLanguage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+
+    fun set(context: Context, lang: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, resolveLanguage(lang)).apply()
     }
 }

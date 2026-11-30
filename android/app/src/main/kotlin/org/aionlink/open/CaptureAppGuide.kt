@@ -13,7 +13,7 @@ fun CaptureAppGuide(onContinue: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Share an app") },
-        text = { Text("In the Android picker, choose an app and select the window you want to show. Capturing that app, its sound, and touch are not yet verified in the car. Locking the phone may stop the image. If you use another app, turn off AionLink's automatic launcher.") },
+        text = { Text("In the Android picker, choose \"Entire screen\" so all phone sound is shared — sharing a single app shares only that app's sound, and the car stays silent for everything else. Capturing that app, its sound, and touch are not yet verified in the car. Locking the phone may stop the image. If you use another app, turn off AionLink's automatic launcher.") },
         confirmButton = { TextButton(onClick = onContinue, modifier = Modifier.testTag("capture-app-continue")) { Text("Choose in Android") } },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("capture-app-cancel")) { Text("Cancel") } }
     )
