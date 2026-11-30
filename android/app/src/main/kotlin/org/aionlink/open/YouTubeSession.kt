@@ -129,6 +129,61 @@ object YouTubeSession {
         private set
 
     /**
+     * Build 69 — autoplay: when a video ends, the next one in the queue
+     * starts itself. On by default (like the official app); the toggle
+     * lives on the watch screen and persists in the library. Read from
+     * the library when the player is first built.
+     */
+    var autoplayEnabled: Boolean = true
+        private set
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        autoplayEnabled = enabled
+        YouTubeLibrary.setAutoplayEnabled(enabled)
+    }
+
+    /** Build 69 — the sleep timer's end, in uptime ms; -1 when it is off. */
+    var sleepTimerEndsAtMs: Long = -1L
+        private set
+
+    /** Whole minutes left on the sleep timer (0 when off), for the button label. */
+    val sleepTimerRemainingMin: Int
+        get() {
+            val ends = sleepTimerEndsAtMs
+            if (ends < 0) return 0
+            val left = ends - SystemClock.uptimeMillis()
+            if (left <= 0) return 0
+            return ((left + 59_999L) / 60_000L).toInt()
+        }
+
+    /** Fired on the main thread when the sleep timer pauses the video. */
+    var onSleepTimerFired: (() -> Unit)? = null
+
+    /** The sleep timer's own callback: pause at expiry, never resume. */
+    private val sleepTimerRunnable = Runnable {
+        sleepTimerEndsAtMs = -1L
+        pause()
+        onSleepTimerFired?.invoke()
+    }
+
+    /**
+     * Build 69 — set the sleep timer: [minutes] 0 (or less) turns it off,
+     * otherwise the video pauses when the time runs out. The countdown
+     * keeps running across videos (like the official app); it is cleared
+     * when the player is released.
+     */
+    fun setSleepTimer(minutes: Int) {
+        mainHandler.removeCallbacks(sleepTimerRunnable)
+        if (minutes <= 0) {
+            sleepTimerEndsAtMs = -1L
+        } else {
+            sleepTimerEndsAtMs = SystemClock.uptimeMillis() + minutes * 60_000L
+            mainHandler.postDelayed(sleepTimerRunnable, minutes * 60_000L)
+        }
+        onStateChanged?.invoke()
+    }
+
+    /**
      * Quality cap in vertical pixels, 0 = Auto (the 720p thermal cap). Only
      * meaningful for DASH videos — a progressive stream is a single track, so
      * capping it below its own resolution would leave it with no video at all.
@@ -446,6 +501,50 @@ object YouTubeSession {
     fun clearSearchHistory() = YouTubeLibrary.clearHistory()
     fun recordSearch(query: String) = YouTubeLibrary.addSearch(query)
 
+    // Local subscriptions (build 69): channels subscribed to HERE, on this
+    // phone only — a local bookmark, never a YouTube subscription.
+    fun toggleSubscribed(channel: YtChannelRef): Boolean = YouTubeLibrary.toggleSubscribed(channel)
+    fun isSubscribed(url: String): Boolean = YouTubeLibrary.isSubscribed(url)
+    fun subscribedChannels(): List<YtChannelRef> = YouTubeLibrary.subscribedChannels()
+
+    /**
+     * Build 69 — move one video inside the Up Next queue (the redesign's
+     * reorderable queue): the item at [from] moves to [to]; Next follows
+     * the new order because it steps [currentList]. Returns the new list
+     * (unchanged when the move is out of range or a no-op).
+     */
+    fun moveInCurrentList(from: Int, to: Int): List<YtVideo> {
+        currentList = moveInList(currentList, from, to)
+        return currentList
+    }
+
+    /**
+     * Build 69 — the Shorts feed: Trending filtered to YouTube's own
+     * short-form flag ([YtVideo.isShort]). When Trending carries too few
+     * shorts, a "shorts" search tops the list up — still only real
+     * shorts, never a duration guess. A failure yields no list (the tab
+     * says so) rather than a faked one.
+     */
+    fun loadShorts(onResult: (List<YtVideo>) -> Unit, onError: (String) -> Unit) {
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val trending = runCatching { dataSource.trending() }.getOrElse { emptyList() }
+                    val shorts = trending.filter { it.isShort }.toMutableList()
+                    if (shorts.size < 3) {
+                        val found = runCatching { dataSource.search("shorts") }
+                            .getOrElse { emptyList() }
+                            .filter { it.isShort && shorts.none { s -> s.id == it.id } }
+                        shorts += found
+                    }
+                    shorts.take(12)
+                }
+            }
+            result.onSuccess { onResult(it) }
+                .onFailure { onError(it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
     // Watch history (build 65): a video counts as watched once it starts
     // playing here — the local-only basis for history-based suggestions.
     fun watchHistory(): List<YtVideo> = YouTubeLibrary.watchHistory()
@@ -649,7 +748,14 @@ object YouTubeSession {
     }
 
     fun play() {
-        player?.play()
+        val exo = player
+        if (exo != null && exo.playbackState == Player.STATE_ENDED) {
+            // Build 69 (audit): play() on an ENDED player did nothing —
+            // ExoPlayer stays ENDED until a seek — so after a video ended
+            // (autoplay off) the play button looked dead. Restart from 0.
+            exo.seekTo(0)
+        }
+        exo?.play()
         // Build 67: resuming takes focus back — the gate's clock restarts
         // here, with the phone's live state as the snapshot, so a phone
         // that was already playing when she pressed play is stale state,
@@ -669,6 +775,8 @@ object YouTubeSession {
 
     fun release() {
         mainHandler.removeCallbacks(stallWatchdog)
+        mainHandler.removeCallbacks(sleepTimerRunnable)
+        sleepTimerEndsAtMs = -1L
         player?.release()
         player = null
         currentVideo = null
@@ -691,6 +799,7 @@ object YouTubeSession {
 
     private fun ensurePlayer(context: Context): ExoPlayer {
         YouTubeLibrary.init(context.applicationContext)
+        autoplayEnabled = YouTubeLibrary.autoplayEnabled()
         appContext = context.applicationContext
         // Build 67: the phone session's start edge pauses YouTube (the
         // gate decides whether it is a genuine takeover). Registered once
@@ -712,6 +821,19 @@ object YouTubeSession {
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
+                        // Build 69 — autoplay: a video that ends naturally
+                        // starts the next one in the queue when autoplay is
+                        // on (the toggle lives on the watch screen, on by
+                        // default). With autoplay off the video just ends —
+                        // the focus gate forgets the finished video, and
+                        // play() restarts it from 0 (see above).
+                        if (state == Player.STATE_ENDED) {
+                            focusGate.noteYouTubeEnded()
+                            val ctx = appContext
+                            if (autoplayEnabled && ctx != null && hasNext()) {
+                                playNext(ctx)
+                            }
+                        }
                         onStateChanged?.invoke()
                     }
 

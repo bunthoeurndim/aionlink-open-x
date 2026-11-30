@@ -12,6 +12,13 @@ import android.content.SharedPreferences
  *   the local-only basis for history-based "Up next" suggestions (no
  *   account, no sync: the official app's "because you watched" needs a
  *   signed-in account, this one reads the phone's own list instead).
+ * - Subscriptions (build 69): channels the driver subscribed to HERE, on
+ *   this phone only — the official app's Subscribe needs a signed-in
+ *   account, so this is a local bookmark, not a YouTube subscription.
+ *   The Library lists them; nothing is ever posted to YouTube.
+ * - Autoplay (build 69): whether the next video starts itself when one
+ *   ends. On by default, like the official app; the toggle lives on the
+ *   watch screen.
  *
  * Nothing syncs anywhere: there is no Google account in this build, by
  * design, so these lists live and die on this phone. A like here is a
@@ -25,6 +32,15 @@ import android.content.SharedPreferences
  * decode / toggle helpers are unit-tested; the SharedPreferences shell is
  * thin and guards a missing init by doing nothing.
  */
+/** One locally-subscribed channel (build 69): its URL is the key, the
+ * name and avatar are what the Library shows. No subscriber count is
+ * stored — the Library shows the name only, never a made-up number. */
+data class YtChannelRef(
+    val url: String,
+    val name: String,
+    val avatarUrl: String = "",
+)
+
 object YouTubeLibrary {
     private const val PREFS = "youtube-library"
     private const val KEY_LIKED = "liked"
@@ -32,6 +48,8 @@ object YouTubeLibrary {
     private const val KEY_HISTORY = "search_history"
     private const val KEY_WATCH_HISTORY = "watch_history"
     private const val KEY_SWIPE_HINT = "swipe_hint_shown"
+    private const val KEY_SUBSCRIPTIONS = "subscriptions"
+    private const val KEY_AUTOPLAY = "autoplay"
     const val MAX_HISTORY = 10
     const val MAX_LIST = 100
     /** Watch history keeps the last 50 played videos, most recent first. */
@@ -104,6 +122,68 @@ object YouTubeLibrary {
     fun markSwipeHintShown() {
         prefs?.edit()?.putBoolean(KEY_SWIPE_HINT, true)?.apply()
     }
+
+    /** Channels subscribed to on this phone (build 69), most recent first. */
+    fun subscribedChannels(): List<YtChannelRef> = readChannels(KEY_SUBSCRIPTIONS)
+
+    fun isSubscribed(url: String): Boolean =
+        url.isNotBlank() && subscribedChannels().any { it.url == url }
+
+    /** Toggle a local subscription; true when subscribed afterwards. */
+    fun toggleSubscribed(channel: YtChannelRef): Boolean {
+        val (next, nowIn) = toggleChannelInList(readChannels(KEY_SUBSCRIPTIONS), channel)
+        prefs?.edit()?.putString(KEY_SUBSCRIPTIONS, encodeChannels(next))?.apply()
+        return nowIn
+    }
+
+    /**
+     * Autoplay (build 69): on by default — a fresh install, or a prefs
+     * file that never stored it, plays the next video when one ends,
+     * like the official app. Off only when she explicitly switched it off.
+     */
+    fun autoplayEnabled(): Boolean = prefs?.getBoolean(KEY_AUTOPLAY, true) ?: true
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_AUTOPLAY, enabled)?.apply()
+    }
+
+    /** Toggle [channel] in [list] (most recent first, capped). Pure, unit-tested. */
+    internal fun toggleChannelInList(
+        list: List<YtChannelRef>,
+        channel: YtChannelRef,
+        max: Int = MAX_LIST,
+    ): Pair<List<YtChannelRef>, Boolean> {
+        if (channel.url.isBlank()) return list to false
+        return if (list.any { it.url == channel.url }) {
+            list.filter { it.url != channel.url } to false
+        } else {
+            (listOf(channel) + list).take(max) to true
+        }
+    }
+
+    /** One channel → one storable entry. Pure, unit-tested. */
+    internal fun encodeChannel(c: YtChannelRef): String =
+        listOf(c.url, c.name, c.avatarUrl).joinToString(SEP)
+
+    /** One stored entry → a channel, or null when it carries no URL. Pure, unit-tested. */
+    internal fun decodeChannel(entry: String): YtChannelRef? {
+        val f = entry.split(SEP)
+        if (f.isEmpty() || f[0].isBlank()) return null
+        return YtChannelRef(
+            url = f[0],
+            name = f.getOrElse(1) { "" },
+            avatarUrl = f.getOrElse(2) { "" },
+        )
+    }
+
+    internal fun encodeChannels(channels: List<YtChannelRef>): String =
+        channels.joinToString(ENTRY_SEP) { encodeChannel(it) }
+
+    private fun readChannels(key: String): List<YtChannelRef> =
+        prefs?.getString(key, null)?.let { raw ->
+            if (raw.isBlank()) emptyList()
+            else raw.split(ENTRY_SEP).mapNotNull { decodeChannel(it) }
+        } ?: emptyList()
 
     /** Prepend [video] to [history] (deduped by id, most recent first, capped). Pure, unit-tested. */
     internal fun pushWatched(

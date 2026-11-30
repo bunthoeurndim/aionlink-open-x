@@ -15,6 +15,12 @@ package org.aionlink.open
  * 3. [qualityChoices] / [subtitleChoices] — which quality and subtitle
  *    options a video really offers, so the screen never draws a control
  *    that cannot act.
+ * 4. Build 69 — gesture safety: [PlayerGestureGate] (the detector only
+ *    ever sees touches that started on the bare player surface, never on
+ *    a controller button — the build-68 double-toggle that kept pausing
+ *    the video on every controller tap) and [FullscreenTransition] (one
+ *    fullscreen transition at a time, requested outside touch dispatch —
+ *    the build-68 swipe-to-fullscreen crash).
  */
 
 // ---------------------------------------------------------------------------
@@ -688,6 +694,144 @@ class PlayerSwipeTracker {
         }
         return null
     }
+
+    /**
+     * Build 69 — drop any in-flight gesture. Called when a swipe has
+     * fired a fullscreen transition: the rest of that touch stream must
+     * not be re-classified against the resized player (the transition
+     * changes the player's size mid-gesture, so the stored start point
+     * no longer means what it did).
+     */
+    fun reset() {
+        armed = false
+        fired = false
+    }
+}
+
+/**
+ * Build 69 — the gesture gate (Bug 2 root cause).
+ *
+ * Build 68 fed EVERY touch on the PlayerView to the gesture detector,
+ * including taps on the controller's own buttons: the styled controller
+ * (media3-ui 1.7.1 `exo_player_control_view.xml`) is a full-size overlay
+ * whose play/pause, fullscreen, settings and seek-bar controls sit ON
+ * the player, so a tap on any of them is also a tap on the PlayerView.
+ * The detector's `onSingleTapConfirmed` then toggled play/pause ~300 ms
+ * after the tap — so tapping the fullscreen button entered fullscreen
+ * AND paused the video, and tapping play to resume paused it again:
+ * "the video keeps pausing". The detector also saw double-taps on
+ * buttons (a double-tap on play seeked ±10 s while toggling pause).
+ *
+ * The gate decides once, on ACTION_DOWN, whether the gesture started on
+ * the bare player surface or on a controller control; the detector and
+ * the swipe tracker only ever see a surface gesture, for its whole
+ * stream. A gesture that starts on a control never reaches them, even
+ * if the finger slides off the control onto the surface.
+ *
+ * Actions are the [android.view.MotionEvent] values, spelled out as ints
+ * (DOWN=0, UP=1, MOVE=2, CANCEL=3) so this file stays Android-free.
+ */
+class PlayerGestureGate {
+    /** True while the current gesture started on the bare surface. */
+    var feeding: Boolean = false
+        private set
+
+    /**
+     * ACTION_DOWN: [onControl] is true when the touch point hits a
+     * controller control (the screen's hit-test). Returns true when the
+     * gesture should be fed to the detector/tracker.
+     */
+    fun onDown(onControl: Boolean): Boolean {
+        feeding = !onControl
+        return feeding
+    }
+
+    /** ACTION_UP / ACTION_CANCEL: the gesture is over, forget it. */
+    fun onEnd() {
+        feeding = false
+    }
+}
+
+/**
+ * Build 69 — the fullscreen-transition guard (Bug 1 root cause).
+ *
+ * Build 68 fired the fullscreen transition synchronously from inside
+ * `GesturePlayerView.dispatchTouchEvent` (the swipe tracker recognises
+ * the swipe on MOVE, mid-gesture), so `relayout()` mutated the
+ * dispatching view's ancestors — layout params on the player wrapper,
+ * visibility on the sibling columns, padding on the root — while the
+ * framework was still dispatching that very touch stream, and the host
+ * resize was posted on top of it. The controller-button path never
+ * crashed because an onClick runs AFTER dispatch completes. The
+ * transition is therefore requested, not run: the screen posts it to run
+ * after dispatch, and this guard makes sure at most one transition is
+ * ever in flight, so rapid repeated swipes (or a swipe plus a button
+ * tap in the same frame) cannot stack two transitions on top of each
+ * other.
+ */
+class FullscreenTransition {
+    /** True while a transition has been requested and not yet run. */
+    var inFlight: Boolean = false
+        private set
+
+    /**
+     * Request a transition: true when this request is the one to run
+     * (nothing else in flight), false when one is already in flight and
+     * this request must be dropped.
+     */
+    fun request(): Boolean {
+        if (inFlight) return false
+        inFlight = true
+        return true
+    }
+
+    /** The posted transition ran (or was dropped): a new one may start. */
+    fun complete() {
+        inFlight = false
+    }
+}
+
+/**
+ * Build 69 — move one item inside the Up Next queue (the redesign's
+ * reorderable queue): the item at [from] moves to [to], everything else
+ * keeps its relative order. Out-of-range indices and a no-op move return
+ * the list unchanged. Pure, unit-tested.
+ */
+fun <T> moveInList(list: List<T>, from: Int, to: Int): List<T> {
+    if (from !in list.indices || to !in list.indices || from == to) return list
+    val mutable = list.toMutableList()
+    val item = mutable.removeAt(from)
+    mutable.add(to, item)
+    return mutable
+}
+
+/**
+ * Build 69 — one segment of the chapter bar (the redesign draws the
+ * video's chapters as segments on a progress bar under the player):
+ * the chapter's start/end in seconds and its share of the bar
+ * ([weight], 0–1). Chapters are expected sorted by start; a chapter
+ * that starts at or after the video's end, or a video with no duration,
+ * yields no segments. Pure, unit-tested.
+ */
+data class ChapterSegment(val startSec: Long, val endSec: Long, val weight: Float)
+
+/** The chapter bar's segments for [chapters] over a video [durationSec] long. */
+fun chapterSegments(chapters: List<YtChapter>, durationSec: Long): List<ChapterSegment> {
+    if (durationSec <= 0 || chapters.size < 2) return emptyList()
+    val starts = chapters.map { it.startSec }.filter { it in 0 until durationSec }
+    if (starts.size < 2) return emptyList()
+    return starts.mapIndexed { i, start ->
+        val end = if (i + 1 < starts.size) starts[i + 1] else durationSec
+        ChapterSegment(start, end, (end - start).toFloat() / durationSec.toFloat())
+    }
+}
+
+/** The index of the chapter playing at [positionSec], or -1 with no chapters. */
+fun chapterAt(chapters: List<YtChapter>, positionSec: Long): Int {
+    if (chapters.isEmpty()) return -1
+    var idx = -1
+    chapters.forEachIndexed { i, c -> if (positionSec >= c.startSec) idx = i }
+    return idx
 }
 
 /** Where a double-tap landed on the player: left seeks back, right seeks forward. */

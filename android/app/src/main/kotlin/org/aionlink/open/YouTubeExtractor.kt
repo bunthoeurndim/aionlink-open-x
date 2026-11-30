@@ -43,7 +43,9 @@ import org.schabi.newpipe.extractor.stream.VideoStream
  */
 
 /** One search/trending result: everything the results list needs, nothing more.
- * [uploaderUrl] is the channel's URL — the screen opens the channel view from it. */
+ * [uploaderUrl] is the channel's URL — the screen opens the channel view from it.
+ * [isShort] is YouTube's own short-form flag ([StreamInfoItem.isShortFormContent]):
+ * the Shorts tab lists exactly these, never a duration guess. */
 data class YtVideo(
     val id: String,
     val title: String,
@@ -52,13 +54,19 @@ data class YtVideo(
     val thumbnailUrl: String,
     val viewCountText: String,
     val uploaderUrl: String = "",
+    val isShort: Boolean = false,
 )
+
+/** One chapter of a video: its title and where it starts (seconds). */
+data class YtChapter(val title: String, val startSec: Long)
 
 /**
  * What the player screen shows under the video: the description, the like /
  * dislike counts YouTube reports (-1 when it reports none — the screen shows
  * nothing rather than a made-up 0), the channel link, and the related videos
  * ("Up next"). All of it comes from the same StreamInfo the stream URLs do.
+ * [chapters] is the video's own chapter list (build 69 — the redesign draws
+ * them as segments on the progress bar); empty when the video has none.
  */
 data class YtDetails(
     val description: String,
@@ -68,6 +76,7 @@ data class YtDetails(
     val uploaderUrl: String,
     val uploaderSubscriberCount: Long,
     val related: List<YtVideo>,
+    val chapters: List<YtChapter> = emptyList(),
 )
 
 /** One top-level comment, read-only: posting needs a signed-in account. */
@@ -447,6 +456,15 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
                 .filterIsInstance<StreamInfoItem>()
                 .mapNotNull { it.toYtVideo() }
                 .take(12),
+            // Build 69 — the video's own chapters (StreamInfo.streamSegments),
+            // sorted by start, blank titles dropped; empty when it has none.
+            chapters = info.streamSegments.orEmpty()
+                .mapNotNull { seg ->
+                    val title = seg.title?.trim().orEmpty()
+                    if (title.isBlank()) null else YtChapter(title, seg.startTimeSeconds.toLong())
+                }
+                .sortedBy { it.startSec }
+                .distinctBy { it.startSec },
         )
     }
 
@@ -552,7 +570,7 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         if (id.isBlank()) return null
         val thumb = thumbnails.maxByOrNull { it.height }?.url ?: ""
         val views = viewCount.let { if (it < 0) "" else formatViewCount(it) }
-        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views, uploaderUrl ?: "")
+        return YtVideo(id, name, uploaderName ?: "", duration, thumb, views, uploaderUrl ?: "", isShortFormContent)
     }
 
     private fun formatViewCount(count: Long): String = when {

@@ -49,6 +49,14 @@ import java.net.URL
  * There is NO "Back to dashboard" button: this screen already sits inside the
  * dashboard, and the rail beside it is the way back.
  *
+ * Build 69 — the redesign (approved by the owner): tabs across the top —
+ * Home (big-card feed + category chips), Shorts (short-form feed), Library
+ * (subscriptions, watch history, Watch Later, liked) — and the watch screen
+ * a video tap enters: player + details + a reorderable Up Next queue, a
+ * chapter bar under the player, an autoplay toggle, a sleep timer, and a
+ * miniplayer that keeps playing while she browses another tab. Subscribing
+ * is local (on this phone only), like the local Like and Watch Later.
+ *
  * What works WITHOUT a Google account (there is no sign-in in this build, by
  * design): search + suggestions, Trending and the preset chips, related
  * videos, comments (read-only), channel view, description, like/dislike
@@ -57,7 +65,9 @@ import java.net.URL
  * What is deliberately NOT here: Subscribe (needs an account), posting a
  * comment or a like (needs an account), and any synced history or liked
  * videos — those would need sign-in, so they are left out rather than
- * shown as dead buttons. A like here is a local bookmark only.
+ * shown as dead buttons. A like here is a local bookmark only. Build 69
+ * adds a LOCAL Subscribe (a bookmark on this phone, never posted) — the
+ * no-account rule still holds: nothing here ever signs in or syncs.
  *
  * The host puts this view on top of the WebView as a STANDALONE full-stage screen
  * (build 63, like Weather): the whole stage right of the rail, rail visible and
@@ -84,11 +94,17 @@ import java.net.URL
  * every event before any child, so the gesture detector and the swipe
  * tracker are fed here; super.dispatchTouchEvent keeps all existing
  * behaviour (controller buttons, tap-to-show, surface clicks).
+ *
+ * Build 69 — two guards on that feed (the build-68 crash and pausing):
+ * the feed is wrapped in try/catch and gated by [PlayerGestureGate], so
+ * a gesture can never crash the player and touches that start on a
+ * controller button never reach the detector at all (see the screen's
+ * [isTouchOnControllerControl]).
  */
 private class GesturePlayerView(context: Context) : PlayerView(context) {
     var onPlayerTouch: ((MotionEvent) -> Unit)? = null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        onPlayerTouch?.invoke(event)
+        try { onPlayerTouch?.invoke(event) } catch (_: Exception) { }
         return super.dispatchTouchEvent(event)
     }
 }
@@ -108,10 +124,38 @@ class YouTubeScreenView(
         setFullscreenButtonClickListener { setFullscreen(!isFullscreen) }
         // Build 68: gestures are fed from dispatchTouchEvent (see
         // GesturePlayerView) — the build-67 content-frame listener never
-        // received a touch.
+        // received a touch. Build 69: the feed is GATED (see below) — only
+        // a gesture that started on the bare player surface reaches the
+        // detector/tracker, and the fullscreen transition is requested,
+        // never run mid-dispatch.
         onPlayerTouch = { event ->
-            playerGestureDetector.onTouchEvent(event)
-            feedSwipe(event)
+            try {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (gestureGate.onDown(isTouchOnControllerControl(event.rawX, event.rawY))) {
+                            playerGestureDetector.onTouchEvent(event)
+                            feedSwipe(event)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (gestureGate.feeding) {
+                            playerGestureDetector.onTouchEvent(event)
+                            feedSwipe(event)
+                        }
+                        gestureGate.onEnd()
+                    }
+                    else -> {
+                        if (gestureGate.feeding) {
+                            playerGestureDetector.onTouchEvent(event)
+                            feedSwipe(event)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // A gesture must never crash the player (build 69): the
+                // worst a bad touch does here is nothing.
+                gestureGate.onEnd()
+            }
         }
     }
     private val searchBox = EditText(context).apply {
@@ -281,6 +325,154 @@ class YouTubeScreenView(
     /** Chrome buttons re-texted by [refreshLanguage], with their English label. */
     private val chromeButtons = mutableListOf<Pair<Button, String>>()
 
+    /**
+     * Build 69 — the redesign's tabs. HOME is the feed (big cards +
+     * category chips), SHORTS is the short-form feed, LIBRARY is the
+     * on-this-phone lists, WATCH is the playing video (player + details +
+     * reorderable Up Next). WATCH has no tab button: a video tap enters
+     * it, and the miniplayer brings it back. The tab row is Home /
+     * Shorts / Library, like the official app's bottom tabs.
+     */
+    private enum class Tab { HOME, SHORTS, LIBRARY, WATCH }
+    private var currentTab: Tab = Tab.HOME
+    private var shortsLoaded = false
+    private var shortsVideos: List<YtVideo> = emptyList()
+    /** The Home feed as last rendered, so returning to Home re-renders
+     * it instead of leaving the previous tab's list on screen. */
+    private var homeVideos: List<YtVideo> = emptyList()
+    private var homeHeader: String = "Trending"
+    private var upNextBecause: YtVideo? = null
+    private var chaptersForVideoId: String? = null
+    private val chapterSegmentViews = mutableListOf<View>()
+    private var miniplayerDismissed = false
+    private var sleepTimerSetMinutes: Int = 0
+    private var sleepLabelRunnable: Runnable? = null
+    private var currentChannelUrl: String = ""
+    private var currentChannelName: String = ""
+    private var currentChannelAvatar: String = ""
+
+    private val tabRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+    private val homeTabButton = Button(context).apply {
+        text = "Home"
+        textSize = 18f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#2FBF9A"))
+        setOnClickListener { switchTab(Tab.HOME) }
+    }
+    private val shortsTabButton = Button(context).apply {
+        text = "Shorts"
+        textSize = 18f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        setOnClickListener { switchTab(Tab.SHORTS) }
+    }
+    private val libraryTabButton = Button(context).apply {
+        text = "Library"
+        textSize = 18f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        setOnClickListener { switchTab(Tab.LIBRARY) }
+    }
+    /** The miniplayer (build 69): the playing video's bar at the bottom
+     * of the screen while browsing another tab — thumbnail, title,
+     * play/pause, back-to-watch, close. It keeps playing while she
+     * browses, like the official app's miniplayer. */
+    private val miniplayerBar = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+        setBackgroundColor(Color.parseColor("#1A1B20"))
+    }
+    private val miniplayerThumb = ImageView(context).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(96), dp(54))
+        setBackgroundColor(Color.parseColor("#222329"))
+        scaleType = ImageView.ScaleType.CENTER_CROP
+    }
+    private val miniplayerTitle = TextView(context).apply {
+        textSize = 16f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { leftMargin = dp(12) }
+    }
+    private val miniplayerPlayButton = Button(context).apply {
+        text = "Pause"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        setOnClickListener { togglePlayPause() }
+    }
+    private val miniplayerWatchButton = Button(context).apply {
+        text = "Watch"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        setOnClickListener { switchTab(Tab.WATCH) }
+    }
+    private val miniplayerCloseButton = Button(context).apply {
+        text = "✕"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.TRANSPARENT)
+        setOnClickListener {
+            YouTubeSession.pause()
+            miniplayerDismissed = true
+            renderMiniplayer()
+        }
+    }
+    /** Autoplay toggle (build 69): above Up Next, on the watch screen. */
+    private val autoplayButton = Button(context).apply {
+        text = "Autoplay: On"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        visibility = View.GONE
+        setOnClickListener {
+            YouTubeSession.setAutoplayEnabled(!YouTubeSession.autoplayEnabled)
+            refreshAutoplayButton()
+            toast(if (YouTubeSession.autoplayEnabled) "Autoplay on — the next video will play" else "Autoplay off")
+        }
+    }
+    /** Sleep timer (build 69): in the options row, under the player. */
+    private val sleepButton = Button(context).apply {
+        text = "Sleep: Off"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        setOnClickListener { pickSleepTimer() }
+    }
+    /** Subscribe (build 69): local only — the channel row's button. */
+    private val subscribeButton = Button(context).apply {
+        text = "Subscribe"
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.parseColor("#222329"))
+        visibility = View.GONE
+        setOnClickListener {
+            if (currentChannelUrl.isBlank()) return@setOnClickListener
+            val sub = YouTubeSession.toggleSubscribed(
+                YtChannelRef(currentChannelUrl, currentChannelName, currentChannelAvatar),
+            )
+            refreshSubscribeButton()
+            toast(if (sub) "Subscribed on this phone" else "Unsubscribed")
+        }
+    }
+    /** Chapters (build 69): a segmented bar under the player + the
+     * current chapter's title. Only when the video has chapters. */
+    private val chapterBar = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        visibility = View.GONE
+    }
+    private val chapterTitle = TextView(context).apply {
+        textSize = 15f
+        setTextColor(Color.parseColor("#B9BCC6"))
+        visibility = View.GONE
+    }
+
     private val rightHeader = TextView(context).apply {
         textSize = 18f
         setTypeface(null, Typeface.BOLD)
@@ -314,21 +506,25 @@ class YouTubeScreenView(
        tap/double-tap detector and the swipe tracker. Build 68: both are
        fed from the PlayerView's dispatchTouchEvent (see GesturePlayerView)
        — the build-67 listener on exo_content_frame never received a touch,
-       so neither the swipe nor the tap/double-tap ever fired on a device. */
+       so neither the swipe nor the tap/double-tap ever fired on a device.
+       Build 69: the feed is gated to surface touches only (see
+       [PlayerGestureGate] and [isTouchOnControllerControl]) — and there
+       is NO single-tap handler any more. Build 68's onSingleTapConfirmed
+       toggled play/pause on EVERY clean tap anywhere on the PlayerView,
+       including taps on the controller's own buttons (the styled
+       controller is a full-size overlay: its play/pause, fullscreen,
+       settings and seek-bar controls sit ON the player), so tapping the
+       fullscreen button entered fullscreen AND paused the video ~300 ms
+       later, and tapping play to resume paused it again — "the video
+       keeps pausing". A single tap now does only what the PlayerView
+       itself does with it: show/hide the controller, exactly like the
+       official app. Double-tap (centre toggle, sides seek) stays. */
     private lateinit var playerGestureDetector: GestureDetector
     private val swipeTracker = PlayerSwipeTracker()
+    private val gestureGate = PlayerGestureGate()
+    private val fullscreenTransition = FullscreenTransition()
 
     private val playerGestureListener = object : GestureDetector.SimpleOnGestureListener() {
-        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            // A single tap toggles play/pause — with the detector's own
-            // double-tap timeout behind it, so a double-tap never also
-            // toggles. The controller's visibility toggles separately
-            // (PlayerView's own tap handling), as before.
-            if (YouTubeSession.currentVideo == null) return false
-            togglePlayPause()
-            return true
-        }
-
         override fun onDoubleTap(e: MotionEvent): Boolean {
             val video = YouTubeSession.currentVideo ?: return false
             val zone = doubleTapZone(e.x, playerView.width.toFloat())
@@ -460,6 +656,21 @@ class YouTubeScreenView(
         header.addView(go)
         root.addView(header)
         root.addView(suggestBox)
+        // Build 69 — tabs: Home / Shorts / Library (the redesign). Watch
+        // has no button: a video tap enters it, the miniplayer brings it
+        // back. The tabs re-text with the dashboard language like the
+        // other chrome (only the five dictionary strings translate).
+        tabRow.addView(homeTabButton)
+        tabRow.addView(shortsTabButton)
+        tabRow.addView(libraryTabButton)
+        chromeButtons += homeTabButton to "Home"
+        chromeButtons += shortsTabButton to "Shorts"
+        chromeButtons += libraryTabButton to "Library"
+        root.addView(tabRow.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
         // Preset chips: the car has no keyboard, so these search without typing.
         val chips = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -538,6 +749,14 @@ class YouTubeScreenView(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { leftMargin = dp(8) }
         })
+        // Build 69 — local Subscribe (on this phone only, never posted to
+        // YouTube): beside the channel name, in the video view and the
+        // channel view alike (both use this row).
+        channelRow.addView(subscribeButton.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(12) }
+        })
         infoBox.addView(channelRow)
         infoBox.addView(channelBackButton.apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -556,6 +775,8 @@ class YouTubeScreenView(
         })
         optionsRow.addView(qualityButton)
         optionsRow.addView(speedButton)
+        // Build 69 — sleep timer, beside Quality / Speed.
+        optionsRow.addView(sleepButton)
         infoBox.addView(optionsRow.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -571,6 +792,18 @@ class YouTubeScreenView(
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) }
+        })
+        // Build 69 — chapters as a segmented bar under the player, with
+        // the current chapter's title. Only when the video has chapters.
+        infoBox.addView(chapterBar.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) }
+        })
+        infoBox.addView(chapterTitle.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4) }
         })
         infoBox.addView(descText.apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -593,7 +826,17 @@ class YouTubeScreenView(
         }
         leftCol.addView(infoScroll)
         rightCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        rightCol.addView(rightHeader)
+        // Build 69 — the list header row: the section title plus the
+        // autoplay toggle, which only shows on the watch screen (Up Next).
+        val upNextHeaderRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        rightHeader.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+        )
+        upNextHeaderRow.addView(rightHeader)
+        upNextHeaderRow.addView(autoplayButton)
+        rightCol.addView(upNextHeaderRow)
         resultsScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -604,6 +847,18 @@ class YouTubeScreenView(
         bodyRow.addView(leftCol)
         bodyRow.addView(rightCol)
         root.addView(bodyRow)
+        // Build 69 — the miniplayer bar at the bottom of the screen: the
+        // playing video while browsing another tab.
+        miniplayerBar.addView(miniplayerThumb)
+        miniplayerBar.addView(miniplayerTitle)
+        miniplayerBar.addView(miniplayerPlayButton)
+        miniplayerBar.addView(miniplayerWatchButton)
+        miniplayerBar.addView(miniplayerCloseButton)
+        root.addView(miniplayerBar.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        })
         addView(root)
         likeButton.setOnClickListener { toggleLike() }
         watchLaterButton.setOnClickListener { toggleWatchLater() }
@@ -635,6 +890,12 @@ class YouTubeScreenView(
         relayout()
         YouTubeSession.onStateChanged = { renderNowPlaying() }
         YouTubeSession.onErrorMessage = { statusText.text = it }
+        // Build 69 — the sleep timer pauses the video on expiry: say so
+        // and reset the button.
+        YouTubeSession.onSleepTimerFired = {
+            toast("Sleep timer — video paused")
+            renderSleepButton()
+        }
         // Build 66: hide the PlayerView's built-in settings gear once the
         // controller view exists (see hideBuiltInSettingsButton).
         playerView.post { hideBuiltInSettingsButton() }
@@ -644,7 +905,68 @@ class YouTubeScreenView(
         playerGestureDetector = GestureDetector(context, playerGestureListener)
     }
 
-    /** Build 68: feed one touch event to the swipe tracker; a recognised swipe toggles fullscreen. */
+    /**
+     * Build 69 (Bug 2) — is this touch point on one of the PlayerView
+     * controller's own controls? The styled controller is a full-size
+     * overlay over the player, so a point on it is also a point on the
+     * PlayerView — the screen must tell the two apart before feeding the
+     * gesture detector. A control is any VISIBLE, clickable descendant of
+     * the controller view (the play/pause, prev/next, rewind/ffwd,
+     * fullscreen, settings, subtitle and overflow buttons, the seek bar):
+     * the controller root itself is skipped — a tap on its empty area is
+     * a surface tap (the PlayerView's own tap handling toggles the
+     * controller there). Coordinates are compared on screen, so no
+     * ancestor walk is needed. False when there is no controller (it is
+     * inflated lazily) or it is not showing.
+     */
+    private fun isTouchOnControllerControl(rawX: Float, rawY: Float): Boolean {
+        val controller = try {
+            playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_controller)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        if (controller.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        return isPointOnClickableDescendant(controller, rawX, rawY, loc)
+    }
+
+    private fun isPointOnClickableDescendant(
+        parent: ViewGroup,
+        rawX: Float,
+        rawY: Float,
+        loc: IntArray,
+    ): Boolean {
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i) ?: continue
+            if (child.visibility != View.VISIBLE) continue
+            if (child.isClickable) {
+                child.getLocationOnScreen(loc)
+                if (rawX >= loc[0] && rawX < loc[0] + child.width &&
+                    rawY >= loc[1] && rawY < loc[1] + child.height
+                ) return true
+            }
+            if (child is ViewGroup && isPointOnClickableDescendant(child, rawX, rawY, loc)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Build 69 (Bug 1) — feed one touch event to the swipe tracker; a
+     * recognised swipe REQUESTS a fullscreen transition instead of
+     * running it. Build 68 ran setFullscreen() synchronously from inside
+     * dispatchTouchEvent (the tracker recognises the swipe on MOVE,
+     * mid-gesture), so relayout() mutated the dispatching view's
+     * ancestors — layout params on the player wrapper, visibility on
+     * the sibling columns, padding on the root — while the framework was
+     * still dispatching that very touch stream, and the host resize was
+     * posted on top of it. That is the crash: the controller-button path
+     * never crashed because an onClick runs AFTER dispatch completes.
+     * The transition is therefore posted to run after dispatch, and the
+     * [FullscreenTransition] guard drops a second request while one is
+     * in flight, so rapid repeated swipes cannot stack transitions.
+     */
     private fun feedSwipe(event: MotionEvent) {
         if (YouTubeSession.currentVideo == null) return
         val swipe = swipeTracker.feed(
@@ -653,8 +975,29 @@ class YouTubeScreenView(
             dp(80).toFloat(),
         ) ?: return
         when (swipe) {
-            PlayerSwipe.UP -> if (!isFullscreen) setFullscreen(true)
-            PlayerSwipe.DOWN -> if (isFullscreen) setFullscreen(false)
+            PlayerSwipe.UP -> if (!isFullscreen) requestFullscreen(true)
+            PlayerSwipe.DOWN -> if (isFullscreen) requestFullscreen(false)
+        }
+    }
+
+    private fun requestFullscreen(on: Boolean) {
+        if (on == isFullscreen) return
+        if (!fullscreenTransition.request()) return
+        // The rest of this gesture must not be re-classified against the
+        // resized player (the transition changes its size mid-gesture).
+        swipeTracker.reset()
+        gestureGate.onEnd()
+        playerView.post {
+            try {
+                if (isAttachedToWindow && YouTubeSession.currentVideo != null) {
+                    setFullscreen(on)
+                }
+            } catch (_: Exception) {
+                // A gesture must never crash the player: the transition
+                // is best-effort; the screen stays usable.
+            } finally {
+                fullscreenTransition.complete()
+            }
         }
     }
 
@@ -726,17 +1069,27 @@ class YouTubeScreenView(
      * while hidden) and from [onConfigurationChanged] (when the host
      * handles rotation instead of recreating — the manifest line for that
      * is reported with the build, not set here).
+     *
+     * Build 69 — tab-aware: the browse tabs (Home / Shorts / Library)
+     * hide the player column so the feed takes the whole stage, and the
+     * category chips only show on Home; the miniplayer bar shows at the
+     * bottom whenever a video is loaded and the watch screen is not the
+     * current tab. Hiding the player column does NOT detach the player —
+     * the video keeps playing as audio, exactly like hide().
      */
     private fun relayout() {
         val landscape =
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (isFullscreen) {
             headerRow.visibility = View.GONE
+            tabRow.visibility = View.GONE
             chipsRow.visibility = View.GONE
             statusText.visibility = View.GONE
             suggestBox.visibility = View.GONE
+            miniplayerBar.visibility = View.GONE
             rootLayout.setPadding(0, 0, 0, 0)
             bodyRow.orientation = LinearLayout.VERTICAL
+            leftCol.visibility = View.VISIBLE
             leftCol.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             )
@@ -748,9 +1101,23 @@ class YouTubeScreenView(
             return
         }
         headerRow.visibility = View.VISIBLE
-        chipsRow.visibility = View.VISIBLE
+        tabRow.visibility = View.VISIBLE
+        // The category chips are the Home feed's categories.
+        chipsRow.visibility = if (currentTab == Tab.HOME) View.VISIBLE else View.GONE
         statusText.visibility = View.VISIBLE
         rootLayout.setPadding(dp(20), dp(16), dp(20), dp(16))
+        renderMiniplayer()
+        if (currentTab != Tab.WATCH) {
+            // Browse tabs: the feed takes the whole stage.
+            bodyRow.orientation = LinearLayout.VERTICAL
+            leftCol.visibility = View.GONE
+            rightCol.visibility = View.VISIBLE
+            rightCol.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            return
+        }
+        leftCol.visibility = View.VISIBLE
         infoScroll.visibility = View.VISIBLE
         rightCol.visibility = View.VISIBLE
         if (landscape) {
@@ -794,6 +1161,14 @@ class YouTubeScreenView(
 
     private fun setFullscreen(on: Boolean) {
         if (on == isFullscreen) return
+        // Build 69 (Bug 2): entering or exiting fullscreen must never
+        // change playback state — capture the intent before the relayout
+        // and restore it after, so a playing video stays playing across
+        // the transition (and a paused one stays paused). The restore
+        // only fires for the same video, so a pause the driver made
+        // during the transition is never undone.
+        val video = YouTubeSession.currentVideo
+        val wasPlaying = YouTubeSession.isPlaying
         isFullscreen = on
         // The controller's own fullscreen button is the ONE toggle: keep
         // its icon (enter/exit) in step with the state.
@@ -802,10 +1177,125 @@ class YouTubeScreenView(
         // it); relayout fills the view itself.
         onFullscreenChanged?.invoke(on)
         relayout()
+        if (video != null && wasPlaying &&
+            YouTubeSession.currentVideo?.id == video.id && !YouTubeSession.isPlaying
+        ) {
+            YouTubeSession.play()
+        }
     }
 
     /** Exit fullscreen from outside the player (Android back, swipe down). */
     fun exitFullscreen() = setFullscreen(false)
+
+    /**
+     * Build 69 — switch tabs. Home loads Trending the first time; Shorts
+     * loads its feed the first time and re-renders from the cache after
+     * that; Library re-renders every time (a like or a subscribe made on
+     * the watch screen must be there when she opens it); Watch is only
+     * entered with a video loaded (a tap, or the miniplayer's Watch
+     * button) — with nothing loaded the tab does nothing.
+     */
+    private fun switchTab(tab: Tab) {
+        if (tab == Tab.WATCH && YouTubeSession.currentVideo == null) return
+        if (tab == currentTab) {
+            // Re-entering the same tab re-renders it (Library refreshes).
+            if (tab == Tab.LIBRARY) showLibrary()
+            return
+        }
+        currentTab = tab
+        when (tab) {
+            Tab.HOME -> if (!trendingLoaded) loadTrending() else renderHomeFeed()
+            Tab.SHORTS -> showShorts()
+            Tab.LIBRARY -> showLibrary()
+            Tab.WATCH -> renderUpNext()
+        }
+        refreshTabs()
+        relayout()
+    }
+
+    /** The active tab reads as the green one, like the dashboard rail. */
+    private fun refreshTabs() {
+        val on = Color.parseColor("#2FBF9A")
+        val off = Color.parseColor("#222329")
+        homeTabButton.setBackgroundColor(if (currentTab == Tab.HOME) on else off)
+        shortsTabButton.setBackgroundColor(if (currentTab == Tab.SHORTS) on else off)
+        libraryTabButton.setBackgroundColor(if (currentTab == Tab.LIBRARY) on else off)
+    }
+
+    /**
+     * Build 69 — the miniplayer: the playing video's bar at the bottom
+     * while browsing another tab. Shown whenever a video is loaded and
+     * the watch screen is not current (and she did not close it); the
+     * play/pause label follows the live state, so it is re-rendered on
+     * every state change. Hidden in fullscreen (the player is the whole
+     * screen there) — relayout() hides it before this runs.
+     */
+    private fun renderMiniplayer() {
+        val video = YouTubeSession.currentVideo
+        if (video == null || currentTab == Tab.WATCH || miniplayerDismissed || isFullscreen) {
+            miniplayerBar.visibility = View.GONE
+            return
+        }
+        miniplayerBar.visibility = View.VISIBLE
+        miniplayerTitle.text = video.title
+        miniplayerPlayButton.text = if (YouTubeSession.isPlaying) "Pause" else "Play"
+        loadThumb(miniplayerThumb, video.thumbnailUrl)
+    }
+
+    /** The autoplay toggle's label + visibility (watch screen only). */
+    private fun refreshAutoplayButton() {
+        autoplayButton.text =
+            if (YouTubeSession.autoplayEnabled) "Autoplay: On" else "Autoplay: Off"
+        autoplayButton.visibility = if (currentTab == Tab.WATCH) View.VISIBLE else View.GONE
+    }
+
+    /** The sleep timer button's label, from the live remaining time. */
+    private fun renderSleepButton() {
+        val min = YouTubeSession.sleepTimerRemainingMin
+        sleepButton.text = if (min <= 0) "Sleep: Off" else "Sleep: ${min}m"
+        // While the timer runs, re-render the label every 30 s so the
+        // countdown moves; a single stored runnable, never stacked.
+        sleepLabelRunnable?.let { uiHandler.removeCallbacks(it) }
+        if (min > 0) {
+            val r = Runnable { renderSleepButton() }
+            sleepLabelRunnable = r
+            uiHandler.postDelayed(r, 30_000L)
+        } else {
+            sleepLabelRunnable = null
+        }
+    }
+
+    /** The sleep timer picker: Off / 10 / 15 / 30 / 45 / 60 minutes. */
+    private fun pickSleepTimer() {
+        val options = arrayOf("Off", "10 minutes", "15 minutes", "30 minutes", "45 minutes", "60 minutes")
+        val minutes = intArrayOf(0, 10, 15, 30, 45, 60)
+        val checked = minutes.indexOf(sleepTimerSetMinutes).coerceAtLeast(0)
+        AlertDialog.Builder(context)
+            .setTitle("Sleep timer")
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                sleepTimerSetMinutes = minutes[which]
+                YouTubeSession.setSleepTimer(minutes[which])
+                renderSleepButton()
+                toast(
+                    if (minutes[which] == 0) "Sleep timer off"
+                    else "Video will pause in ${minutes[which]} minutes",
+                )
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .let { showDialog(it) }
+    }
+
+    /** The Subscribe button's label + visibility, for the channel shown now. */
+    private fun refreshSubscribeButton() {
+        if (currentChannelUrl.isBlank()) {
+            subscribeButton.visibility = View.GONE
+            return
+        }
+        subscribeButton.visibility = View.VISIBLE
+        subscribeButton.text =
+            if (YouTubeSession.isSubscribed(currentChannelUrl)) "Subscribed ✓" else "Subscribe"
+    }
 
     /**
      * Re-text the chrome in the saved dashboard language (build 68).
@@ -827,6 +1317,9 @@ class YouTubeScreenView(
     fun show() {
         relayout()
         refreshLanguage()
+        refreshTabs()
+        refreshAutoplayButton()
+        renderSleepButton()
         visibility = View.VISIBLE
         YouTubeSession.attachView(playerView)
         hideBuiltInSettingsButton()
@@ -847,6 +1340,8 @@ class YouTubeScreenView(
     fun hide() {
         if (isFullscreen) setFullscreen(false)
         dismissActiveDialog()
+        sleepLabelRunnable?.let { uiHandler.removeCallbacks(it) }
+        sleepLabelRunnable = null
         try { playerView.hideController() } catch (_: Exception) { }
         YouTubeSession.detachView(playerView)
         visibility = View.GONE
@@ -854,6 +1349,8 @@ class YouTubeScreenView(
 
     fun release() {
         dismissActiveDialog()
+        sleepLabelRunnable?.let { uiHandler.removeCallbacks(it) }
+        sleepLabelRunnable = null
         scope.cancel()
         YouTubeSession.detachView(playerView)
         YouTubeSession.release()
@@ -863,7 +1360,9 @@ class YouTubeScreenView(
         trendingLoaded = true
         statusText.text = "Loading trending…"
         YouTubeSession.loadTrending(
-            onResult = { renderResults(it, "Trending"); maybeShowRecommended() },
+            // The user may have left Home while Trending loaded — only
+            // render it while Home is still the tab.
+            onResult = { if (currentTab == Tab.HOME) { renderResults(it, "Trending"); maybeShowRecommended() } },
             onError = { statusText.text = "YouTube is unavailable right now (${it}). Try a search." },
         )
     }
@@ -888,10 +1387,51 @@ class YouTubeScreenView(
                 val picks = ranked.videos.filter { it.id != last.id }.take(4)
                 if (picks.isEmpty()) return@loadDetails
                 resultsBox.addView(sectionLabel("Recommended for you"), 0)
-                picks.forEachIndexed { i, v -> resultsBox.addView(resultRow(v), i + 1) }
+                picks.forEachIndexed { i, v -> resultsBox.addView(feedRow(v), i + 1) }
+                layoutFeedThumbs()
             },
             onError = { /* no recommendations — Trending stands on its own */ },
         )
+    }
+
+    /**
+     * Build 69 — the Shorts tab: YouTube's own short-form videos, from
+     * Trending topped up by a "shorts" search when Trending carries too
+     * few (see [YouTubeSession.loadShorts]). Tapping one plays it in the
+     * player with the shorts list as the queue, so Prev/Next step through
+     * the shorts. An empty list says so instead of showing long videos
+     * as if they were shorts.
+     */
+    private fun showShorts() {
+        exitChannel()
+        rightHeader.text = "Shorts"
+        resultsBox.removeAllViews()
+        refreshAutoplayButton()
+        if (shortsLoaded) {
+            renderShortsList()
+            return
+        }
+        statusText.text = "Loading Shorts…"
+        YouTubeSession.loadShorts(
+            onResult = { videos ->
+                shortsLoaded = true
+                shortsVideos = videos
+                if (currentTab == Tab.SHORTS) renderShortsList()
+            },
+            onError = { statusText.text = "Shorts are unavailable right now (${it})." },
+        )
+    }
+
+    private fun renderShortsList() {
+        exitChannel()
+        rightHeader.text = "Shorts"
+        resultsBox.removeAllViews()
+        if (shortsVideos.isEmpty()) {
+            statusText.text = "No Shorts found right now — try again later."
+            return
+        }
+        statusText.text = "${shortsVideos.size} Shorts — tap one to play"
+        shortsVideos.forEach { resultsBox.addView(resultRow(it)) }
     }
 
     private fun runSearch(query: String) {
@@ -899,6 +1439,13 @@ class YouTubeScreenView(
         if (q.isEmpty()) return
         hideSuggestBox()
         searchBox.clearFocus()
+        // Search results are a feed: they land on the Home tab, from
+        // whichever tab the search was typed in.
+        if (currentTab != Tab.HOME) {
+            currentTab = Tab.HOME
+            refreshTabs()
+            relayout()
+        }
         YouTubeSession.recordSearch(q)
         statusText.text = "Searching for “$q”…"
         resultsBox.removeAllViews()
@@ -959,21 +1506,202 @@ class YouTubeScreenView(
     }
 
     private fun renderResults(videos: List<YtVideo>, header: String) {
+        homeVideos = videos
+        homeHeader = header
+        renderHomeFeed()
+    }
+
+    /** The Home feed from its cache (Trending or the last search). */
+    private fun renderHomeFeed() {
         // Leaving the channel view re-renders the video details (which also
         // re-points the Next/Prev list at the related videos) — so drop the
         // channel first, THEN claim the list for this render.
         exitChannel()
-        YouTubeSession.currentList = videos
-        rightHeader.text = header
+        YouTubeSession.currentList = homeVideos
+        rightHeader.text = homeHeader
         resultsBox.removeAllViews()
-        if (videos.isEmpty()) {
+        if (homeVideos.isEmpty()) {
             statusText.text = "No results."
             return
         }
-        statusText.text = "${videos.size} results — tap one to play"
-        videos.forEach { video ->
-            resultsBox.addView(resultRow(video))
+        statusText.text = "${homeVideos.size} results — tap one to play"
+        // Build 69 — the Home feed is big cards (the redesign), not the
+        // small rows the watch screen's Up Next uses.
+        homeVideos.forEach { video ->
+            resultsBox.addView(feedRow(video))
         }
+        layoutFeedThumbs()
+    }
+
+    /**
+     * Build 69 — the Home feed's big card: a full-width thumbnail, the
+     * title under it, channel · duration · views. The thumbnail height
+     * is fixed until the layout pass measures the column, then
+     * [layoutFeedThumbs] sets it to the true 16:9 height.
+     */
+    private fun feedRow(video: YtVideo): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "feedCard"
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            setOnClickListener { play(video) }
+        }
+        val thumb = ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(280),
+            )
+            setBackgroundColor(Color.parseColor("#222329"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        loadThumb(thumb, video.thumbnailUrl)
+        val title = TextView(context).apply {
+            text = video.title
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        }
+        val meta = TextView(context).apply {
+            text = listOf(video.uploader, formatDuration(video.durationSec), video.viewCountText)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            textSize = 16f
+            setTextColor(Color.parseColor("#B9BCC6"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4) }
+        }
+        card.addView(thumb)
+        card.addView(title)
+        card.addView(meta)
+        return card
+    }
+
+    /**
+     * Build 69 — size the feed thumbnails to the column's true 16:9
+     * height once it is measured (clamped so a narrow phone column does
+     * not get a cinema-tall thumb and a wide car column does not get a
+     * shallow strip). Runs after the layout pass; a column with no width
+     * yet keeps the fixed height from [feedRow].
+     */
+    private fun layoutFeedThumbs() {
+        resultsBox.post {
+            val w = resultsBox.width
+            if (w <= 0) return@post
+            val h = (w * 9 / 16).coerceIn(dp(180), dp(520))
+            for (i in 0 until resultsBox.childCount) {
+                val card = resultsBox.getChildAt(i) as? LinearLayout ?: continue
+                if (card.tag != "feedCard") continue
+                val thumb = card.getChildAt(0) ?: continue
+                val lp = thumb.layoutParams
+                if (lp.height != h) {
+                    lp.height = h
+                    thumb.layoutParams = lp
+                }
+            }
+        }
+    }
+
+    /**
+     * Build 69 — one Up Next row: the small row plus ↑ / ↓ buttons that
+     * move the video in the queue (the redesign's reorderable queue).
+     * The buttons stop at the ends; the move re-renders the queue, and
+     * Next follows the new order because the move updates the session's
+     * current list. A tap on the row itself plays the video.
+     */
+    private fun queueRow(video: YtVideo, index: Int, total: Int): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setOnClickListener { play(video) }
+        }
+        val thumb = ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(160), dp(90))
+            setBackgroundColor(Color.parseColor("#222329"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        loadThumb(thumb, video.thumbnailUrl)
+        val texts = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { leftMargin = dp(12) }
+        }
+        val title = TextView(context).apply {
+            text = video.title
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+        }
+        val meta = TextView(context).apply {
+            text = listOf(video.uploader, formatDuration(video.durationSec), video.viewCountText)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            textSize = 15f
+            setTextColor(Color.parseColor("#B9BCC6"))
+        }
+        texts.addView(title)
+        texts.addView(meta)
+        val up = Button(context).apply {
+            text = "↑"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#222329"))
+            isEnabled = index > 0
+            setOnClickListener { reorderUpNext(index, index - 1) }
+        }
+        val down = Button(context).apply {
+            text = "↓"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#222329"))
+            isEnabled = index < total - 1
+            setOnClickListener { reorderUpNext(index, index + 1) }
+        }
+        row.addView(thumb)
+        row.addView(texts)
+        row.addView(up)
+        row.addView(down)
+        return row
+    }
+
+    private fun reorderUpNext(from: Int, to: Int) {
+        YouTubeSession.moveInCurrentList(from, to)
+        renderUpNext()
+        refreshTransport()
+    }
+
+    /**
+     * Build 69 — the watch screen's Up Next: the session's current list
+     * as one flat, reorderable queue (the ranked order from
+     * [renderDetails], with the "Because you watched" line on top when
+     * the ranking leans on one watched video). Re-rendered after every
+     * reorder, so the buttons always show the live order.
+     */
+    private fun renderUpNext() {
+        val list = YouTubeSession.currentList
+        rightHeader.text = youtubeChrome("Up next", DashboardLanguage.get(context))
+        resultsBox.removeAllViews()
+        refreshAutoplayButton()
+        if (list.isEmpty()) {
+            resultsBox.addView(TextView(context).apply {
+                text = "Nothing up next yet."
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+            return
+        }
+        upNextBecause?.let { because ->
+            resultsBox.addView(TextView(context).apply {
+                text = "Because you watched “${because.title}”"
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            })
+        }
+        list.forEachIndexed { i, v -> resultsBox.addView(queueRow(v, i, list.size)) }
     }
 
     /** The local Library: Watch Later and liked videos, both on this phone only. */
@@ -981,7 +1709,31 @@ class YouTubeScreenView(
         exitChannel()
         rightHeader.text = "Library — on this phone"
         resultsBox.removeAllViews()
+        refreshAutoplayButton()
         statusText.text = "Saved on this phone — nothing leaves the device"
+        // Build 69 — local subscriptions first: channels subscribed to
+        // here, on this phone only. A tap opens the channel's videos.
+        val subs = YouTubeSession.subscribedChannels()
+        resultsBox.addView(sectionLabel("Subscriptions"))
+        if (subs.isEmpty()) {
+            resultsBox.addView(TextView(context).apply {
+                text = "No subscriptions yet — tap “Subscribe” on a channel."
+                textSize = 16f
+                setTextColor(Color.parseColor("#B9BCC6"))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+        } else {
+            subs.forEach { ch ->
+                resultsBox.addView(TextView(context).apply {
+                    text = ch.name.ifBlank { ch.url }
+                    textSize = 18f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(4), dp(12), dp(4), dp(12))
+                    setOnClickListener { openChannelUrl(ch.url, ch.name, ch.avatarUrl) }
+                })
+            }
+        }
         val later = YouTubeSession.watchLaterVideos()
         val liked = YouTubeSession.likedVideos()
         val history = YouTubeSession.watchHistory()
@@ -1092,6 +1844,15 @@ class YouTubeScreenView(
     private fun play(video: YtVideo) {
         hideSuggestBox()
         emptyPlayerText.visibility = View.GONE
+        // Build 69 — playing a video enters the watch screen (from any
+        // tab: feed, Shorts, Library, Up Next) and re-arms the miniplayer
+        // for the next time she browses away.
+        miniplayerDismissed = false
+        if (currentTab != Tab.WATCH) {
+            currentTab = Tab.WATCH
+            refreshTabs()
+        }
+        relayout()
         // Playing from the channel view leaves it (the new video's details
         // take over the under-player area when they load).
         inChannel = false
@@ -1130,6 +1891,12 @@ class YouTubeScreenView(
         val subs = formatShortCount(details.uploaderSubscriberCount)
         channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
         channelRow.visibility = View.VISIBLE
+        // Build 69 — the channel shown here is the one Subscribe acts on.
+        currentChannelUrl = details.uploaderUrl.takeIf { it.isNotBlank() }
+            ?: video.uploaderUrl
+        currentChannelName = video.uploader
+        currentChannelAvatar = ""
+        refreshSubscribeButton()
         // Like is a LOCAL bookmark (no account): the count is YouTube's own,
         // the toggle only saves the video on this phone.
         refreshLikeButton(video, details.likeCount)
@@ -1159,35 +1926,82 @@ class YouTubeScreenView(
         // videos sink to the end — and the section it leans on is headed
         // "Because you watched …", the way the official app's history-based
         // suggestions read. With no matching history there is no
-        // because-line, just "Up next".
+        // because-line, just "Up next". Build 69: the queue is one flat,
+        // reorderable list (see renderUpNext) — the because-line stays as
+        // a single label above it, not a section split, so the ↑/↓ order
+        // is the order Next follows.
         if (details.related.isNotEmpty()) {
             val ranked = YouTubeSession.rankedRelated(video, details)
             YouTubeSession.currentList = ranked.videos
-            rightHeader.text = youtubeChrome("Up next", DashboardLanguage.get(context))
-            resultsBox.removeAllViews()
-            val because = ranked.becauseVideo
-            if (because != null) {
-                val becauseRows = ranked.videos.filter { v ->
-                    v.id != video.id &&
-                        (v.uploader.isNotBlank() && v.uploader == because.uploader ||
-                            (topicWords(v.title) intersect topicWords(because.title)).isNotEmpty())
-                }
-                if (becauseRows.isNotEmpty()) {
-                    resultsBox.addView(sectionLabel("Because you watched “${because.title}”"))
-                    becauseRows.take(5).forEach { resultsBox.addView(resultRow(it)) }
-                    val rest = ranked.videos.filter { it !in becauseRows }
-                    if (rest.isNotEmpty()) {
-                        resultsBox.addView(sectionLabel("More like this"))
-                        rest.forEach { resultsBox.addView(resultRow(it)) }
-                    }
-                } else {
-                    ranked.videos.forEach { resultsBox.addView(resultRow(it)) }
-                }
-            } else {
-                ranked.videos.forEach { resultsBox.addView(resultRow(it)) }
-            }
+            upNextBecause = ranked.becauseVideo
+            renderChapters(details)
+            if (currentTab == Tab.WATCH) renderUpNext()
+        } else {
+            renderChapters(details)
         }
         refreshTransport()
+    }
+
+    /**
+     * Build 69 — the chapter bar: the video's chapters as segments on a
+     * progress bar under the player, sized by their share of the video;
+     * tapping a segment seeks to it. Only when the video has chapters
+     * and the duration is known (the details can arrive before the
+     * player's metadata does — [maybeRenderChapters] retries from the
+     * state change). The current segment is highlighted on every state
+     * change.
+     */
+    private fun renderChapters(details: YtDetails) {
+        val videoId = YouTubeSession.currentVideo?.id ?: return
+        val duration = YouTubeSession.durationMs / 1000L
+        val segments = chapterSegments(details.chapters, duration)
+        chapterBar.removeAllViews()
+        chapterSegmentViews.clear()
+        chaptersForVideoId = videoId
+        if (segments.isEmpty()) {
+            chapterBar.visibility = View.GONE
+            chapterTitle.visibility = View.GONE
+            return
+        }
+        chapterBar.visibility = View.VISIBLE
+        chapterTitle.visibility = View.VISIBLE
+        segments.forEachIndexed { i, seg ->
+            val v = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(10), seg.weight).apply {
+                    if (i > 0) leftMargin = dp(2)
+                }
+                setBackgroundColor(Color.parseColor("#3A3B42"))
+                setOnClickListener { YouTubeSession.seekTo(seg.startSec.toInt()) }
+            }
+            chapterSegmentViews.add(v)
+            chapterBar.addView(v)
+        }
+        highlightChapter()
+    }
+
+    /** Build the chapter bar once the duration is known, and keep the highlight live. */
+    private fun maybeRenderChapters() {
+        val details = YouTubeSession.currentDetails ?: return
+        val videoId = YouTubeSession.currentVideo?.id ?: return
+        if (details.chapters.size < 2) return
+        if (chaptersForVideoId == videoId && chapterSegmentViews.isNotEmpty()) {
+            highlightChapter()
+            return
+        }
+        renderChapters(details)
+    }
+
+    /** Highlight the chapter playing now, and name it under the bar. */
+    private fun highlightChapter() {
+        val details = YouTubeSession.currentDetails ?: return
+        if (chapterSegmentViews.isEmpty()) return
+        val idx = chapterAt(details.chapters, YouTubeSession.positionMs / 1000L)
+        chapterSegmentViews.forEachIndexed { i, v ->
+            v.setBackgroundColor(
+                if (i == idx) Color.parseColor("#2FBF9A") else Color.parseColor("#3A3B42"),
+            )
+        }
+        chapterTitle.text = if (idx >= 0) "Chapter: ${details.chapters[idx].title}" else ""
     }
 
     private fun refreshLikeButton(video: YtVideo, likeCount: Long) {
@@ -1351,6 +2165,14 @@ class YouTubeScreenView(
         val url = YouTubeSession.currentDetails?.uploaderUrl?.takeIf { it.isNotBlank() }
             ?: video.uploaderUrl.takeIf { it.isNotBlank() }
             ?: return
+        openChannelUrl(url, video.uploader, "")
+    }
+
+    /** Open a channel by URL — from a video's channel row or a Library subscription. */
+    private fun openChannelUrl(url: String, name: String, avatarUrl: String) {
+        currentChannelUrl = url
+        currentChannelName = name
+        currentChannelAvatar = avatarUrl
         statusText.text = "Loading channel…"
         YouTubeSession.loadChannel(url,
             onResult = { renderChannel(it) },
@@ -1366,6 +2188,11 @@ class YouTubeScreenView(
         channelNameText.text = channel.name
         channelSubsText.text = if (subs.isBlank()) "" else "· $subs subscribers"
         channelRow.visibility = View.VISIBLE
+        // Build 69 — the channel view's Subscribe button: the loaded
+        // channel is the one shown (its URL is the one opened above).
+        currentChannelName = channel.name
+        currentChannelAvatar = channel.avatarUrl
+        refreshSubscribeButton()
         val d = stripHtmlToPlainText(channel.description)
         descText.text = if (d.isBlank()) "No channel description." else d
         descToggle.visibility = if (d.isBlank()) View.GONE else View.VISIBLE
@@ -1410,6 +2237,14 @@ class YouTubeScreenView(
         nowPlayingText.text = "$state — ${video.title}"
         refreshTransport()
         maybeShowSwipeHint()
+        // Build 69 — the redesign's live pieces: the miniplayer follows
+        // the playing state, the chapter highlight follows the position
+        // (and the bar builds once the duration is known), the sleep
+        // countdown and the autoplay toggle stay labelled.
+        renderMiniplayer()
+        maybeRenderChapters()
+        renderSleepButton()
+        refreshAutoplayButton()
     }
 
     /** Prev/Next enabled state + the Subtitles button label, from the live
