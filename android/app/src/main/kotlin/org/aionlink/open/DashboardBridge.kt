@@ -515,6 +515,12 @@ class DashboardBridge(
             .put("title", video?.title ?: "")
             .put("app", "YouTube")
             .put("isPlaying", YouTubeSession.isPlaying)
+            // Build 67: the page must tell a paused video from a
+            // re-buffering one — both report isPlaying=false, but only
+            // the paused one yields the pill to the phone (see the
+            // yield in renderMediaFromBridge). A buffering video still
+            // owns the sound.
+            .put("isBuffering", YouTubeSession.isBuffering)
             .put("positionSec", (YouTubeSession.positionMs / 1000L).coerceAtLeast(0L))
             .put("durationSec", (YouTubeSession.durationMs / 1000L).coerceAtLeast(0L))
             .put("hasVideo", video != null)

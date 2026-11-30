@@ -12,7 +12,9 @@ import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -171,12 +173,12 @@ class YouTubeScreenView(
         setTextColor(Color.WHITE)
         setBackgroundColor(Color.parseColor("#222329"))
     }
-    private val fullscreenButton = Button(context).apply {
-        text = "Fullscreen"
-        textSize = 16f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(Color.parseColor("#222329"))
-    }
+    /* Build 67: NO custom fullscreen button here. The PlayerView styled
+       controller's own fullscreen button is the ONE fullscreen toggle
+       (wired since build 64): the options-row "Fullscreen" button only
+       ever entered, and the "Exit fullscreen" overlay only ever exited,
+       so the screen had three fullscreen controls and none of them
+       covered the whole display. Both custom buttons are deleted. */
     /* Build 64 — full official-style transport (audit: build 62's screen
        had NO working Next/Prev — the PlayerView controller hides its own
        next/prev buttons for a single-item player — and NO volume control
@@ -257,12 +259,96 @@ class YouTubeScreenView(
         orientation = LinearLayout.VERTICAL
     }
     private var trendingLoaded = false
-    private var isFullscreen = false
+    /**
+     * Build 67: true fullscreen covers the WHOLE display — the host
+     * expands this view to the full stage (car) / full screen (preview)
+     * when it changes, through [onFullscreenChanged]. The old
+     * "fullscreen" only filled this view's own rect (right of the rail,
+     * with the root's padding and the search bar and chips still showing
+     * above the player), which is why it never looked full screen.
+     * Read by the hosts, so Android back exits fullscreen first instead
+     * of leaving the screen.
+     */
+    var isFullscreen = false
+        private set
+
+    /** The host re-lays this view out when fullscreen changes (see above). */
+    var onFullscreenChanged: ((Boolean) -> Unit)? = null
     private var commentsLoaded = false
     private var commentsOpen = false
     private var descOpen = false
     private var inChannel = false
     private var suggestRunnable: Runnable? = null
+    /* Build 67 gestures (swipe + double-tap, official-app style): the
+       tap/double-tap detector and the swipe start point, plus the
+       on-screen feedback. The detector lives on the PlayerView's content
+       frame (see attachPlayerGestures): the frame gets every surface
+       tap — the controller's buttons and seek bar consume their own
+       touches, its background does not — so gestures never fight the
+       controls or the related-list scroll (which is outside the frame). */
+    private lateinit var playerGestureDetector: GestureDetector
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+
+    private val playerGestureListener = object : GestureDetector.SimpleOnGestureListener() {
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            // A single tap toggles play/pause — with the detector's own
+            // double-tap timeout behind it, so a double-tap never also
+            // toggles. The controller's visibility toggles separately
+            // (PlayerView's own tap handling), as before.
+            if (YouTubeSession.currentVideo == null) return false
+            togglePlayPause()
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            val video = YouTubeSession.currentVideo ?: return false
+            val zone = doubleTapZone(e.x, playerView.width.toFloat())
+            if (zone == DoubleTapZone.CENTER) {
+                togglePlayPause()
+                return true
+            }
+            val target = doubleTapSeekTarget(
+                zone,
+                (YouTubeSession.positionMs / 1000L).toInt(),
+                (YouTubeSession.durationMs / 1000L).toInt(),
+            )
+            YouTubeSession.seekTo(target)
+            showSeekFeedback(zone)
+            return true
+        }
+    }
+    /** "−10s" / "+10s" feedback, shown briefly on a double-tap seek. */
+    private val seekBackText = TextView(context).apply {
+        text = "−10s"
+        textSize = 28f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.parseColor("#80000000"))
+        setPadding(dp(24), dp(16), dp(24), dp(16))
+        visibility = View.GONE
+    }
+    private val seekForwardText = TextView(context).apply {
+        text = "+10s"
+        textSize = 28f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.parseColor("#80000000"))
+        setPadding(dp(24), dp(16), dp(24), dp(16))
+        visibility = View.GONE
+    }
+    /** "Swipe up for fullscreen", shown once, the first time a video plays. */
+    private val swipeHintText = TextView(context).apply {
+        text = "Swipe up for fullscreen"
+        textSize = 18f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.parseColor("#CC17181C"))
+        setPadding(dp(20), dp(12), dp(20), dp(12))
+        visibility = View.GONE
+    }
     /* Build 65: the Quality / Speed / Subtitles pickers are AlertDialogs —
        window-level dialogs owned by the Activity, NOT children of this
        view. Hiding the view used to leave an open picker on top of every
@@ -288,7 +374,13 @@ class YouTubeScreenView(
     private lateinit var infoScroll: ScrollView
     private lateinit var resultsScroll: ScrollView
     private lateinit var playerWrap: FrameLayout
-    private lateinit var exitFullscreenButton: Button
+    /* Build 67: fullscreen hides the header, chips and status too (not
+       just the details/list columns) and drops the root padding, so the
+       player truly fills the view. These were locals in init; they are
+       fields now so relayout() can reach them. */
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var headerRow: LinearLayout
+    private lateinit var chipsRow: HorizontalScrollView
 
     init {
         setBackgroundColor(Color.parseColor("#101012"))
@@ -297,9 +389,11 @@ class YouTubeScreenView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setPadding(dp(20), dp(16), dp(20), dp(16))
         }
+        rootLayout = root
         // Header: search only — no back button: this screen IS inside the
         // dashboard, and the rail beside it is the way back.
         val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        headerRow = header
         val go = Button(context).apply {
             text = "Search"
             textSize = 20f
@@ -341,6 +435,7 @@ class YouTubeScreenView(
         val chips = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
         }
+        chipsRow = chips
         val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("Trending" to null, "Music" to "music", "Kids songs" to "kids songs", "News" to "news", "Cartoons" to "cartoons").forEach { (label, query) ->
             val chip = Button(context).apply {
@@ -385,16 +480,16 @@ class YouTubeScreenView(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         playerWrap.addView(emptyPlayerText, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        exitFullscreenButton = Button(context).apply {
-            text = "Exit fullscreen"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#222329"))
-            visibility = View.GONE
-            setOnClickListener { setFullscreen(false) }
-        }
-        playerWrap.addView(exitFullscreenButton, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        // Build 67: double-tap feedback on the tapped side, and the
+        // one-time swipe hint, both floating over the player.
+        playerWrap.addView(seekBackText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.START))
+        playerWrap.addView(seekForwardText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.END))
+        playerWrap.addView(swipeHintText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM).apply {
+            bottomMargin = dp(72)
+        })
         leftCol.addView(playerWrap)
         // Video details, scrollable under the player: title, channel, actions,
         // quality/speed/fullscreen, description, comments.
@@ -430,7 +525,6 @@ class YouTubeScreenView(
         })
         optionsRow.addView(qualityButton)
         optionsRow.addView(speedButton)
-        optionsRow.addView(fullscreenButton)
         infoBox.addView(optionsRow.apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -485,7 +579,6 @@ class YouTubeScreenView(
         shareButton.setOnClickListener { shareCurrent() }
         qualityButton.setOnClickListener { pickQuality() }
         speedButton.setOnClickListener { pickSpeed() }
-        fullscreenButton.setOnClickListener { setFullscreen(true) }
         // Build 64 transport: Next/Prev step the list the screen last
         // rendered (same list the dashboard pill steps); a dead end says
         // so instead of silently doing nothing.
@@ -514,6 +607,95 @@ class YouTubeScreenView(
         // Build 66: hide the PlayerView's built-in settings gear once the
         // controller view exists (see hideBuiltInSettingsButton).
         playerView.post { hideBuiltInSettingsButton() }
+        // Build 67: swipe up/down + double-tap seek on the player surface.
+        playerGestureDetector = GestureDetector(context, playerGestureListener)
+        playerView.post { attachPlayerGestures() }
+    }
+
+    /**
+     * Build 67 gestures. The tap/double-tap detector and the manual swipe
+     * tracker both run off the PlayerView's CONTENT FRAME, not the view
+     * itself: the frame is the surface under the controller, and it gets
+     * every surface tap — the controller's buttons and seek bar consume
+     * their own touches (so a tap on play never double-toggles), while
+     * its background does not consume (verified against the media3-ui
+     * 1.7.1 AAR: PlayerControlView has no touch handling of its own, and
+     * the controller overlay is not clickable). The listener never
+     * consumes: returning false lets the PlayerView's own tap-to-show-
+     * controller keep working. The related-list scroll is outside the
+     * frame entirely, so it can never read as a swipe.
+     */
+    private fun attachPlayerGestures() {
+        val frame = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
+            ?: playerView
+        frame.setOnTouchListener { _, event ->
+            playerGestureDetector.onTouchEvent(event)
+            trackSwipe(event)
+            false
+        }
+    }
+
+
+    private fun togglePlayPause() {
+        if (YouTubeSession.isPlaying) YouTubeSession.pause() else YouTubeSession.play()
+    }
+
+    /** Track a drag for the swipe test: DOWN remembers the start, UP classifies it. */
+    private fun trackSwipe(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = event.x
+                swipeDownY = event.y
+            }
+            MotionEvent.ACTION_UP -> {
+                if (YouTubeSession.currentVideo == null) return
+                val swipe = classifyPlayerSwipe(
+                    swipeDownX, swipeDownY, event.x, event.y,
+                    playerView.width.toFloat(), playerView.height.toFloat(),
+                    dp(80).toFloat(),
+                ) ?: return
+                when (swipe) {
+                    PlayerSwipe.UP -> if (!isFullscreen) setFullscreen(true)
+                    PlayerSwipe.DOWN -> if (isFullscreen) setFullscreen(false)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                swipeDownX = 0f
+                swipeDownY = 0f
+            }
+        }
+    }
+
+    /** "−10s" / "+10s" on the tapped side, fading out after a beat. */
+    private fun showSeekFeedback(zone: DoubleTapZone) {
+        val view = when (zone) {
+            DoubleTapZone.SEEK_BACK -> seekBackText
+            DoubleTapZone.SEEK_FORWARD -> seekForwardText
+            DoubleTapZone.CENTER -> return
+        }
+        val other = if (view === seekBackText) seekForwardText else seekBackText
+        other.visibility = View.GONE
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
+        view.animate().alpha(0f).setStartDelay(450).setDuration(350)
+            .withEndAction { view.visibility = View.GONE }
+            .start()
+    }
+
+    /**
+     * "Swipe up for fullscreen", once — the first time a video actually
+     * plays. The flag lives in the phone's local library prefs, so she
+     * sees it exactly once, not on every video.
+     */
+    private fun maybeShowSwipeHint() {
+        if (!YouTubeSession.isPlaying) return
+        if (YouTubeLibrary.swipeHintShown()) return
+        YouTubeLibrary.markSwipeHintShown()
+        swipeHintText.alpha = 1f
+        swipeHintText.visibility = View.VISIBLE
+        swipeHintText.animate().alpha(0f).setStartDelay(2500).setDuration(500)
+            .withEndAction { swipeHintText.visibility = View.GONE }
+            .start()
     }
 
     /**
@@ -538,16 +720,26 @@ class YouTubeScreenView(
 
     /**
      * Landscape two-pane (player left, list right); portrait stays stacked.
-     * Fullscreen hides everything but the player. Called from init, from
-     * [show] (the configuration may have changed while hidden) and from
-     * [onConfigurationChanged] (when the host handles rotation instead of
-     * recreating — the manifest line for that is reported with the build,
-     * not set here).
+     * Fullscreen hides everything but the player — and, build 67, the
+     * header, chips and status too, with the root padding dropped, so the
+     * player truly fills the view. The HOST expands the view to the whole
+     * display on top of this (see [onFullscreenChanged]); relayout alone
+     * only ever filled this view's own rect, which is why build 66's
+     * fullscreen still showed the rail beside it and a frame around it.
+     * Called from init, from [show] (the configuration may have changed
+     * while hidden) and from [onConfigurationChanged] (when the host
+     * handles rotation instead of recreating — the manifest line for that
+     * is reported with the build, not set here).
      */
     private fun relayout() {
         val landscape =
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (isFullscreen) {
+            headerRow.visibility = View.GONE
+            chipsRow.visibility = View.GONE
+            statusText.visibility = View.GONE
+            suggestBox.visibility = View.GONE
+            rootLayout.setPadding(0, 0, 0, 0)
             bodyRow.orientation = LinearLayout.VERTICAL
             leftCol.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -557,12 +749,14 @@ class YouTubeScreenView(
             ).apply { topMargin = 0 }
             infoScroll.visibility = View.GONE
             rightCol.visibility = View.GONE
-            exitFullscreenButton.visibility = View.VISIBLE
             return
         }
+        headerRow.visibility = View.VISIBLE
+        chipsRow.visibility = View.VISIBLE
+        statusText.visibility = View.VISIBLE
+        rootLayout.setPadding(dp(20), dp(16), dp(20), dp(16))
         infoScroll.visibility = View.VISIBLE
         rightCol.visibility = View.VISIBLE
-        exitFullscreenButton.visibility = View.GONE
         if (landscape) {
             bodyRow.orientation = LinearLayout.HORIZONTAL
             leftCol.layoutParams = LinearLayout.LayoutParams(
@@ -603,9 +797,19 @@ class YouTubeScreenView(
     }
 
     private fun setFullscreen(on: Boolean) {
+        if (on == isFullscreen) return
         isFullscreen = on
+        // The controller's own fullscreen button is the ONE toggle: keep
+        // its icon (enter/exit) in step with the state.
+        try { playerView.setFullscreenButtonState(on) } catch (_: Exception) { }
+        // The host expands this view to the whole display (or restores
+        // it); relayout fills the view itself.
+        onFullscreenChanged?.invoke(on)
         relayout()
     }
+
+    /** Exit fullscreen from outside the player (Android back, swipe down). */
+    fun exitFullscreen() = setFullscreen(false)
 
     /** First show: trending, so the car screen is useful with no keyboard. */
     fun show() {
@@ -625,8 +829,10 @@ class YouTubeScreenView(
     /** Hide only — playback continues as audio; [show] resumes the video.
      * Build 65: an open settings picker (Quality / Speed / Subtitles) is
      * dismissed here, and the player controller hidden, so NOTHING visual
-     * from YouTube can linger on top of the next menu. */
+     * from YouTube can linger on top of the next menu. Build 67: leaving
+     * fullscreen too — a hidden view must never come back fullscreen. */
     fun hide() {
+        if (isFullscreen) setFullscreen(false)
         dismissActiveDialog()
         try { playerView.hideController() } catch (_: Exception) { }
         YouTubeSession.detachView(playerView)
@@ -1190,18 +1396,18 @@ class YouTubeScreenView(
         }
         nowPlayingText.text = "$state — ${video.title}"
         refreshTransport()
+        maybeShowSwipeHint()
     }
 
     /** Prev/Next enabled state + the Subtitles button label, from the live
      * session (list, subtitle tracks, on/off + language). Called on every
      * state change and on play, so the buttons never claim a step that
-     * is not there. */
+     * is not there. Build 67: the session answers hasNext/hasPrev — its
+     * own index math used to disable Next whenever the current video was
+     * not in the list, which is the normal case for a related list. */
     private fun refreshTransport() {
-        val list = YouTubeSession.currentList
-        val cur = YouTubeSession.currentVideo
-        val idx = if (cur == null) -1 else list.indexOfFirst { it.id == cur.id }
-        prevButton.isEnabled = idx > 0
-        nextButton.isEnabled = idx >= 0 && idx < list.size - 1
+        prevButton.isEnabled = YouTubeSession.hasPrev()
+        nextButton.isEnabled = YouTubeSession.hasNext()
         subtitlesButton.text = when {
             YouTubeSession.availableSubtitles.isEmpty() -> "Subtitles: None"
             !YouTubeSession.subtitlesEnabled -> "Subtitles: Off"

@@ -45,6 +45,18 @@ class CarInfoListener : NotificationListenerService() {
         @Volatile private var instance: CarInfoListener? = null
         val connected get() = instance != null
 
+        /**
+         * Called on the main thread when the phone's own media session
+         * STARTS playing (a false→true transition of its playback state).
+         * Build 67: the audio-focus gate's exact edge — [YouTubeSession]
+         * pauses on it, instead of the dashboard page having to notice the
+         * start on its once-a-second poll. Set by the session when its
+         * player exists, cleared when it is released. Null-safe by
+         * construction: a stale state that merely keeps reporting "playing"
+         * never fires this, because there is no transition.
+         */
+        var onPhonePlaybackStarted: (() -> Unit)? = null
+
         fun granted(context: Context): Boolean =
             Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
                 ?.contains(ComponentName(context, CarInfoListener::class.java).flattenToString()) == true
@@ -294,7 +306,17 @@ class CarInfoListener : NotificationListenerService() {
         val sessions = try {
             getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(this, CarInfoListener::class.java))
         } catch (_: SecurityException) { emptyList() }
-        val chosen = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+        // Build 67: the dashboard's OWN media session never counts as the
+        // phone's music (see chooseSessionIndex) — the WebView's <audio>
+        // element surfaces one while a radio stream plays, and driving it
+        // would make the pill report the stream as phone music and the
+        // focus gate mistake a radio start for the phone taking over.
+        val chosenIndex = chooseSessionIndex(
+            sessions.map { it.packageName ?: "" },
+            sessions.map { it.playbackState?.state == PlaybackState.STATE_PLAYING },
+            packageName,
+        )
+        val chosen = chosenIndex?.let { sessions[it] }
         if (chosen?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(callback)
             controller = chosen
@@ -306,6 +328,7 @@ class CarInfoListener : NotificationListenerService() {
     private fun publishMedia() {
         val c = controller
         val metadata = c?.metadata
+        val wasPlaying = mutableInfo.value.mediaPlaying
         val label = c?.packageName?.let { name ->
             try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(name, 0)).toString() } catch (_: Exception) { null }
         }
@@ -320,15 +343,22 @@ class CarInfoListener : NotificationListenerService() {
             }
         } catch (_: Exception) { null }
         val state = c?.playbackState
+        val nowPlaying = state?.state == PlaybackState.STATE_PLAYING
         mutableInfo.value = mutableInfo.value.copy(
             mediaTitle = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
             mediaArtist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
-            mediaPlaying = state?.state == PlaybackState.STATE_PLAYING,
+            mediaPlaying = nowPlaying,
             mediaApp = label,
             mediaArt = art,
             mediaDurationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             mediaPositionMs = (state?.position ?: -1L).coerceAtLeast(0L),
             mediaPositionAtMs = SystemClock.elapsedRealtime())
+        // Build 67: the phone's session STARTED playing — the exact edge
+        // the audio-focus gate waits on. A stale session that merely keeps
+        // reporting "playing" never crosses false→true, so it never fires.
+        if (nowPlaying && !wasPlaying) {
+            try { onPhonePlaybackStarted?.invoke() } catch (_: Exception) { }
+        }
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {

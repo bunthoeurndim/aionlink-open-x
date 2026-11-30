@@ -248,6 +248,10 @@ class CarDashboardView(
      * overlay sets real ones on show. */
     private val youTubeView: YouTubeScreenView = YouTubeScreenView(context).apply {
         visibility = View.GONE
+        // Build 67: fullscreen expands the view to the whole stage (see
+        // setYouTubeFullscreen) — the controller's fullscreen button is
+        // the one toggle, and this is where its state lands.
+        onFullscreenChanged = { full -> main.post { setYouTubeFullscreen(full) } }
     }
     /** GNav's own WebView (build 61): the full Google Maps page, no bridge. Below the
      * YouTube view in z-order, above the dashboard WebView; positioned by [gnavOverlay]
@@ -261,6 +265,13 @@ class CarDashboardView(
     private val youTubeOverlay = StageOverlay(youTubeView,
         onShow = { youTubeView.show() }, onHide = { youTubeView.hide() })
     private val gnavOverlay = StageOverlay(gnavView)
+    /** Build 67: the last rect the page passed for YouTube, and whether it
+     * is fullscreen. Fullscreen expands the view to the whole stage (see
+     * [setYouTubeFullscreen]); while it is up, the page's fit() re-sends
+     * must not shrink the view back to the rail-side rect. */
+    private var lastYtPlacement: StageOverlay.Placement? = null
+    private var ytFullscreen = false
+    private var pillWasVisibleBeforeFullscreen = false
     /** Build 65 — the way back from GNav: a small "‹ Back" pill at the
      * bottom-left of the GNav rect, shown only while GNav is up. Google's
      * own page has no back button, and its sign-in page had none either —
@@ -288,7 +299,13 @@ class CarDashboardView(
             homeOverlay.visibility = View.VISIBLE
         },
         onShowYouTube = { x, y, w, h, scale, stageX, stageY ->
-            main.post { youTubeOverlay.show(x, y, w, h, scale, stageX, stageY) }
+            main.post {
+                lastYtPlacement = StageOverlay.Placement(x, y, w, h, scale, stageX, stageY)
+                // Build 67: a fit() re-send while fullscreen re-applies the
+                // fullscreen rect instead of shrinking the view back.
+                if (ytFullscreen) setYouTubeFullscreen(true)
+                else youTubeOverlay.show(x, y, w, h, scale, stageX, stageY)
+            }
         },
         onHideYouTube = { main.post { hideYouTube() } },
         onShowGnav = { x, y, w, h, scale, stageX, stageY ->
@@ -430,7 +447,38 @@ class CarDashboardView(
         gnavView.loadUrl(url)
     }
 
-    private fun hideYouTube() { youTubeOverlay.hide() }
+    private fun hideYouTube() {
+        ytFullscreen = false
+        youTubeOverlay.hide()
+    }
+
+    /**
+     * Build 67: true fullscreen covers the WHOLE stage. The view is
+     * re-laid out at the full stage rect (0, 0, stageW, stageH), derived
+     * from the last page rect — the YouTube rect is the standalone
+     * full-stage rect right of the rail (x = rail width, y = 0), so the
+     * stage is x + w wide and h tall, at the same fit scale and origin.
+     * The rail (the dashboard WebView underneath) and the back/home pill
+     * are covered, so nothing but the video shows; the PlayerView fits
+     * the video inside without cropping, so a 16:9 video on the 2:1 car
+     * stage still has slim side bars, exactly like the official app.
+     * Exit restores the page's rect (and the pill). A no-op while
+     * YouTube is hidden — the flag is what matters then, so a re-show
+     * while fullscreen restores the fullscreen rect (see onShowYouTube).
+     */
+    private fun setYouTubeFullscreen(full: Boolean) {
+        ytFullscreen = full
+        if (!youTubeOverlay.isVisible) return
+        val last = lastYtPlacement ?: return
+        if (full) {
+            pillWasVisibleBeforeFullscreen = carButtonsPill.visibility == View.VISIBLE
+            carButtonsPill.visibility = View.GONE
+            youTubeOverlay.show(0.0, 0.0, last.x + last.w, last.h, last.scale, last.stageX, last.stageY)
+        } else {
+            if (pillWasVisibleBeforeFullscreen) carButtonsPill.visibility = View.VISIBLE
+            youTubeOverlay.show(last.x, last.y, last.w, last.h, last.scale, last.stageX, last.stageY)
+        }
+    }
 
     /**
      * Back from a native view (GNav's "‹ Back" pill, the car's back key):
@@ -441,6 +489,12 @@ class CarDashboardView(
      * when a native view was open.
      */
     fun handleBackKey(): Boolean {
+        // Build 67: back exits fullscreen first (official-app behaviour) —
+        // only a second back leaves the screen for Home.
+        if (youTubeView.isFullscreen) {
+            youTubeView.exitFullscreen()
+            return true
+        }
         if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible) return false
         webView.evaluateJavascript("NightMapTest.railTap('home')", null)
         return true

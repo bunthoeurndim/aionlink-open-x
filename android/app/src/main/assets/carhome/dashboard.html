@@ -3227,14 +3227,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      which source is playing: the dashboard's own stream player
      ("Radio — Live" for a station, "Radio — Podcast" for an
      episode) or the phone's media session ("Phone — <app>"). */
-  /* YouTube takeover bookkeeping (renderMediaFromBridge): when the shared
-     player last started playing, and whether it was playing on the last
-     poll — plus, build 64, whether YouTube OWNS the sound (ytOwned) and
-     whether the phone was playing on the last poll (bmWasPlaying). The
-     takeover is edge-triggered (see below): a phone session that merely
-     still reports playing — stale state, or a pause the phone app ignored
-     — must never veto the pill or pause YouTube. */
-  var ytStartAt=0, ytWasPlaying=false, ytOwned=false, bmWasPlaying=false;
+  /* YouTube takeover bookkeeping (renderMediaFromBridge): when the video
+     last started playing, whether YouTube OWNS the sound (ytOwned), and
+     whether the phone was already playing when the video started
+     (bmPlayingAtVideoStart — the stale state the video started over,
+     which must never pause it; spent the moment the phone goes idle).
+     The takeover is level-based after the 1 s grace (see below): a phone
+     session that merely still reports playing — stale state, or a pause
+     the phone app ignored — must never veto the pill or pause YouTube. */
+  var ytStartAt=0, ytWasPlaying=false, ytOwned=false, bmPlayingAtVideoStart=false, ytTitleAtStart='';
   function sourceLabel(m){
     if(m && m.source==='youtube') return 'YouTube — '+(m.title||'Video');
     if(streamSt) return streamSt.live? 'Radio — Live' : 'Radio — Podcast';
@@ -3256,27 +3257,63 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        still reports playing. */
     var ym=PhoneBridge.ytNowPlaying();
     var ytPlaying=!!(ym && ym.hasVideo && ym.isPlaying);
-    if(ytPlaying && !ytWasPlaying){ ytStartAt=Date.now(); ytOwned=true; }
-    if(!ym || !ym.hasVideo) ytOwned=false;
+    var ytBuffering=!!(ym && ym.hasVideo && ym.isBuffering);
+    if(ytPlaying && !ytWasPlaying){
+      /* A new start re-captures the clock and the stale-phone snapshot —
+         EXCEPT a buffering flap resuming the SAME video while YouTube
+         still owns the sound: ExoPlayer's isPlaying goes false while a
+         video re-buffers, and re-capturing then would stamp the phone
+         (which started mid-video) as "already playing at video start",
+         swallowing the takeover forever. The native gate never re-arms
+         on a flap; the page must not either. A resume after YouTube
+         yielded the sound (ytOwned false) IS a new start, as is a
+         different video. */
+      var sameVideo = !!(ym && ym.title && ym.title === ytTitleAtStart);
+      if(!sameVideo || !ytOwned){
+        ytStartAt=Date.now(); ytOwned=true; bmPlayingAtVideoStart=!!(bm && bm.isPlaying); ytTitleAtStart=ym ? (ym.title||'') : '';
+      }
+    }
+    if(!ym || !ym.hasVideo){ ytOwned=false; ytTitleAtStart=''; }
     ytWasPlaying=ytPlaying;
     if(ytPlaying && streamSt && (Date.now()-streamStartAt>1000)) stopStream();
-    /* Phone takeover is EDGE-triggered (build 64): only a phone session
-       that STARTS playing a different track while YouTube owns the sound
-       takes it back — a genuine "she pressed play on her phone" event.
-       The old level check fired on every poll while the phone merely
-       still reported playing (a stale session, or a pause the phone app
-       ignored after playVideo() asked it to pause), so it paused YouTube
-       ~1 s after every start AND the ytCurrent() veto below kept the
-       pill on the phone track forever: the Home pill never showed the
-       YouTube track and its buttons never drove YouTube, which is what
-       build 63 shipped. A pre-existing phone state now changes nothing;
-       only a fresh start does. */
+    /* Phone takeover (build 67 -- the page is the BACKSTOP now, the
+       native focus gate owns the rule): YouTube pauses when the phone
+       is playing a different track AND the phone was NOT already
+       playing when the video started -- that is the stale state the
+       video started over (a pause the phone app ignored, or a state
+       that never updated), which must never pause YouTube. The check
+       is LEVEL-based after the 1 s grace, not one-shot: build 64's
+       edge (`phone starts && !phoneWasPlayingLastPoll`) was swallowed
+       whenever the phone's first poll landed inside the grace -- the
+       grace re-arms on every buffering flap, because ExoPlayer's
+       isPlaying goes false while a video re-buffers and ytStartAt
+       resets -- and once swallowed, `bmWasPlaying` was already true,
+       so the edge could never fire again. A start inside the grace
+       is deferred here (it fires on the first poll after the grace),
+       not dropped. The native gate enforces the same rule from the
+       phone session's own state-change callback, so this only has to
+       catch what that missed. */
     var bmPlayingDiff=!!(bm && bm.isPlaying && bm.title && ym && ym.title && bm.title!==ym.title);
-    if(bmPlayingDiff && !bmWasPlaying && ytOwned && (Date.now()-ytStartAt>1000)){
+    /* The "already playing at video start" exemption is spent the
+       moment the phone stops playing: a later start is a genuine
+       takeover, not the stale state the video started over. Without
+       this, a phone that was playing at video start, then stopped,
+       then started again mid-video would never take the sound back. */
+    if(bm && !bm.isPlaying) bmPlayingAtVideoStart=false;
+    if(bmPlayingDiff && ytOwned && !bmPlayingAtVideoStart && (Date.now()-ytStartAt>1000)){
       PhoneBridge.ytPause();
       ytOwned=false;
     }
-    bmWasPlaying=!!(bm && bm.isPlaying);
+    /* Yield: when the video is paused while the phone actively plays
+       something else -- a genuine phone start the native gate already
+       paused YouTube for -- the video no longer owns the sound, so the
+       pill and the Media screen fall back to the phone instead of
+       showing a paused video the driver cannot resume past the music.
+       A re-buffering video does NOT yield: it reports isPlaying=false
+       too, but it still owns the sound (and yielding mid-flap would
+       let the flap-resume re-capture the video start with the phone
+       playing, swallowing the takeover). */
+    if(!ytPlaying && !ytBuffering && bmPlayingDiff) ytOwned=false;
     var m=currentMedia();
     $('pillTitle').textContent=m.title||'Nothing playing';
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
@@ -5012,14 +5049,26 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
    * buttons never drove it — even while the video played. A paused video
    * that does not own the sound yields to a phone playing a different
    * track, as before. */
+  /* Build 67: ownership is the live state, not the flag alone.
+     A PLAYING video always owns the pill and the Media screen --
+     the phone may still report playing underneath (stale session, or
+     a pause the phone app ignored), and that stale report must never
+     hand the pill to the phone while the video plays. A re-buffering
+     video owns them too (it reports isPlaying=false while loading,
+     but it still owns the sound). A PAUSED video owns them only
+     while YouTube still owns the sound (ytOwned) and the phone is
+     NOT actively playing something else: when the phone takes the
+     sound back the video yields, so the pill shows the phone track
+     and its buttons drive the phone again. */
   function ytCurrent(){
     if(streamSt) return false;
     var y=ytMedia();
     if(!y) return false;
-    if(ytOwned) return true;
-    if(y.isPlaying) return true;
     var bm=PhoneBridge.getMedia();
-    return !(bm && bm.isPlaying && bm.title && y.title && bm.title!==y.title);
+    var phoneDiff=!!(bm && bm.isPlaying && bm.title && y.title && bm.title!==y.title);
+    if(y.isPlaying || y.isBuffering) return true;
+    if(ytOwned && !phoneDiff) return true;
+    return false;
   }
   function stopStream(){
     if(streamAudio){

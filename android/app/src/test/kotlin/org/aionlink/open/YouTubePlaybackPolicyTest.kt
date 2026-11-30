@@ -303,4 +303,254 @@ class YouTubePlaybackPolicyTest {
         assertEquals("I <3 this", stripHtmlToPlainText("I <3 this"))
         assertEquals("One\nTwo", stripHtmlToPlainText("<p>One</p><p>Two</p>"))
     }
+
+    // -- Focus gate (build 67): YouTube vs phone music / radio -------------
+
+    @Test
+    fun focusGatePausesYouTubeWhenPhoneStartsAfterVideo() {
+        val g = YouTubeFocusGate()
+        // Video starts at t=1000 with the phone quiet; the phone starts at t=3000.
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = false)
+        g.notePhonePlaying(true, 3000L)
+        assertTrue(g.shouldPauseYouTube(3500L))
+    }
+
+    @Test
+    fun focusGateDefersPhoneStartInsideGraceInsteadOfDroppingIt() {
+        val g = YouTubeFocusGate()
+        // The exact case build 64's one-shot edge swallowed: the phone's
+        // first poll lands inside the 1 s grace (video 1000, phone 1500).
+        // Inside the grace nothing fires yet; on the first tick after the
+        // grace it does — deferred, not dropped.
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = false)
+        g.notePhonePlaying(true, 1500L)
+        assertFalse(g.shouldPauseYouTube(1800L))
+        assertTrue(g.shouldPauseYouTube(2500L))
+    }
+
+    @Test
+    fun focusGateBufferingFlapDoesNotReArmTheGrace() {
+        val g = YouTubeFocusGate()
+        // Video at 1000, then a buffering flap (isPlaying false at 2000,
+        // true again at 3000) — the video's start must stay 1000, or the
+        // grace re-arms and a phone start at 2500 is swallowed like in
+        // build 64. At 3500 the grace from the ORIGINAL start has passed.
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = false)
+        g.noteYouTubePlaying(false, 2000L)
+        g.noteYouTubePlaying(true, 3000L)
+        g.notePhonePlaying(true, 2500L)
+        assertTrue(g.shouldPauseYouTube(3500L))
+    }
+
+    @Test
+    fun focusGateNeverPausesForStalePhonePlayingAtVideoStart() {
+        val g = YouTubeFocusGate()
+        // The phone was already playing when the video started (a pause
+        // the phone app ignored, or a state that never updated): that
+        // stale state must never take the sound back.
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = true)
+        // The watchdog keeps seeing the same still-playing level.
+        g.notePhonePlaying(true, 2000L)
+        g.notePhonePlaying(true, 5000L)
+        assertFalse(g.shouldPauseYouTube(5000L))
+    }
+
+    @Test
+    fun focusGateRetriesIgnoredPauseBoundedToTwo() {
+        val g = YouTubeFocusGate()
+        // Phone already playing at video start and STILL playing after
+        // 2 s: the pause was ignored, so it is re-issued — twice, 2 s
+        // apart, then never again.
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = true)
+        assertFalse(g.shouldRetryPhonePause(2500L))
+        assertTrue(g.shouldRetryPhonePause(3500L))
+        g.notePhonePauseRetried(3500L)
+        assertFalse(g.shouldRetryPhonePause(5000L))
+        assertTrue(g.shouldRetryPhonePause(5500L))
+        g.notePhonePauseRetried(5500L)
+        assertFalse(g.shouldRetryPhonePause(9000L))
+    }
+
+    @Test
+    fun focusGateRetryBudgetResetsForANewVideo() {
+        val g = YouTubeFocusGate()
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = true)
+        g.notePhonePauseRetried(3500L)
+        g.notePhonePauseRetried(5500L)
+        assertFalse(g.shouldRetryPhonePause(9000L))
+        // A new video is a fresh pause request: its two re-issues are back.
+        g.noteYouTubeStarted(10_000L, phoneAlreadyPlaying = true)
+        assertTrue(g.shouldRetryPhonePause(12_500L))
+    }
+
+    @Test
+    fun focusGatePhoneStopsThenStartsAgainIsANewTakeover() {
+        val g = YouTubeFocusGate()
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = false)
+        g.notePhonePlaying(true, 2000L)
+        g.notePhonePlaying(false, 2500L)
+        assertFalse(g.shouldPauseYouTube(3000L))
+        g.notePhonePlaying(true, 4000L)
+        assertTrue(g.shouldPauseYouTube(5500L))
+    }
+
+    @Test
+    fun focusGateForgetsEverythingOnEnd() {
+        val g = YouTubeFocusGate()
+        g.noteYouTubeStarted(1000L, phoneAlreadyPlaying = false)
+        g.notePhonePlaying(true, 3000L)
+        assertTrue(g.shouldPauseYouTube(3500L))
+        g.noteYouTubeEnded()
+        assertFalse(g.shouldPauseYouTube(3500L))
+        assertFalse(g.shouldRetryPhonePause(3500L))
+    }
+
+    @Test
+    fun focusGateNoPauseWithoutAVideo() {
+        val g = YouTubeFocusGate()
+        g.notePhonePlaying(true, 1000L)
+        assertFalse(g.shouldPauseYouTube(5000L))
+    }
+
+    // -- Next / Prev through the list (build 67) ---------------------------
+
+    @Test
+    fun nextPlaysFirstItemWhenCurrentVideoIsNotInTheList() {
+        // The build-66 bug, modelled: the related list never contains the
+        // playing video, so the old indexOfFirst came back -1 and Next
+        // did nothing even with "Up next" on screen.
+        val ids = listOf("r1", "r2", "r3")
+        assertEquals(0, nextListIndex(ids, "cur"))
+        assertEquals(0, nextListIndex(ids, null))
+    }
+
+    @Test
+    fun nextAdvancesWithinTheListAndStopsAtTheEnd() {
+        val ids = listOf("r1", "r2", "r3")
+        assertEquals(1, nextListIndex(ids, "r1"))
+        assertEquals(2, nextListIndex(ids, "r2"))
+        assertNull(nextListIndex(ids, "r3"))
+    }
+
+    @Test
+    fun prevStepsBackWithinTheListOnly() {
+        val ids = listOf("r1", "r2", "r3")
+        assertNull(prevListIndex(ids, "cur"))
+        assertNull(prevListIndex(ids, "r1"))
+        assertEquals(0, prevListIndex(ids, "r2"))
+        assertEquals(1, prevListIndex(ids, "r3"))
+    }
+
+    @Test
+    fun nextAndPrevOnEmptyAndSingleItemLists() {
+        assertNull(nextListIndex(emptyList(), "cur"))
+        assertNull(prevListIndex(emptyList(), "cur"))
+        assertNull(nextListIndex(listOf("a"), "a"))
+        assertNull(prevListIndex(listOf("a"), "a"))
+        assertEquals(0, nextListIndex(listOf("a"), "other"))
+        assertNull(prevListIndex(listOf("a"), "other"))
+    }
+
+    // -- Navigation stack (build 67) ----------------------------------------
+
+    @Test
+    fun navStackBackForwardRoundTrip() {
+        val s = YouTubeNavStack()
+        assertFalse(s.canGoBack)
+        assertFalse(s.canGoForward)
+        s.playNew("a")
+        s.playNew("b")
+        s.playNew("c")
+        assertTrue(s.canGoBack)
+        assertFalse(s.canGoForward)
+        assertEquals("b", s.takeBack())
+        assertEquals("a", s.takeBack())
+        assertNull(s.takeBack())
+        assertEquals("b", s.takeForward())
+        assertEquals("c", s.takeForward())
+        assertNull(s.takeForward())
+        assertTrue(s.canGoBack)
+        assertFalse(s.canGoForward)
+    }
+
+    @Test
+    fun navStackPlayNewForgetsTheForwardTrail() {
+        val s = YouTubeNavStack()
+        s.playNew("a")
+        s.playNew("b")
+        s.playNew("c")
+        assertEquals("b", s.takeBack())
+        assertTrue(s.canGoForward)
+        s.playNew("d")
+        assertFalse(s.canGoForward)
+        assertNull(s.takeForward())
+        assertEquals("b", s.takeBack())
+    }
+
+    @Test
+    fun navStackReplayingTheSameVideoPushesNothing() {
+        val s = YouTubeNavStack()
+        s.playNew("a")
+        s.playNew("a")
+        assertFalse(s.canGoBack)
+        assertNull(s.takeBack())
+    }
+
+    @Test
+    fun navStackClearForgetsEverything() {
+        val s = YouTubeNavStack()
+        s.playNew("a")
+        s.playNew("b")
+        s.clear()
+        assertNull(s.currentId)
+        assertFalse(s.canGoBack)
+        assertFalse(s.canGoForward)
+    }
+
+    // -- Gestures (build 67): swipe + double-tap ----------------------------
+
+    @Test
+    fun swipeUpInTheCentreEntersFullscreen() {
+        // Player 1000x800, start dead centre, up 200px.
+        assertEquals(PlayerSwipe.UP, classifyPlayerSwipe(500f, 500f, 500f, 300f, 1000f, 800f, 80f))
+    }
+
+    @Test
+    fun swipeDownInTheCentreExitsFullscreen() {
+        assertEquals(PlayerSwipe.DOWN, classifyPlayerSwipe(500f, 400f, 500f, 600f, 1000f, 800f, 80f))
+    }
+
+    @Test
+    fun swipeIsIgnoredOutsideTheCentreOrWhenTooShortOrHorizontal() {
+        // Starts on the seek bar / top edge: not a swipe.
+        assertNull(classifyPlayerSwipe(500f, 750f, 500f, 500f, 1000f, 800f, 80f))
+        assertNull(classifyPlayerSwipe(100f, 400f, 100f, 200f, 1000f, 800f, 80f))
+        // Too short to be a swipe (a tap with a wobble).
+        assertNull(classifyPlayerSwipe(500f, 400f, 500f, 350f, 1000f, 800f, 80f))
+        // Mostly horizontal (a scrub): vertical travel must beat it 1.5x.
+        assertNull(classifyPlayerSwipe(500f, 400f, 700f, 350f, 1000f, 800f, 80f))
+        // No size at all.
+        assertNull(classifyPlayerSwipe(500f, 400f, 500f, 200f, 0f, 0f, 80f))
+    }
+
+    @Test
+    fun doubleTapZonesAreTheOuterFortyPercentEachSide() {
+        assertEquals(DoubleTapZone.SEEK_BACK, doubleTapZone(100f, 1000f))
+        assertEquals(DoubleTapZone.SEEK_BACK, doubleTapZone(399f, 1000f))
+        assertEquals(DoubleTapZone.CENTER, doubleTapZone(500f, 1000f))
+        assertEquals(DoubleTapZone.SEEK_FORWARD, doubleTapZone(601f, 1000f))
+        assertEquals(DoubleTapZone.SEEK_FORWARD, doubleTapZone(900f, 1000f))
+        assertEquals(DoubleTapZone.CENTER, doubleTapZone(500f, 0f))
+    }
+
+    @Test
+    fun doubleTapSeekIsTenSecondsClampedToTheVideo() {
+        assertEquals(50, doubleTapSeekTarget(DoubleTapZone.SEEK_BACK, 60, 300))
+        assertEquals(0, doubleTapSeekTarget(DoubleTapZone.SEEK_BACK, 5, 300))
+        assertEquals(70, doubleTapSeekTarget(DoubleTapZone.SEEK_FORWARD, 60, 300))
+        assertEquals(300, doubleTapSeekTarget(DoubleTapZone.SEEK_FORWARD, 295, 300))
+        assertEquals(60, doubleTapSeekTarget(DoubleTapZone.CENTER, 60, 300))
+        // Unknown duration: forward still seeks, nothing to clamp to.
+        assertEquals(70, doubleTapSeekTarget(DoubleTapZone.SEEK_FORWARD, 60, 0))
+    }
 }

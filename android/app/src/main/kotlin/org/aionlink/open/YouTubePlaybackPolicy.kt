@@ -368,3 +368,297 @@ fun stripHtmlToPlainText(html: String): String {
         .filter { it.isNotEmpty() }
         .joinToString("\n")
 }
+
+// ---------------------------------------------------------------------------
+// 4. Audio-focus gate (build 67 — Home pill / phone-music takeover)
+// ---------------------------------------------------------------------------
+
+/**
+ * Who owns the sound — the YouTube player or the phone's own media session —
+ * decided on the NATIVE side, from events, not from the dashboard page's
+ * once-a-second poll of two getters.
+ *
+ * Why the page alone cannot own this (build 64's edge-triggered takeover,
+ * and why it still failed on the real build): the page's takeover edge was
+ * a one-shot (`phone starts && !phoneWasPlayingLastPoll`) behind a 1 s
+ * grace that re-armed on EVERY buffering flap — ExoPlayer's `isPlaying`
+ * goes false while a video re-buffers, so `ytStartAt` reset, and a phone
+ * start whose first poll landed inside a grace window was swallowed
+ * forever (`bmWasPlaying` was already true on the next poll, so the edge
+ * could never fire again). A phone start between polls, a swallowed edge,
+ * or a phone app that ignores the pause all left both sources playing.
+ * The gate below is fed by the phone session's own state-change callback
+ * ([CarInfoListener.onPhonePlaybackStarted]) — an exact edge, not a poll —
+ * and re-evaluated on the session's 1 s watchdog tick, so a start inside
+ * the grace is DEFERRED, not dropped.
+ *
+ * Rules, all in terms of two timestamps:
+ * - A phone start AFTER the video started takes the sound: pause YouTube.
+ *   The 1 s grace covers the pause request still in flight when a video
+ *   starts (the phone's state catching up) — a start inside the grace
+ *   pauses YouTube once the grace has passed, on the next tick.
+ * - A phone that was ALREADY playing when the video started never takes
+ *   it back: the video just took focus, the phone was asked to pause, and
+ *   its still-playing state is the stale one build 64 found. Its start
+ *   timestamp is at-or-before the video's, so the rule above never fires.
+ * - A phone that IGNORED the pause at video start gets the pause
+ *   re-issued, bounded (twice, 2 s apart) — a request the app ignored is
+ *   not the same as the driver starting music.
+ * The video's start timestamp is set when a video starts or the user
+ * resumes it ([noteYouTubeStarted]) and is NOT reset by buffering flaps:
+ * `isPlaying` flapping false while a video re-buffers must not re-arm
+ * the grace, or the deferred takeover is swallowed the same way again.
+ */
+class YouTubeFocusGate {
+    /** Uptime (ms) the current video (re)asserted playback; -1 = none. */
+    var ytPlayingSinceMs: Long = -1L
+        private set
+
+    /** Uptime (ms) the phone's session last STARTED playing; -1 = not playing. */
+    var phonePlayingSinceMs: Long = -1L
+        private set
+
+    private var lastPhonePlaying: Boolean = false
+    private var pauseRetriesUsed: Int = 0
+    private var lastRetryAtMs: Long = -1L
+
+    companion object {
+        /** Grace after a video (re)starts, for the pause request to land. */
+        const val GRACE_MS: Long = 1_000L
+
+        /** How long after a video start an ignored pause is re-issued. */
+        const val RETRY_AFTER_MS: Long = 2_000L
+
+        /** Max re-issues of the pause per video. */
+        const val MAX_RETRIES: Int = 2
+    }
+
+    /**
+     * A video started (or the user resumed one). [phoneAlreadyPlaying] is
+     * the phone session's state at that moment: when true the phone's start
+     * is stamped AT the video's start, so the stale-state rule below never
+     * mistakes the pre-existing playback for a takeover.
+     */
+    fun noteYouTubeStarted(nowMs: Long, phoneAlreadyPlaying: Boolean) {
+        ytPlayingSinceMs = nowMs
+        if (phoneAlreadyPlaying) {
+            phonePlayingSinceMs = nowMs
+            lastPhonePlaying = true
+        }
+        // A new video (or a resume) is a fresh pause request — the retry
+        // budget is per video, not per session: a phone that ignored the
+        // pause during the previous video must still get its two
+        // re-issues for this one.
+        pauseRetriesUsed = 0
+        lastRetryAtMs = -1L
+    }
+
+    /**
+     * Level observation (watchdog tick): only ever SETS the video's start
+     * (first observation), never moves it — buffering flaps must not
+     * re-arm the grace.
+     */
+    fun noteYouTubePlaying(playing: Boolean, nowMs: Long) {
+        if (playing && ytPlayingSinceMs < 0) ytPlayingSinceMs = nowMs
+    }
+
+    /**
+     * Level observation of the phone session (callback edge or watchdog
+     * tick): the start timestamp is stamped only on a genuine false→true
+     * transition, and cleared when it stops — a level that merely stays
+     * "playing" never re-stamps.
+     */
+    fun notePhonePlaying(playing: Boolean, nowMs: Long) {
+        if (playing && !lastPhonePlaying) phonePlayingSinceMs = nowMs
+        if (!playing) phonePlayingSinceMs = -1L
+        lastPhonePlaying = playing
+    }
+
+    /** True when the phone started after the video (and the grace passed):
+     * pause YouTube now. */
+    fun shouldPauseYouTube(nowMs: Long): Boolean =
+        ytPlayingSinceMs >= 0 && phonePlayingSinceMs >= 0 &&
+            phonePlayingSinceMs > ytPlayingSinceMs &&
+            nowMs - ytPlayingSinceMs > GRACE_MS
+
+    /**
+     * True when the phone was already playing at video start (or started
+     * before it) and STILL plays after the grace: the pause at video start
+     * was ignored, so re-issue it. Bounded: at most [MAX_RETRIES] times,
+     * at least [RETRY_AFTER_MS] apart.
+     */
+    fun shouldRetryPhonePause(nowMs: Long): Boolean =
+        ytPlayingSinceMs >= 0 && phonePlayingSinceMs >= 0 &&
+            phonePlayingSinceMs <= ytPlayingSinceMs &&
+            nowMs - ytPlayingSinceMs > RETRY_AFTER_MS &&
+            pauseRetriesUsed < MAX_RETRIES &&
+            nowMs - lastRetryAtMs >= RETRY_AFTER_MS
+
+    /** A re-issued pause went out; counts against the bound. */
+    fun notePhonePauseRetried(nowMs: Long) {
+        pauseRetriesUsed++
+        lastRetryAtMs = nowMs
+    }
+
+    /** No video loaded (or the player released): forget everything. */
+    fun noteYouTubeEnded() {
+        ytPlayingSinceMs = -1L
+        phonePlayingSinceMs = -1L
+        lastPhonePlaying = false
+        pauseRetriesUsed = 0
+        lastRetryAtMs = -1L
+    }
+
+    fun onReleased() = noteYouTubeEnded()
+}
+
+// ---------------------------------------------------------------------------
+// 5. Next/Prev through the list (build 67 — "Up next" is the list)
+// ---------------------------------------------------------------------------
+
+/**
+ * The index Next should play in [ids] (the list the screen last rendered:
+ * search results, Trending, or the playing video's related videos), or
+ * null when there is nothing in that direction.
+ *
+ * Root cause of build 66's dead Next: the screen points the list at the
+ * playing video's RELATED videos, and the extractor's related list does
+ * not contain the current video itself — so the old `indexOfFirst` came
+ * back -1 and the step gave up. A video that is not in the list steps to
+ * the list's FIRST item: that is what "Up next" means, and it is the
+ * official app's behaviour for a related list.
+ */
+fun nextListIndex(ids: List<String>, currentId: String?): Int? {
+    if (ids.isEmpty()) return null
+    val idx = if (currentId == null) -1 else ids.indexOf(currentId)
+    if (idx < 0) return 0
+    return if (idx + 1 < ids.size) idx + 1 else null
+}
+
+/**
+ * The index Prev should play, or null. Prev never invents a step into a
+ * list that does not contain the current video — going back is the
+ * navigation stack's job ([YouTubeNavStack]); the list only steps back
+ * within itself.
+ */
+fun prevListIndex(ids: List<String>, currentId: String?): Int? {
+    if (ids.isEmpty()) return null
+    val idx = if (currentId == null) -1 else ids.indexOf(currentId)
+    if (idx <= 0) return null
+    return idx - 1
+}
+
+/**
+ * Back/forward history for the YouTube player (build 67): the ids of the
+ * videos played before the current one ([back], most recent last) and the
+ * ones stepped back from ([forward]). Pure — the session maps the ids back
+ * to videos. Capped at 50 so a long drive cannot grow it without bound.
+ * A brand-new video (tap, search, Next-through-the-list) pushes the
+ * current one back and forgets the forward trail; stepping back pushes
+ * the current one forward, so Next-after-Prev returns to it.
+ */
+class YouTubeNavStack {
+    private val back = ArrayDeque<String>()
+    private val forward = ArrayDeque<String>()
+
+    /** The video playing now, by id; null until the first video. */
+    var currentId: String? = null
+        private set
+
+    val canGoBack: Boolean get() = back.isNotEmpty()
+    val canGoForward: Boolean get() = forward.isNotEmpty()
+
+    /** A brand-new video starts: the old current goes back, forward is forgotten. */
+    fun playNew(id: String) {
+        val current = currentId
+        if (current != null && current != id) {
+            back.addLast(current)
+            while (back.size > 50) back.removeFirst()
+        }
+        forward.clear()
+        currentId = id
+    }
+
+    /** Step back: the most recent earlier video, or null. The current one goes forward. */
+    fun takeBack(): String? {
+        val id = back.removeLastOrNull() ?: return null
+        currentId?.let { forward.addLast(it) }
+        currentId = id
+        return id
+    }
+
+    /** Step forward again after a back-step, or null. The current one goes back. */
+    fun takeForward(): String? {
+        val id = forward.removeLastOrNull() ?: return null
+        currentId?.let {
+            back.addLast(it)
+            while (back.size > 50) back.removeFirst()
+        }
+        currentId = id
+        return id
+    }
+
+    fun clear() {
+        back.clear()
+        forward.clear()
+        currentId = null
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Player gestures (build 67 — swipe + double-tap, official-app style)
+// ---------------------------------------------------------------------------
+
+/** A vertical swipe on the player: up enters fullscreen, down exits it. */
+enum class PlayerSwipe { UP, DOWN }
+
+/**
+ * Classify a touch drag on the player surface as a fullscreen swipe, or
+ * null when it is not one. A swipe must start in the MIDDLE of the
+ * player (not on the seek bar at the bottom or the top edge), travel at
+ * least [minDistancePx], and be clearly vertical (its vertical travel
+ * beats its horizontal travel by 1.5×) — so a horizontal scrub, a tap,
+ * and the related-list scroll never read as a swipe.
+ */
+fun classifyPlayerSwipe(
+    startX: Float, startY: Float,
+    endX: Float, endY: Float,
+    widthPx: Float, heightPx: Float,
+    minDistancePx: Float,
+): PlayerSwipe? {
+    if (widthPx <= 0f || heightPx <= 0f) return null
+    if (startX < widthPx * 0.2f || startX > widthPx * 0.8f) return null
+    if (startY < heightPx * 0.2f || startY > heightPx * 0.8f) return null
+    val dx = endX - startX
+    val dy = endY - startY
+    if (kotlin.math.abs(dy) < minDistancePx) return null
+    if (kotlin.math.abs(dy) < kotlin.math.abs(dx) * 1.5f) return null
+    return if (dy < 0) PlayerSwipe.UP else PlayerSwipe.DOWN
+}
+
+/** Where a double-tap landed on the player: left seeks back, right seeks forward. */
+enum class DoubleTapZone { SEEK_BACK, SEEK_FORWARD, CENTER }
+
+/**
+ * Double-tap zone for a tap at [x] on a player [widthPx] wide: the outer
+ * 40% on each side seek, the middle 20% does not (it toggles play/pause,
+ * like a single tap).
+ */
+fun doubleTapZone(x: Float, widthPx: Float): DoubleTapZone = when {
+    widthPx <= 0f -> DoubleTapZone.CENTER
+    x < widthPx * 0.4f -> DoubleTapZone.SEEK_BACK
+    x > widthPx * 0.6f -> DoubleTapZone.SEEK_FORWARD
+    else -> DoubleTapZone.CENTER
+}
+
+/**
+ * The position a double-tap seeks to: 10 seconds back / forward, clamped
+ * to the video (never before 0, never past the end). A centre tap seeks
+ * nowhere — the caller toggles play/pause instead.
+ */
+fun doubleTapSeekTarget(zone: DoubleTapZone, positionSec: Int, durationSec: Int): Int = when (zone) {
+    DoubleTapZone.SEEK_BACK -> (positionSec - 10).coerceAtLeast(0)
+    DoubleTapZone.SEEK_FORWARD ->
+        if (durationSec > 0) (positionSec + 10).coerceAtMost(durationSec) else positionSec + 10
+    DoubleTapZone.CENTER -> positionSec
+}

@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -445,5 +446,54 @@ class DashboardBridgeDataTest {
         val ranked = rankRelated(current, related, listOf(watched))
         assertEquals("r2", ranked.videos.first().id)
         assertEquals("a1", ranked.becauseVideo?.id)
+    }
+
+    // -- Session picking (build 67): the dashboard's own stream must never
+    //    be read back as "the phone's music" ---------------------------------
+
+    @Test
+    fun sessionPickPrefersAPlayingNonOwnSession() {
+        // Own package (the dashboard WebView's Radio <audio>) is playing
+        // AND the phone's music app is playing: the phone's wins.
+        val idx = chooseSessionIndex(
+            packages = listOf("org.aionlink.open.lab", "com.spotify.music"),
+            playing = listOf(true, true),
+            ownPackage = "org.aionlink.open.lab",
+        )
+        assertEquals(1, idx)
+    }
+
+    @Test
+    fun sessionPickSkipsOwnPackageEvenWhenItIsTheOnlyPlayingOne() {
+        val idx = chooseSessionIndex(
+            packages = listOf("org.aionlink.open.lab"),
+            playing = listOf(true),
+            ownPackage = "org.aionlink.open.lab",
+        )
+        assertNull(idx)
+    }
+
+    @Test
+    fun sessionPickFallsBackToAPausedNonOwnSession() {
+        // Nothing playing: the phone's session still shows (paused track),
+        // never the dashboard's own.
+        val idx = chooseSessionIndex(
+            packages = listOf("org.aionlink.open.lab", "com.google.android.apps.youtube.music"),
+            playing = listOf(true, false),
+            ownPackage = "org.aionlink.open.lab",
+        )
+        assertEquals(1, idx)
+    }
+
+    @Test
+    fun sessionPickReturnsNullWhenOnlyOwnSessionsExist() {
+        assertNull(
+            chooseSessionIndex(
+                packages = listOf("org.aionlink.open.lab", "org.aionlink.open.lab"),
+                playing = listOf(false, false),
+                ownPackage = "org.aionlink.open.lab",
+            ),
+        )
+        assertNull(chooseSessionIndex(emptyList(), emptyList(), "org.aionlink.open.lab"))
     }
 }

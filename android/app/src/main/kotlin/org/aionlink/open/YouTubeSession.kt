@@ -57,6 +57,16 @@ object YouTubeSession {
      * unit-tested in YouTubePlaybackPolicyTest. */
     private val stallPolicy = PlaybackStallPolicy()
     private val backgroundGate = YouTubeBackgroundGate()
+    /** The audio-focus gate (build 67): who owns the sound, YouTube or the
+     * phone's session — decided from events, not the page's 1 s poll. */
+    private val focusGate = YouTubeFocusGate()
+    /** Back/forward history for Next/Prev (build 67): the ids of the
+     * videos played before the current one, so Prev goes back even though
+     * the related list never contains the current video. */
+    private val navStack = YouTubeNavStack()
+    /** Videos by id, so a back/forward step can play a video that left
+     * the rendered list. Capped; every played video lands here. */
+    private val recentVideos = LinkedHashMap<String, YtVideo>()
     /** True while a stall recovery / quality rebuild is re-resolving; the
      * watchdog must not fire a second recovery on top of it. */
     private var recovering = false
@@ -254,6 +264,19 @@ object YouTubeSession {
      * stopped until she presses play. */
     fun onAppForegrounded() = backgroundGate.onForegrounded()
 
+    /**
+     * The phone's media session STARTED playing (build 67 — the exact
+     * edge from [CarInfoListener.onPhonePlaybackStarted], not a poll).
+     * The gate decides: a genuine start after the video pauses YouTube;
+     * a start inside the grace is deferred to the watchdog tick, never
+     * dropped; a stale still-playing state never reaches here at all.
+     */
+    private fun onPhonePlaybackStarted() {
+        val now = SystemClock.uptimeMillis()
+        focusGate.notePhonePlaying(true, now)
+        if (isPlaying && focusGate.shouldPauseYouTube(now)) pause()
+    }
+
     /** Title / playing / position for the screen's own status line. */
     var onStateChanged: (() -> Unit)? = null
 
@@ -279,23 +302,62 @@ object YouTubeSession {
     }
 
     /**
-     * Step to the next / previous video in [currentList] (the list the screen last
-     * rendered). False when there is no list, no current video, or nothing in that
-     * direction — the bridge reports it honestly instead of pretending to step.
+     * Step to the next / previous video. Two sources, in order: the
+     * navigation history first (Prev goes back to the video before this
+     * one, Next-after-Prev returns to it), then the list the screen last
+     * rendered. The list step is [nextListIndex]/[prevListIndex]: the
+     * playing video's related list does NOT contain the video itself, so
+     * Next from it plays the list's first item — the old code looked the
+     * current video up in the list, got -1, and gave up, which is why
+     * Next did nothing even with "Up next" on screen (build 66). False
+     * when there is no list, no current video, or nothing in that
+     * direction — the bridge reports it honestly instead of pretending.
      */
-    fun playNext(context: Context): Boolean = stepInList(context, +1)
-    fun playPrev(context: Context): Boolean = stepInList(context, -1)
-
-    private fun stepInList(context: Context, dir: Int): Boolean {
-        val list = currentList
-        val cur = currentVideo ?: return false
-        val idx = list.indexOfFirst { it.id == cur.id }
-        if (idx < 0 || list.size < 2) return false
-        val next = idx + dir
-        if (next !in list.indices) return false
-        playVideo(context, list[next]) {}
+    fun playNext(context: Context): Boolean {
+        val forwardId = navStack.takeForward()
+        if (forwardId != null) {
+            val video = recentVideos[forwardId] ?: return false
+            playVideoFromHistory(context, video)
+            return true
+        }
+        val ids = currentList.map { it.id }
+        val idx = nextListIndex(ids, currentVideo?.id) ?: return false
+        playVideo(context, currentList[idx]) {}
         return true
     }
+
+    fun playPrev(context: Context): Boolean {
+        val backId = navStack.takeBack()
+        if (backId != null) {
+            val video = recentVideos[backId] ?: return false
+            playVideoFromHistory(context, video)
+            return true
+        }
+        val ids = currentList.map { it.id }
+        val idx = prevListIndex(ids, currentVideo?.id) ?: return false
+        playVideo(context, currentList[idx]) {}
+        return true
+    }
+
+    /**
+     * Play a video reached by a history step: the stack already moved in
+     * [YouTubeNavStack.takeBack]/[takeForward], so this must NOT push
+     * again (the public [playVideo] below does — a second push would put
+     * the current video back twice and clear the forward trail).
+     */
+    private fun playVideoFromHistory(context: Context, video: YtVideo) {
+        playVideoInternal(context, video, {}, updateHistory = false)
+    }
+
+    /** Next/Prev are possible (history or list): the screen enables its
+     * transport buttons from these, not from its own index math — the old
+     * math disabled Next whenever the current video was not in the list,
+     * which is the normal case for a related list. */
+    fun hasNext(): Boolean =
+        navStack.canGoForward || nextListIndex(currentList.map { it.id }, currentVideo?.id) != null
+
+    fun hasPrev(): Boolean =
+        navStack.canGoBack || prevListIndex(currentList.map { it.id }, currentVideo?.id) != null
 
     /** Tests / previews may substitute a fake source; the app always uses the extractor. */
     fun setDataSource(source: YouTubeDataSource) {
@@ -400,11 +462,28 @@ object YouTubeSession {
         rankRelated(video, details.related, YouTubeLibrary.watchHistory())
 
     fun playVideo(context: Context, video: YtVideo, onError: (String) -> Unit) {
+        playVideoInternal(context, video, onError, updateHistory = true)
+    }
+
+    private fun playVideoInternal(
+        context: Context,
+        video: YtVideo,
+        onError: (String) -> Unit,
+        updateHistory: Boolean,
+    ) {
         val exo = ensurePlayer(context.applicationContext)
         // One source at a time (the same audio-focus rule as radio): a YouTube
         // video starting pauses the phone's own media, and the dashboard page
         // stops its radio stream when YouTube becomes the current source.
         CarInfoListener.pause()
+        // Build 67: a brand-new video pushes the current one onto the
+        // back stack (Prev goes back to it); a history step already moved
+        // the stack, so it must not push again. The video is remembered
+        // by id either way, so a later history step can play it even
+        // after it left the rendered list.
+        if (updateHistory) navStack.playNew(video.id)
+        recentVideos[video.id] = video
+        while (recentVideos.size > 100) recentVideos.remove(recentVideos.keys.first())
         currentDetails = null
         currentComments = emptyList()
         stallPolicy.onNewVideo()
@@ -432,6 +511,14 @@ object YouTubeSession {
             currentSources = sources
             applyDashTrackCap(exo, sources)
             currentVideo = video
+            // Build 67: the video (re)asserted playback — the focus gate's
+            // clock starts here, with the phone's live state as the
+            // already-playing snapshot (a phone that was playing before
+            // this video is stale state, never a takeover).
+            focusGate.noteYouTubeStarted(
+                SystemClock.uptimeMillis(),
+                CarInfoListener.info.value.mediaPlaying,
+            )
             // Build 65: a video counts as watched once it starts playing —
             // the local watch history that ranks "Up next" like the official
             // app's history-based suggestions (on this phone only).
@@ -537,6 +624,17 @@ object YouTubeSession {
         override fun run() {
             val exo = player ?: return
             val now = SystemClock.uptimeMillis()
+            // Audio-focus gate (build 67), re-evaluated on this tick: a
+            // phone start inside the grace is deferred, not dropped — the
+            // page's one-shot edge used to swallow exactly that case.
+            focusGate.noteYouTubePlaying(exo.isPlaying, now)
+            focusGate.notePhonePlaying(CarInfoListener.info.value.mediaPlaying, now)
+            if (exo.isPlaying && focusGate.shouldPauseYouTube(now)) {
+                pause()
+            } else if (exo.isPlaying && focusGate.shouldRetryPhonePause(now)) {
+                CarInfoListener.pause()
+                focusGate.notePhonePauseRetried(now)
+            }
             val buffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady
             if (buffering && !recovering) {
                 if (stallPolicy.notePosition(exo.currentPosition, now, true)) {
@@ -552,6 +650,15 @@ object YouTubeSession {
 
     fun play() {
         player?.play()
+        // Build 67: resuming takes focus back — the gate's clock restarts
+        // here, with the phone's live state as the snapshot, so a phone
+        // that was already playing when she pressed play is stale state,
+        // not a takeover. The pause itself lands when playback actually
+        // starts (the listener below), once per start.
+        focusGate.noteYouTubeStarted(
+            SystemClock.uptimeMillis(),
+            CarInfoListener.info.value.mediaPlaying,
+        )
         onStateChanged?.invoke()
     }
 
@@ -573,18 +680,34 @@ object YouTubeSession {
         availableSubtitles = emptyList()
         stallPolicy.onNewVideo()
         backgroundGate.onReleased()
+        // Build 67: forget the focus gate, the history, and the phone-start
+        // callback, so a later dashboard does not inherit a stale owner.
+        focusGate.onReleased()
+        navStack.clear()
+        recentVideos.clear()
+        CarInfoListener.onPhonePlaybackStarted = null
         recovering = false
     }
 
     private fun ensurePlayer(context: Context): ExoPlayer {
         YouTubeLibrary.init(context.applicationContext)
         appContext = context.applicationContext
+        // Build 67: the phone session's start edge pauses YouTube (the
+        // gate decides whether it is a genuine takeover). Registered once
+        // per player; cleared in release().
+        CarInfoListener.onPhonePlaybackStarted = { onPhonePlaybackStarted() }
         return player ?: ExoPlayer.Builder(context)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ true)
             .build()
             .also { exo ->
                 exo.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
+                        // Build 67: ANY start of YouTube playback pauses the
+                        // phone — the controller's play button, the pill,
+                        // the screen's play button all land here, not just
+                        // playVideo()'s upfront pause. A phone that ignores
+                        // the pause is re-asked by the watchdog's retry.
+                        if (playing) CarInfoListener.pause()
                         onStateChanged?.invoke()
                     }
 

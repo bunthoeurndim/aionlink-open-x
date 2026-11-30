@@ -475,3 +475,37 @@ internal fun topicWords(title: String): Set<String> {
         .filter { it.length >= 3 && it !in stop }
         .toSet()
 }
+
+/**
+ * Which media session the dashboard drives (build 67): [packages] and
+ * [playing] describe the phone's active sessions in the order
+ * MediaSessionManager returned them, [ownPackage] is AionLink itself.
+ * Returns the index to drive, or null when there is nothing to drive.
+ *
+ * Two rules. (1) The dashboard's OWN session never counts as "the
+ * phone's music": the dashboard WebView's `<audio>` element (Radio &
+ * Podcasts) surfaces its own media session while a stream plays, and
+ * picking it would make `getMedia()` report the stream as phone music,
+ * make the pill's play button toggle the stream, and — worst — make a
+ * radio start look like "the phone started playing", which the
+ * audio-focus gate would answer by pausing YouTube. The stream is
+ * already owned by the page (`streamSt`); the session layer must only
+ * ever see other apps. (2) Among the rest, a playing session wins over
+ * a paused one; otherwise the first session stands (the phone's
+ * most-recent one, which is what the driver expects the pill to show).
+ */
+fun chooseSessionIndex(
+    packages: List<String>,
+    playing: List<Boolean>,
+    ownPackage: String,
+): Int? {
+    if (packages.isEmpty()) return null
+    val size = minOf(packages.size, playing.size)
+    for (i in 0 until size) {
+        if (packages[i] != ownPackage && playing[i]) return i
+    }
+    for (i in packages.indices) {
+        if (packages[i] != ownPackage) return i
+    }
+    return null
+}

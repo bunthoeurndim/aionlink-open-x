@@ -34,6 +34,11 @@ class AppsPreviewActivity : ComponentActivity() {
     private var homeOverlay: TextView? = null
     private var youTubeView: YouTubeScreenView? = null
     private var youTubeOverlay: StageOverlay? = null
+    /** Build 67: the last rect the page passed for YouTube, and whether it
+     * is fullscreen — same pattern as the car host (see
+     * setYouTubeFullscreen). */
+    private var lastYtPlacement: StageOverlay.Placement? = null
+    private var ytFullscreen = false
     private var gnavView: WebView? = null
     private var gnavOverlay: StageOverlay? = null
     private var gnavUrl: String? = null
@@ -56,6 +61,12 @@ class AppsPreviewActivity : ComponentActivity() {
                 // screen was open — its next fit() re-send popped the view
                 // back up, and on GNav's login page there was no way back
                 // at all. Nothing open: back finishes the preview.
+                if (youTubeView?.isFullscreen == true) {
+                    // Build 67: back exits fullscreen first (official-app
+                    // behaviour) — only a second back leaves the screen.
+                    youTubeView?.exitFullscreen()
+                    return
+                }
                 if (youTubeOverlay?.isVisible == true || gnavOverlay?.isVisible == true) {
                     webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
                     return
@@ -82,6 +93,9 @@ class AppsPreviewActivity : ComponentActivity() {
         // holds the preview in sensor-landscape (see showYouTube/hideYouTube).
         val ytView = YouTubeScreenView(this).apply {
             visibility = View.GONE
+            // Build 67: fullscreen expands the view to the whole screen
+            // (see setYouTubeFullscreen) — same pattern as the car host.
+            onFullscreenChanged = { full -> runOnUiThread { setYouTubeFullscreen(full) } }
         }
         youTubeView = ytView
         youTubeOverlay = StageOverlay(ytView,
@@ -191,13 +205,36 @@ class AppsPreviewActivity : ComponentActivity() {
      */
     private fun showYouTube(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
         val wasVisible = youTubeOverlay?.isVisible == true
-        youTubeOverlay?.show(x, y, w, h, scale, stageX, stageY)
+        lastYtPlacement = StageOverlay.Placement(x, y, w, h, scale, stageX, stageY)
+        // Build 67: a fit() re-send while fullscreen re-applies the
+        // fullscreen rect instead of shrinking the view back.
+        if (ytFullscreen) setYouTubeFullscreen(true)
+        else youTubeOverlay?.show(x, y, w, h, scale, stageX, stageY)
         if (!wasVisible) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
     private fun hideYouTube() {
+        ytFullscreen = false
         youTubeOverlay?.hide()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    /**
+     * Build 67: true fullscreen covers the WHOLE phone screen. Same
+     * derivation as the car host: the YouTube rect is the standalone
+     * full-stage rect right of the rail (x = rail width, y = 0), so the
+     * stage is x + w wide and h tall, at the same fit scale and origin.
+     * Exit restores the page's rect. A no-op while YouTube is hidden.
+     */
+    private fun setYouTubeFullscreen(full: Boolean) {
+        ytFullscreen = full
+        if (youTubeOverlay?.isVisible != true) return
+        val last = lastYtPlacement ?: return
+        if (full) {
+            youTubeOverlay?.show(0.0, 0.0, last.x + last.w, last.h, last.scale, last.stageX, last.stageY)
+        } else {
+            youTubeOverlay?.show(last.x, last.y, last.w, last.h, last.scale, last.stageX, last.stageY)
+        }
     }
 
     override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }

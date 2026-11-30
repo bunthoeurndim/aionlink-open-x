@@ -31,6 +31,7 @@ object YouTubeLibrary {
     private const val KEY_WATCH_LATER = "watch_later"
     private const val KEY_HISTORY = "search_history"
     private const val KEY_WATCH_HISTORY = "watch_history"
+    private const val KEY_SWIPE_HINT = "swipe_hint_shown"
     const val MAX_HISTORY = 10
     const val MAX_LIST = 100
     /** Watch history keeps the last 50 played videos, most recent first. */
@@ -90,6 +91,18 @@ object YouTubeLibrary {
 
     fun clearWatchHistory() {
         prefs?.edit()?.remove(KEY_WATCH_HISTORY)?.apply()
+    }
+
+    /**
+     * The "Swipe up for fullscreen" hint (build 67): shown once, the first
+     * time a video plays. A plain boolean in the same prefs; false when
+     * the library was never initialised (the hint then shows again next
+     * time, which is the safe side).
+     */
+    fun swipeHintShown(): Boolean = prefs?.getBoolean(KEY_SWIPE_HINT, false) ?: false
+
+    fun markSwipeHintShown() {
+        prefs?.edit()?.putBoolean(KEY_SWIPE_HINT, true)?.apply()
     }
 
     /** Prepend [video] to [history] (deduped by id, most recent first, capped). Pure, unit-tested. */
