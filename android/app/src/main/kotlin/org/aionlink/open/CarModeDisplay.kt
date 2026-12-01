@@ -518,6 +518,16 @@ class CarDashboardView(
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".
         YouTubeSession.setCarDashboardActive(true)
+        // Build 71, issue 1: the Home pill must hear YouTube state
+        // changes, not just phone-session changes (the collector below
+        // only pushes on the phone session). A video starting, pausing,
+        // buffering or ending pushes 'media' into the page at once, so
+        // the pill reflects YouTube promptly instead of waiting for the
+        // 1 s poll — and instead of never updating while the phone
+        // session sits still.
+        YouTubeSession.onMediaStateChanged = {
+            webView.evaluateJavascript("PhoneBridge._push('media')", null)
+        }
         AppsWebView.loadDashboard(webView)
         bridge.start()
         onAppsNote("Web dashboard opened")
@@ -540,6 +550,7 @@ class CarDashboardView(
     fun release() {
         scope.cancel()
         bridge.stop()
+        YouTubeSession.onMediaStateChanged = null
         // Build 64: the car dashboard is gone — the background rule applies
         // again (a later dashboard re-registers itself in init).
         YouTubeSession.setCarDashboardActive(false)

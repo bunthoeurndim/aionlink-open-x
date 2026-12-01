@@ -4276,6 +4276,20 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var loc=PhoneBridge.getLocation();
     return (loc.lat && loc.lng) ? [loc.lat, loc.lng] : HOME_LATLNG;
   }
+  /* Build 71, issue 4 — the strict fix: [lat, lng] only when the
+     bridge reports a real fix. getLocation() now carries hasFix: with
+     no fix it returns lat/lng 0,0, and currentLatLng() above falls back
+     to HOME_LATLNG, which dragged the map and the dot back to Phnom
+     Penh centre whenever the fix was lost mid-drive (the "HOME
+     spoof"). Follow, the dot and the centre button all use this
+     strict version and stay put with no fix; routing callers keep
+     currentLatLng() (a user-initiated route needs some origin). A
+     missing hasFix field (older bridge) still counts as a fix. */
+  function currentFixLatLng(){
+    var loc=PhoneBridge.getLocation();
+    if(loc.hasFix===false) return null;
+    return (loc.lat && loc.lng) ? [loc.lat, loc.lng] : null;
+  }
   /* The GPS dot is Google's blue dot, not the app accent:
      #4285F4 fill, white ring, light-blue halo. Its position is
      the phone's GPS fix via the bridge, refreshed on the poll
@@ -4343,8 +4357,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   var navigating=false;
   function followTick(){
     if(!followMode || navigating || !mapReady || !map) return;
-    var ll=currentLatLng();
-    if(!ll[0] || !ll[1]) return;
+    var ll=currentFixLatLng();
+    if(!ll) return;
     try{
       var c=map.getCenter();
       var dLat=Math.abs(c.lat-ll[0]), dLng=Math.abs(c.lng-ll[1]);
@@ -4352,7 +4366,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     }catch(e){}
   }
   function updateLocMarker(){
-    var ll=currentLatLng();
+    var ll=currentFixLatLng();
+    if(!ll) return;
     setLocSource(ll[0], ll[1]);
     if(window.FerrostarNav && window.FerrostarNav.setLocation){
       var loc=PhoneBridge.getLocation();
@@ -4363,9 +4378,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   /* GPS dot + Ferrostar location, once a second while the map is live. */
   setInterval(function(){ if(mapReady){ updateLocMarker(); checkOsrmArrival(); } }, 1000);
   function centerOnLocation(){
-    var ll=currentLatLng();
     if(!mapReady || !map) return;
     followMode=true;
+    var ll=currentFixLatLng();
+    if(!ll) return;
     map.flyTo({center:[ll[1], ll[0]], zoom:Math.max(map.getZoom(), 15), duration:800});
     updateLocMarker();
   }
@@ -5534,6 +5550,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var bm=PhoneBridge.getMedia();
     var phoneDiff=!!(bm && bm.isPlaying && bm.title && y.title && bm.title!==y.title);
     if(y.isPlaying || y.isBuffering) return true;
+    /* Build 71: a SUPPRESSED video (transient audio-focus loss — the
+       car's Bluetooth route changing, a notification — leaves ExoPlayer
+       reporting isPlaying=false while playWhenReady stays true) still
+       owns the sound, so the pill keeps it and its buttons drive it
+       instead of handing the pill to a stale phone session. An ENDED
+       video (autoplay off) also reports playWhenReady=true, so it is
+       excluded: it yields to the phone like a paused one. */
+    if(y.playWhenReady && !y.ended) return true;
     if(ytOwned && !phoneDiff) return true;
     return false;
   }

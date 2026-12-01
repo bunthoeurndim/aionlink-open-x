@@ -335,7 +335,37 @@ object YouTubeSession {
     /** Title / playing / position for the screen's own status line. */
     var onStateChanged: (() -> Unit)? = null
 
+    /**
+     * Build 71, issue 1 — the dashboard host's media push. The screen
+     * owns [onStateChanged]; this second callback is for the dashboard
+     * page's Home pill: CarModeDisplay sets it to push 'media' into the
+     * page whenever the YouTube player starts, pauses, buffers or ends,
+     * so the pill reflects YouTube promptly instead of waiting for the
+     * next 1 s poll — and, critically, instead of only pushing when the
+     * PHONE session changes, which is what left the pill showing phone
+     * music while a video played. Fires on the same transitions as
+     * [onStateChanged]; the page poll is the backstop, never the source.
+     */
+    var onMediaStateChanged: (() -> Unit)? = null
+
     val isPlaying: Boolean get() = player?.isPlaying == true
+
+    /**
+     * Build 71, issue 1 — whether the player intends to play. ExoPlayer
+     * reports isPlaying=false while playback is SUPPRESSED (transient
+     * audio-focus loss — the car's Bluetooth route changing, a
+     * notification — suppresses without touching playWhenReady), and the
+     * pill used to read that as "YouTube is not playing" and hand the
+     * pill to the phone session. playWhenReady=true + a loaded video
+     * means the video owns the sound even while suppressed.
+     */
+    val playWhenReady: Boolean get() = player?.playWhenReady == true
+
+    /** Build 71, issue 1 — true once the current video has played to the
+     * end (autoplay off). An ended video still reports playWhenReady=true,
+     * so without this the pill would claim an ended video over live phone
+     * music; the page excludes ended videos from the playWhenReady rule. */
+    val isEnded: Boolean get() = player?.playbackState == Player.STATE_ENDED
 
     /** Build 66: true while the player is waiting for data (loading or
      * stalled). The screen shows "Loading…" for this state — [isPlaying]
@@ -766,11 +796,13 @@ object YouTubeSession {
             CarInfoListener.info.value.mediaPlaying,
         )
         onStateChanged?.invoke()
+        onMediaStateChanged?.invoke()
     }
 
     fun pause() {
         player?.pause()
         onStateChanged?.invoke()
+        onMediaStateChanged?.invoke()
     }
 
     fun release() {
@@ -818,6 +850,8 @@ object YouTubeSession {
                         // the pause is re-asked by the watchdog's retry.
                         if (playing) CarInfoListener.pause()
                         onStateChanged?.invoke()
+                        // Build 71: the dashboard pill hears it too.
+                        onMediaStateChanged?.invoke()
                     }
 
                     override fun onPlaybackStateChanged(state: Int) {
@@ -835,6 +869,8 @@ object YouTubeSession {
                             }
                         }
                         onStateChanged?.invoke()
+                        // Build 71: buffering / ended also move the pill.
+                        onMediaStateChanged?.invoke()
                     }
 
                     /**

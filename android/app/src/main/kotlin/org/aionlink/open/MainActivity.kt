@@ -182,9 +182,20 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun captureGranted(resultCode: Int, data: android.content.Intent?) {
         captureRequestPending = false
         cancelCaptureNotification()
-        if (resultCode != android.app.Activity.RESULT_OK || data == null) { event("Screen capture not authorized"); return }
+        if (resultCode != android.app.Activity.RESULT_OK || data == null) {
+            event("Screen capture not authorized")
+            // Build 71, issue 2: a decline finishes the share choice —
+            // the gate releases and the connection proceeds without
+            // capture, instead of waiting or re-asking.
+            captureDeclinedThisAttempt = true
+            releaseShareGate("Screen share declined — connecting without capture")
+            return
+        }
         ProjectionService.start(getApplication(), resultCode, data)
         event("Screen capture authorized for this session; will be used after the receiver sends PLAY")
+        // Build 71, issue 2: a grant finishes the share choice — a
+        // connection held for the gate starts now.
+        releaseShareGate(null)
     }
 
     /**
@@ -272,6 +283,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val mutableCaptureRequest = MutableStateFlow(0L)
     val captureRequest = mutableCaptureRequest.asStateFlow()
     private var captureRequestPending = false
+    /** Build 71, issue 3 — Wi-Fi state for the connection screen's
+     * Wi-Fi row (and the Wi-Fi gate in prepareConnection). Refreshed
+     * when the activity resumes and whenever the gate trips, so the row
+     * always shows the live state. */
+    private val mutableWifiOn = MutableStateFlow(isWifiEnabled())
+    val wifiOn = mutableWifiOn.asStateFlow()
+    fun isWifiEnabled(): Boolean =
+        getApplication<Application>().getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
     /** True while the activity is resumed; the capture dialog only launches then. */
     private var activityResumed = false
     /** The capture notification was already posted for this request; one per request, not one per reconnect attempt. */
@@ -285,6 +304,38 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
      * automatically and the code dialog opens with automatic AUTH pre-checked. */
     var autoConnectPending = false
     var autoAuthDefault = false
+    /**
+     * Build 71, issue 2 — the share-then-connect gate. The app asks for
+     * screen share FIRST and WAITS until the owner finishes the share
+     * choice before starting the connection: [shareGatedPeerId] holds
+     * the connection that is waiting, [shareGateReleased] is set when
+     * the choice is finished (granted, declined, or the 120 s timeout),
+     * [shareGateFiredThisAttempt] records that this attempt asked at
+     * all (so the auth-time prompt never re-asks — one prompt per
+     * connection), and [captureDeclinedThisAttempt] records a decline
+     * (the connection proceeds without capture). All four reset at the
+     * start of a new attempt (scan) and at any session end (stopAll).
+     */
+    private var shareGatedPeerId: String? = null
+    private var shareGatedSkipQuick: Boolean = false
+    private var shareGateReleased: Boolean = false
+    private var shareGateFiredThisAttempt: Boolean = false
+    private var captureDeclinedThisAttempt: Boolean = false
+    /** 120 s: a share dialog the owner never answers must not brick
+     * auto-connect — the gate releases and the connection proceeds
+     * without capture (dashboard video needs none; audio falls back
+     * to Bluetooth). */
+    private val shareGateTimeout = Runnable { releaseShareGate("Share choice timed out — connecting without it") }
+
+    /** Release the share gate and, when a connection was held for it, start it now. */
+    private fun releaseShareGate(reason: String?) {
+        prepareHandler.removeCallbacks(shareGateTimeout)
+        shareGateReleased = true
+        val peer = shareGatedPeerId
+        shareGatedPeerId = null
+        if (reason != null) event(reason)
+        if (peer != null) prepareConnection(peer, skipQuick = shareGatedSkipQuick)
+    }
     /** Auto-reconnect after a drop (build 47). When a live session ends unexpectedly the app
      * retries by itself with QUICK (no code): at most 3 attempts, waiting right away, then
      * 15 s, then 45 s. After that it falls back to the watch. Never on a user Stop. Each
@@ -350,6 +401,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun consumeExport() = exportCapture.consume()
     fun scan(iccoaOnly: Boolean = true) {
         AutoConnectService.stop(getApplication())
+        // Build 71: a new attempt re-arms the share gate (and forgets
+        // the previous attempt's decline), so each connection asks at
+        // most once, and only when it needs a grant.
+        prepareHandler.removeCallbacks(shareGateTimeout)
+        shareGatedPeerId = null
+        shareGateReleased = false
+        shareGateFiredThisAttempt = false
+        captureDeclinedThisAttempt = false
         clearAutoAuth("Automatic AUTH cancelled by new search"); cancelPrepared(); gatt.cancel(); bootstrap.cancel("New search"); network.stop("New search")
         discovery.stop()
         session.startDiscovery(); event("Modo: ${if (iccoaOnly) "ICCOA FCFB" else "general Classic/BLE"}"); event("Bluetooth discovery requested by the user")
@@ -381,6 +440,13 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         prepareHandler.removeCallbacks(backgroundExpiry)
         captureRequestPending = false
         cancelCaptureNotification()
+        // Build 71: a session end clears the share gate, so the next
+        // attempt re-arms it cleanly.
+        prepareHandler.removeCallbacks(shareGateTimeout)
+        shareGatedPeerId = null
+        shareGateReleased = false
+        shareGateFiredThisAttempt = false
+        captureDeclinedThisAttempt = false
         clearAutoAuth("Automatic AUTH cancelled: $reason")
         cancelPrepared(reason); discovery.stop(); gatt.cancel(); bootstrap.cancel(reason); network.stop(reason)
         projection.stop(reason)
@@ -405,6 +471,44 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
+        if (!readOnly) {
+            // Build 71, issue 3 — Wi-Fi gate, before ANY connect work:
+            // connecting to the car needs direct Wi-Fi, and with Wi-Fi
+            // off the attempt must not start at all. The notice says
+            // why, and the connection screen's Wi-Fi row offers to open
+            // Wi-Fi settings. The watch retries on its next window once
+            // Wi-Fi is back on.
+            if (wifiGateState(isWifiEnabled()) == WifiGate.WIFI_OFF) {
+                mutableWifiOn.value = false
+                mutableConnectionNotice.value = "Wi-Fi is off — turn it on to connect to the car"
+                event("Wi-Fi is off — connection held until Wi-Fi is on")
+                return
+            }
+            mutableWifiOn.value = true
+            // Build 71, issue 2 — share gate: ask for screen share
+            // FIRST and WAIT until the owner finishes the share choice
+            // (grants or declines) before connecting to the car. Before
+            // this the car-found alert / auto-connect watch started the
+            // connection immediately, so the car was already connected
+            // before she had picked "single app" or "entire screen".
+            // Zero-tap auto-share is still impossible (Android grants
+            // capture only through the system dialog); what this fixes
+            // is the WAITING. The gate releases on grant, on decline,
+            // or after 120 s — never a loop of prompts.
+            val audioPermitted = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (shareGateNeeded(projection.quality.mode(), ProjectionService.captureReady,
+                    audioPermitted, shareGateReleased, captureDeclinedThisAttempt)) {
+                shareGatedPeerId = peerId
+                shareGatedSkipQuick = skipQuick
+                shareGateFiredThisAttempt = true
+                mutableConnectionNotice.value = "Share the screen once to connect — choose “Entire screen” so the sound follows"
+                event("Waiting for the screen-share choice before connecting to the car")
+                requestCaptureIfNeeded()
+                prepareHandler.postDelayed(shareGateTimeout, 120_000L)
+                return
+            }
+        }
         cancelPrepared(); discovery.stop(); gatt.cancel(); bootstrap.reset()
         attemptNumber++; event("Local attempt #$attemptNumber; mode=${if (readOnly) "READ_ONLY_NO_PIN" else "NORMAL_CLIENT_INFO"}")
         event(if (readOnly) "Read query requested: does not use a PIN" else "Local check before requesting a PIN")
@@ -593,6 +697,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun resumed() {
         activityResumed = true
+        // Build 71, issue 3: the Wi-Fi row shows the live state when
+        // she comes back from Android's Wi-Fi settings.
+        mutableWifiOn.value = isWifiEnabled()
         prepareHandler.removeCallbacks(backgroundExpiry)
         projection.quality.refreshAutoWatch()
         resumeWatchIfIdle()
@@ -887,6 +994,13 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 mutableCodeReadiness.value = CodeReadiness.BLOCKED
                 mutableConnectionNotice.value = it.message
                 event("Connection failed: ${it.message}")
+                // Build 71, issue 2: when the share was requested FOR
+                // this attempt (the gate fired), a failed attempt must
+                // not leave the phone "sharing screen" with no car
+                // connected — stop the share. A pre-started share the
+                // gate never asked for is left alone: it is hers to
+                // keep for the next attempt (build 68's rule).
+                if (shareGateFiredThisAttempt) projection.stop("Connection failed before streaming")
             }
             // A live session whose link just died (the car drove away, Wi-Fi dropped): the
             // session cannot continue, so tear it down cleanly and try to reconnect by
@@ -913,7 +1027,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             projection.onAuthenticated(local, key)
             // Mirror mode needs a capture grant before the car sends PLAY; ask for it now
             // instead of waiting for the Prepare button (build 55, semi-auto share).
-            requestCaptureIfNeeded()
+            // Build 71: when the share gate already asked for this attempt (granted,
+            // declined or timed out), do NOT ask again at auth — one prompt per connection.
+            if (!shareGateFiredThisAttempt) requestCaptureIfNeeded()
         }
         viewModelScope.launch { network.authProbe.collect {
             event("TCP AUTH test: ${it.stage}; ${it.detail}; duration ms=${it.elapsedMs}; no payload or ICCOA session")
@@ -1133,8 +1249,16 @@ class MainActivity : ComponentActivity() {
     }
     val linkPermissions = remember { (model.discovery.requiredPermissions() + model.network.requiredPermissions()).distinct().toTypedArray() }
     val linkPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
-    val setup = remember(resumeTick, carMode, externalHeadunit) {
+    val wifiOn by model.wifiOn.collectAsStateWithLifecycle()
+    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn) {
         buildList {
+            // Build 71, issue 3: Wi-Fi state on the connection screen —
+            // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
+            // missing step with a button straight to Wi-Fi settings.
+            add(SetupItem("Wi-Fi", "Direct Wi-Fi to the car — turn it on before connecting",
+                wifiOn, "Open settings") {
+                context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
             add(SetupItem("Bluetooth and nearby devices", "To find the car and create its Wi-Fi Direct network",
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             add(SetupItem("Car touch", "Accessibility → AionLink: touch the car screen",

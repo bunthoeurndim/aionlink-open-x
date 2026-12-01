@@ -23,6 +23,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Build 71: the car-mode service also runs as a location foreground service (see CarModeService),
+         so the dashboard GPS feed keeps flowing with the phone screen off. Android 14+ requires the
+         matching FOREGROUND_SERVICE_LOCATION permission to declare the type. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -50,7 +54,7 @@
             android:taskAffinity="org.aionlink.open.cardisplay" android:resizeableActivity="true" android:allowEmbedded="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity android:name=".AppsPreviewActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
-        <service android:name=".CarModeService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".CarModeService" android:exported="false" android:foregroundServiceType="connectedDevice|location" />
         <service android:name=".AutoConnectService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".AutoConnectBootReceiver" android:exported="false">
             <intent-filter>

@@ -14,6 +14,13 @@ import android.os.PowerManager
  * Keeps the process, CPU and car sockets alive while car mode streams with the phone screen off. Type connectedDevice,
  * as validated by the 10-minute screen-off probe. The partial wake lock is bounded so a forgotten session cannot drain
  * the battery indefinitely; Stop or the car's disconnect ends it earlier.
+ *
+ * Build 71, issue 4 — the service ALSO declares the location type when the location permission is granted, so the
+ * dashboard's GPS feed keeps flowing while the phone activity is backgrounded (the car display is active, the phone
+ * screen is off). Before this the service was connectedDevice-only: on Android 10+ a backgrounded app's location
+ * updates are throttled, and the dashboard's map dot froze and the speed meter read 0 while driving. The location
+ * type is added only when ACCESS_FINE_LOCATION is actually granted — starting a location-type foreground service
+ * without it throws, and the service must never die for that.
  */
 class CarModeService : Service() {
     companion object {
@@ -40,7 +47,13 @@ class CarModeService : Service() {
             .setContentText("Sending the AionLink panel to the car; you can turn off the screen").setSmallIcon(android.R.drawable.ic_menu_upload)
             .setOngoing(true).build()
         try {
-            startForeground(3, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            // Build 71: location type only with the permission — without
+            // it startForeground(LOCATION) throws SecurityException.
+            val hasLocation = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                if (hasLocation) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            startForeground(3, notification, type)
         } catch (_: RuntimeException) { stopSelf(); return START_NOT_STICKY }
         if (wakeLock == null) wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:car-mode").also { it.acquire(MAX_WAKE_MS) }

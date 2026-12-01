@@ -49,3 +49,46 @@ fun streamerAudioRequested(audioCodecIsAac: Boolean, audioPermitted: Boolean, au
  */
 fun shouldMutePhone(carMode: Boolean, withAudio: Boolean, audioFromBridge: Boolean): Boolean =
     if (!carMode) true else withAudio && !audioFromBridge
+
+/**
+ * Build 71, issue 3 — the Wi-Fi gate before a car connection. Connecting
+ * to the car needs direct Wi-Fi (Wi-Fi Direct P2P), but the app used to
+ * start the whole connection and only fail afterwards, inside
+ * P2pConnector.prepare ("Turn on Wi-Fi to prepare the link"), with no
+ * clear state on the connection screen. The gate runs before ANY connect
+ * work: Wi-Fi off means "do not attempt", with a plain-language notice
+ * and a way to open Wi-Fi settings. Pure, so the JVM tests cover it.
+ */
+enum class WifiGate { READY, WIFI_OFF }
+
+fun wifiGateState(wifiEnabled: Boolean): WifiGate =
+    if (wifiEnabled) WifiGate.READY else WifiGate.WIFI_OFF
+
+/**
+ * Build 71, issue 2 — the share-then-connect gate. The app must ask for
+ * screen share FIRST and WAIT until the owner finishes the share choice
+ * (grants or declines) before it starts connecting to the car. Before
+ * build 71 the connect was triggered from the car-found alert / the
+ * auto-connect watch with no gate at all: the car drove PLAY timing
+ * while the MediaProjection chooser was still open, and the connection
+ * was already live before she had picked "single app" or "entire
+ * screen". The gate fires exactly when [captureNeeded] says a grant is
+ * missing and the gate has not already released or been declined for
+ * this attempt. One prompt per connection: a decline releases the gate
+ * (the connection proceeds without capture — dashboard video needs
+ * none, audio falls back to Bluetooth) and the auth-time prompt is
+ * suppressed for the rest of that attempt, so it never re-asks; a
+ * 120 s timeout releases it too, so a missed dialog can never brick
+ * auto-connect. Zero-tap auto-share is still impossible — Android
+ * grants capture only through the system dialog — what this fixes is
+ * the WAITING: the connect does not start until the share choice is
+ * finished. Pure, so the JVM tests cover it.
+ */
+fun shareGateNeeded(
+    mode: ProjectionMode,
+    hasGrant: Boolean,
+    audioPermitted: Boolean,
+    gateReleased: Boolean,
+    declinedThisAttempt: Boolean,
+): Boolean =
+    !gateReleased && !declinedThisAttempt && captureNeeded(mode, hasGrant, audioPermitted)

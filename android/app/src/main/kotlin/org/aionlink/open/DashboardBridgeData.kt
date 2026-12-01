@@ -620,3 +620,88 @@ val YOUTUBE_CHROME_KM = mapOf(
 /** Translate one native YouTube chrome string, or pass it through. */
 fun youtubeChrome(text: String, language: String): String =
     if (language == "km") YOUTUBE_CHROME_KM[text] ?: text else text
+
+/**
+ * Build 71, issue 4 — one GPS fix, from either provider, in plain
+ * values (no android.location.Location, so the JVM tests cover it).
+ * [speedKmh] is -1 when the provider gave no speed and no computed
+ * speed was possible; [timeMs] is the fix's own timestamp.
+ */
+data class FixPoint(
+    val lat: Double,
+    val lng: Double,
+    val speedKmh: Int,
+    val timeMs: Long,
+    val fromGps: Boolean,
+)
+
+/**
+ * Build 71, issue 4 — the freshest fix wins, whichever provider gave
+ * it. The bridge used to keep only the GPS provider's last fix: when
+ * the phone activity was backgrounded (the car display is active, the
+ * phone screen is off) Android throttles GPS updates, and with the
+ * foreground service declared as connectedDevice-only the location
+ * feed could freeze entirely — the map dot froze and the speed meter
+ * read 0 while driving. The bridge now feeds from GPS *and* network
+ * and always serves the newest fix. Ties go to GPS (more accurate);
+ * a null side loses to any real fix; both null means no fix at all.
+ */
+fun freshestFix(gps: FixPoint?, net: FixPoint?): FixPoint? = when {
+    gps == null -> net
+    net == null -> gps
+    net.timeMs > gps.timeMs -> net
+    else -> gps
+}
+
+/** Age of a fix in ms, or -1 when there is no fix. Pure. */
+fun fixAgeMs(fixTimeMs: Long?, nowMs: Long): Long =
+    if (fixTimeMs == null) -1L else (nowMs - fixTimeMs).coerceAtLeast(0L)
+
+/**
+ * Build 71, issue 4 — the getLocation() JSON shape, built pure so the
+ * JVM tests cover it. [hasFix] is false when there is no fix at all:
+ * the page must show "--" on the speed meter and must NOT move the
+ * map or the dot to the HOME fallback (the old JSON carried no
+ * freshness, so the page could not tell a lost fix from Phnom Penh
+ * centre — the "HOME spoof"). [speedKmh] is -1 with no fix.
+ */
+fun locationJson(
+    lat: Double,
+    lng: Double,
+    speedKmh: Int,
+    place: String,
+    hasFix: Boolean,
+    fixAgeMs: Long,
+): String =
+    "{\"speedKmh\":$speedKmh,\"lat\":$lat,\"lng\":$lng," +
+        "\"place\":\"${place.replace("\"", "")}\",\"hasFix\":$hasFix,\"fixAgeMs\":$fixAgeMs}"
+
+/**
+ * Build 71, issue 1 — the ytNowPlaying() JSON shape, built pure so the
+ * JVM tests cover it. [playWhenReady] is the field the page was
+ * missing: a video whose playback is SUPPRESSED (transient audio-focus
+ * loss — the car's Bluetooth route changing, a notification — leaves
+ * ExoPlayer reporting isPlaying=false while playWhenReady stays true)
+ * used to lose the Home pill to the phone session, so the pill showed
+ * phone music and its buttons drove the phone while the video sat
+ * suppressed. The page now treats hasVideo + playWhenReady as
+ * YouTube-owned. [ended] keeps an ENDED video (autoplay off) from
+ * claiming the pill on playWhenReady alone — an ended video yields to
+ * the phone, like a paused one.
+ */
+fun ytNowPlayingJson(
+    title: String,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    playWhenReady: Boolean,
+    positionSec: Long,
+    durationSec: Long,
+    hasVideo: Boolean,
+    art: String,
+    ended: Boolean,
+): String =
+    "{\"title\":\"${title.replace("\"", "")}\",\"app\":\"YouTube\"," +
+        "\"isPlaying\":$isPlaying,\"isBuffering\":$isBuffering," +
+        "\"playWhenReady\":$playWhenReady,\"ended\":$ended," +
+        "\"positionSec\":$positionSec,\"durationSec\":$durationSec," +
+        "\"hasVideo\":$hasVideo,\"art\":\"${art.replace("\"", "")}\"}"

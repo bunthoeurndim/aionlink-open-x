@@ -75,15 +75,31 @@ class DashboardBridge(
 ) {
     private val appContext = context.applicationContext
 
-    @Volatile private var lastLocation: Location? = null
-    /** Previous fix, for the computed-speed fallback when the provider reports no speed. */
-    @Volatile private var prevLocation: Location? = null
-    @Volatile private var prevLocationTimeMs: Long = 0L
+    /**
+     * Build 71, issue 4 — one last fix per provider. The bridge used to
+     * keep only the GPS provider's last fix: with the phone activity
+     * backgrounded (the car display is active, the phone screen is off)
+     * Android throttles GPS updates, and the car-mode foreground service
+     * was declared connectedDevice-only, so the feed could freeze
+     * entirely — the map dot froze and the speed meter read 0 while
+     * driving. The bridge now feeds from GPS *and* network and always
+     * serves the freshest fix ([freshestFix]). [prevFix] is the
+     * freshest fix before the latest one, for the computed-speed
+     * fallback when the provider reports no speed.
+     */
+    @Volatile private var lastGpsFix: FixPoint? = null
+    @Volatile private var lastNetFix: FixPoint? = null
+    @Volatile private var prevFix: FixPoint? = null
     private val locationManager = appContext.getSystemService(LocationManager::class.java)
+    private fun Location.toFixPoint() = FixPoint(
+        latitude, longitude,
+        if (hasSpeed()) (speed * 3.6f).toInt().coerceAtLeast(0) else -1,
+        time, provider == LocationManager.GPS_PROVIDER,
+    )
     private val locationListener = LocationListener { location ->
-        prevLocation = lastLocation
-        prevLocationTimeMs = lastLocation?.time ?: 0L
-        lastLocation = location
+        prevFix = freshestFix(lastGpsFix, lastNetFix)
+        val fix = location.toFixPoint()
+        if (fix.fromGps) lastGpsFix = fix else lastNetFix = fix
     }
 
     /** Phone GPS speed for the gauge. Start with the dashboard, stop with it. */
@@ -93,7 +109,12 @@ class DashboardBridge(
         try {
             locationManager?.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper())
-            lastLocation = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            // Build 71: network fixes keep the feed alive when GPS is
+            // throttled (phone backgrounded, car display active).
+            locationManager?.requestLocationUpdates(
+                LocationManager.NETWORK_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper())
+            lastGpsFix = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.toFixPoint()
+            lastNetFix = locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.toFixPoint()
         } catch (_: Exception) { }
     }
 
@@ -167,35 +188,40 @@ class DashboardBridge(
      * intermittently), so a moving phone read 0 km/h while the dot moved.
      * When the provider gives no speed, derive it from the distance
      * between the previous and the current fix ([speedKmhFromFixes]).
+     * Build 71: the feed is dual-provider ([freshestFix]) and the JSON
+     * now carries hasFix/fixAgeMs, so the page can tell a lost fix
+     * (speed "--", map stays put) from a real one — the old JSON had no
+     * freshness, and the page fell back to the HOME coordinates, dragging
+     * the map back to Phnom Penh centre on a lost fix.
      */
     @JavascriptInterface
     fun getLocation(): String {
         if (!hasLocationPermission()) {
-            return JSONObject().put("speedKmh", -1).put("lat", 0.0).put("lng", 0.0).put("place", "").toString()
+            return locationJson(0.0, 0.0, -1, "", hasFix = false, fixAgeMs = -1L)
         }
-        val loc = lastLocation
+        val fix = freshestFix(lastGpsFix, lastNetFix)
         val speedKmh = when {
-            loc?.hasSpeed() == true -> (loc.speed * 3.6f).toInt().coerceAtLeast(0)
-            loc != null && prevLocation != null -> {
+            fix == null -> -1
+            fix.speedKmh >= 0 -> fix.speedKmh
+            prevFix != null -> {
                 val derived = speedKmhFromFixes(
-                    prevLocation!!.latitude, prevLocation!!.longitude, prevLocationTimeMs,
-                    loc.latitude, loc.longitude, loc.time,
+                    prevFix!!.lat, prevFix!!.lng, prevFix!!.timeMs,
+                    fix.lat, fix.lng, fix.timeMs,
                 )
                 derived?.toInt()?.coerceAtLeast(0) ?: 0
             }
             else -> 0
         }
         val place = when {
-            loc == null -> ""
-            kotlin.math.abs(loc.latitude - 11.55) < 0.5 && kotlin.math.abs(loc.longitude - 104.92) < 0.5 -> "Phnom Penh"
+            fix == null -> ""
+            kotlin.math.abs(fix.lat - 11.55) < 0.5 && kotlin.math.abs(fix.lng - 104.92) < 0.5 -> "Phnom Penh"
             else -> "On the road"
         }
-        return JSONObject()
-            .put("speedKmh", speedKmh)
-            .put("lat", loc?.latitude ?: 0.0)
-            .put("lng", loc?.longitude ?: 0.0)
-            .put("place", place)
-            .toString()
+        return locationJson(
+            fix?.lat ?: 0.0, fix?.lng ?: 0.0, speedKmh, place,
+            hasFix = fix != null,
+            fixAgeMs = fixAgeMs(fix?.timeMs, System.currentTimeMillis()),
+        )
     }
 
     /** The navigation notification Maps or Waze is showing, if any. */
@@ -546,21 +572,25 @@ class DashboardBridge(
     @JavascriptInterface
     fun ytNowPlaying(): String {
         val video = YouTubeSession.nowPlaying
-        return JSONObject()
-            .put("title", video?.title ?: "")
-            .put("app", "YouTube")
-            .put("isPlaying", YouTubeSession.isPlaying)
+        return ytNowPlayingJson(
+            title = video?.title ?: "",
+            isPlaying = YouTubeSession.isPlaying,
             // Build 67: the page must tell a paused video from a
             // re-buffering one — both report isPlaying=false, but only
             // the paused one yields the pill to the phone (see the
             // yield in renderMediaFromBridge). A buffering video still
             // owns the sound.
-            .put("isBuffering", YouTubeSession.isBuffering)
-            .put("positionSec", (YouTubeSession.positionMs / 1000L).coerceAtLeast(0L))
-            .put("durationSec", (YouTubeSession.durationMs / 1000L).coerceAtLeast(0L))
-            .put("hasVideo", video != null)
-            .put("art", video?.thumbnailUrl ?: "")
-            .toString()
+            isBuffering = YouTubeSession.isBuffering,
+            // Build 71: a suppressed video (transient audio-focus loss)
+            // reports isPlaying=false with playWhenReady still true —
+            // the page treats that as YouTube-owned (see ytCurrent()).
+            playWhenReady = YouTubeSession.playWhenReady,
+            positionSec = (YouTubeSession.positionMs / 1000L).coerceAtLeast(0L),
+            durationSec = (YouTubeSession.durationMs / 1000L).coerceAtLeast(0L),
+            hasVideo = video != null,
+            art = video?.thumbnailUrl ?: "",
+            ended = YouTubeSession.isEnded,
+        )
     }
 
     @JavascriptInterface fun ytPlayPause() {
