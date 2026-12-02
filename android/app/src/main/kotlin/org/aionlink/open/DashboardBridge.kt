@@ -72,6 +72,13 @@ class DashboardBridge(
      * the WebView — the native YouTube screen. The host posts to main;
      * bridge calls arrive on a WebView thread, never the UI thread. */
     private val onLanguageChanged: () -> Unit = {},
+    /** The page's Local tab asked for the audio-files permission
+     * (READ_MEDIA_AUDIO / READ_EXTERNAL_STORAGE): the host shows the
+     * system dialog — from the preview activity directly, from the
+     * car host activity in the car. The page re-polls
+     * [localPermission] and sees the grant; the result needs no
+     * callback here. */
+    private val onRequestLocalMusicPermission: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
@@ -606,6 +613,77 @@ class DashboardBridge(
     fun ytPrev(): Boolean = YouTubeSession.playPrev(appContext)
 
     @JavascriptInterface fun ytSeek(seconds: Int) = YouTubeSession.seekTo(seconds.coerceAtLeast(0))
+
+    /**
+     * Local music (build 72): the dashboard's own player for audio files
+     * on the phone. The library is MediaStore's IS_MUSIC list — real
+     * files only, never other apps' offline downloads. The list is
+     * re-read on each call (the page calls it only when the Local tab
+     * opens or after the permission lands, not on its 1 s poll).
+     * [localNowPlaying] is what the page's currentMedia() reads when
+     * Local is the current source; the rest drive [LocalMusicPlayer].
+     * [localPlayIndex] takes an optional start position (seconds) so
+     * the page can resume a saved track where it stopped.
+     */
+    @JavascriptInterface
+    fun getLocalTracks(): String =
+        localTracksJson(LocalMusicPlayer.loadTracks(appContext))
+
+    @JavascriptInterface
+    fun localNowPlaying(): String = LocalMusicPlayer.stateJson(appContext)
+
+    @JavascriptInterface fun localPlayIndex(i: Int): Boolean =
+        LocalMusicPlayer.playTrack(appContext, i)
+
+    @JavascriptInterface
+    fun localPlayIndex(i: Int, positionSec: Int): Boolean =
+        LocalMusicPlayer.playTrack(appContext, i, positionSec.coerceAtLeast(0) * 1000L)
+
+    @JavascriptInterface
+    fun localPlayPause(): Boolean = LocalMusicPlayer.playPause(appContext)
+
+    @JavascriptInterface fun localPause() = LocalMusicPlayer.pause()
+
+    @JavascriptInterface
+    fun localNext(): Boolean = LocalMusicPlayer.next(appContext)
+
+    @JavascriptInterface
+    fun localPrev(): Boolean = LocalMusicPlayer.prev(appContext)
+
+    @JavascriptInterface fun localSeek(seconds: Int) = LocalMusicPlayer.seekTo(seconds.coerceAtLeast(0))
+
+    /** "granted" / "denied" / "unknown" — see [LocalMusicPlayer.permissionState]. */
+    @JavascriptInterface
+    fun localPermission(): String = LocalMusicPlayer.permissionState(appContext)
+
+    /**
+     * Ask the host to show the system audio-files permission dialog.
+     * True when the request was fired; the page then waits for the
+     * next poll of [localPermission] to see granted/denied — the
+     * dialog itself may appear on the car screen or the phone, so
+     * the page says to check both.
+     */
+    @JavascriptInterface
+    fun localRequestPermission(): Boolean {
+        return try {
+            LocalMusicPlayer.markPermissionRequested(appContext)
+            onRequestLocalMusicPermission()
+            true
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * Local repeat / shuffle: the dashboard's own modes (ExoPlayer),
+     * always readable — unlike the phone session, whose mode the
+     * framework cannot read. Values are the REPEAT_MODE_* /
+     * SHUFFLE_MODE_* constants (see DashboardBridgeData).
+     */
+    @JavascriptInterface fun localGetRepeatMode(): Int = LocalMusicPlayer.repeatMode
+    @JavascriptInterface
+    fun localSetRepeatMode(mode: Int): Boolean = LocalMusicPlayer.setRepeatMode(mode)
+    @JavascriptInterface fun localGetShuffleMode(): Int = LocalMusicPlayer.shuffleMode
+    @JavascriptInterface
+    fun localSetShuffleMode(on: Int): Boolean = LocalMusicPlayer.setShuffleMode(on != 0)
 
     /**
      * GNav (build 61): the full google.com/maps page in its OWN separate WebView

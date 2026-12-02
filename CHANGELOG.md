@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.72-research — 2026-12-02
+
+- Local music: the dashboard now plays audio files actually on the phone (MP3/FLAC in Music/Downloads) through its own player, fully offline. The Media screen lists the phone's audio library (title, artist, album, duration) with real transport, repeat and shuffle — the player's own modes, always readable.
+- Phone / Local switcher: the Media screen has a Phone | Local source switcher at the top. The Home pill shows whichever source owns the sound, labelled "Phone — [track]" vs "Local — [track]". One source at a time (now four: phone session, radio stream, YouTube, local) — tapping Local pauses the phone session and starts/resumes local; tapping Phone pauses local and resumes the phone session. Each side remembers its place (track + position), and the last chosen source + last local track/position survive reloads.
+- Honest limits: local music plays only real audio files on the phone — it cannot play other apps' offline downloads (Spotify/YouTube Music downloads are locked inside those apps). Files without embedded art show the track-initial tile, never a borrowed cover. Permission is asked once, with a clear in-app explanation and an honest empty state when denied or when no files exist.
+- Lite share fix: in Lite mode the home screen no longer shows the "Prepare audio via AionLink (optional)" button or its hint — Lite needs no capture at all, its sound comes from the bridge. The share notice now also names the mode ("Dashboard mode" / "Mirror mode") so it is clear why the app is asking. The share gate itself is unchanged — it already never fires for Lite.
+
 ## 0.42.0.71-research — 2026-12-01
 
 - Home pill vs YouTube: the pill now reflects and controls YouTube while a video plays — the YouTube session reports play/pause state (including playWhenReady and ended) to the page, so the pill shows the video with live progress, and Play/Pause/Next/Prev on it drive the video. Starting phone music or radio stops YouTube, and vice versa.

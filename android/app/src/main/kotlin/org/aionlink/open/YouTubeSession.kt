@@ -825,9 +825,15 @@ object YouTubeSession {
         focusGate.onReleased()
         navStack.clear()
         recentVideos.clear()
-        CarInfoListener.onPhonePlaybackStarted = null
+        phoneStartedListener?.let { CarInfoListener.removePhonePlaybackStartedListener(it) }
+        phoneStartedListener = null
         recovering = false
     }
+
+    /** The phone-start listener, kept so release() can remove the exact
+     * instance it registered (build 72: the listener list holds both
+     * YouTube's and the local player's callbacks). */
+    private var phoneStartedListener: (() -> Unit)? = null
 
     private fun ensurePlayer(context: Context): ExoPlayer {
         YouTubeLibrary.init(context.applicationContext)
@@ -836,7 +842,11 @@ object YouTubeSession {
         // Build 67: the phone session's start edge pauses YouTube (the
         // gate decides whether it is a genuine takeover). Registered once
         // per player; cleared in release().
-        CarInfoListener.onPhonePlaybackStarted = { onPhonePlaybackStarted() }
+        if (phoneStartedListener == null) {
+            val listener: () -> Unit = { onPhonePlaybackStarted() }
+            phoneStartedListener = listener
+            CarInfoListener.addPhonePlaybackStartedListener(listener)
+        }
         return player ?: ExoPlayer.Builder(context)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus= */ true)
             .build()

@@ -705,3 +705,173 @@ fun ytNowPlayingJson(
         "\"playWhenReady\":$playWhenReady,\"ended\":$ended," +
         "\"positionSec\":$positionSec,\"durationSec\":$durationSec," +
         "\"hasVideo\":$hasVideo,\"art\":\"${art.replace("\"", "")}\"}"
+
+// ---------------------------------------------------------------------------
+// Build 72 — local music (dashboard-owned player for audio files on the
+// phone) + mode name for the share-gate notice
+// ---------------------------------------------------------------------------
+
+/** One audio file on the phone, from MediaStore. [id] is the MediaStore
+ * row id (stable while the file exists); [uri] is the content:// URI the
+ * player opens — never a file:// path the WebView could not reach. Only
+ * real files the phone owns: other apps' offline downloads (Spotify /
+ * YouTube Music) are locked inside those apps and never appear here. */
+data class LocalTrack(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumId: Long,
+    val durationSec: Long,
+    val uri: String,
+)
+
+/**
+ * Map one MediaStore row to a [LocalTrack]. [row] is the cursor's values
+ * by column name, so the JVM tests cover the mapping without a cursor:
+ * a row with no usable title or no duration is not a playable track and
+ * maps to null — the list never shows a row it cannot play. Duration
+ * under 1 s is a ringtone / notification sound, not music.
+ */
+fun localTrackFromRow(row: Map<String, Any?>): LocalTrack? {
+    val id = (row["id"] as? Number)?.toLong() ?: return null
+    val title = (row["title"] as? String)?.trim().orEmpty()
+    if (title.isBlank()) return null
+    val durationMs = (row["duration"] as? Number)?.toLong() ?: 0L
+    if (durationMs < 1000L) return null
+    val artist = (row["artist"] as? String)?.trim().orEmpty()
+    val album = (row["album"] as? String)?.trim().orEmpty()
+    val albumId = (row["albumId"] as? Number)?.toLong() ?: -1L
+    return LocalTrack(
+        id = id,
+        title = title,
+        artist = if (artist.isBlank() || artist == "<unknown>") "" else artist,
+        album = if (album.isBlank() || album == "<unknown>") "" else album,
+        albumId = albumId,
+        durationSec = durationMs / 1000L,
+        uri = "content://media/external/audio/media/$id",
+    )
+}
+
+/** The local library as the page's getLocalTracks() JSON: [{id, title,
+ * artist, album, durationSec}]. The player opens tracks by [LocalTrack.uri];
+ * the page never sees the URI (it cannot play content:// itself). */
+fun localTracksJson(tracks: List<LocalTrack>): String {
+    val sb = StringBuilder("[")
+    tracks.forEachIndexed { i, t ->
+        if (i > 0) sb.append(',')
+        sb.append("{\"id\":${t.id},\"title\":\"${jsonEscape(t.title)}\",")
+        sb.append("\"artist\":\"${jsonEscape(t.artist)}\",\"album\":\"${jsonEscape(t.album)}\",")
+        sb.append("\"durationSec\":${t.durationSec}}")
+    }
+    return sb.append(']').toString()
+}
+
+/**
+ * The local player's state as the page's localNowPlaying() JSON.
+ * [permission] is "granted" / "denied" / "unknown" (unknown = the
+ * runtime permission has never been asked for — the page then shows
+ * the Allow-access card, not the empty list). [error] is the last
+ * playback failure to show ("This file could not be played"), or "".
+ * [upNext] is the next two track indices in the current play order
+ * (shuffle order when shuffle is on) — the page's "Next composition"
+ * cards read them, since only the player knows the shuffled order.
+ * Repeat / shuffle are the dashboard's own (ExoPlayer) modes, so
+ * unlike the phone session they are always readable: the Media
+ * screen's buttons never grey out while Local owns the sound.
+ */
+fun localNowPlayingJson(
+    title: String,
+    artist: String,
+    album: String,
+    isPlaying: Boolean,
+    positionSec: Long,
+    durationSec: Long,
+    hasTrack: Boolean,
+    index: Int,
+    art: String,
+    repeatMode: Int,
+    shuffleMode: Int,
+    upNext: List<Int> = emptyList(),
+    permission: String,
+    error: String,
+): String =
+    "{\"title\":\"${jsonEscape(title)}\",\"artist\":\"${jsonEscape(artist)}\"," +
+        "\"album\":\"${jsonEscape(album)}\",\"app\":\"Local music\"," +
+        "\"isPlaying\":$isPlaying,\"positionSec\":$positionSec," +
+        "\"durationSec\":$durationSec,\"hasTrack\":$hasTrack,\"index\":$index," +
+        "\"art\":\"${jsonEscape(art)}\",\"repeatMode\":$repeatMode," +
+        "\"shuffleMode\":$shuffleMode,\"upNext\":[${upNext.joinToString(",")}]," +
+        "\"permission\":\"${jsonEscape(permission)}\"," +
+        "\"error\":\"${jsonEscape(error)}\"}"
+
+private fun jsonEscape(s: String): String =
+    s.replace("\\", "\\\\").replace("\"", "\\\"")
+
+/**
+ * Next local track, given the current index, the list size, the repeat
+ * mode and the shuffle order. Shuffle steps through [shuffleOrder] (a
+ * permutation of 0..size-1) instead of the library order; without
+ * shuffle it steps the library. Repeat ALL or ONE wraps at the end
+ * (both are repeat modes — the list repeats); repeat OFF stops at the
+ * last track (null = nothing next). Repeat ONE only changes the
+ * natural end (the player replays the track); an explicit Next tap
+ * always steps. Pure, unit-tested; [LocalMusicPlayer] is the thin
+ * ExoPlayer shell.
+ */
+fun localNextIndex(
+    current: Int,
+    size: Int,
+    repeatMode: Int,
+    shuffleOrder: List<Int>,
+): Int? {
+    if (size <= 0 || current < 0 || current >= size) return null
+    val order = if (shuffleOrder.size == size && shuffleOrder.toSet().size == size) shuffleOrder
+        else (0 until size).toList()
+    val pos = order.indexOf(current)
+    if (pos < 0) return null
+    if (pos + 1 < order.size) return order[pos + 1]
+    return if (repeatMode != REPEAT_MODE_NONE) order[0] else null
+}
+
+/** Previous local track: the mirror of [localNextIndex] — repeat ALL
+ * or ONE wraps to the end, otherwise the first track has no previous. */
+fun localPrevIndex(
+    current: Int,
+    size: Int,
+    repeatMode: Int,
+    shuffleOrder: List<Int>,
+): Int? {
+    if (size <= 0 || current < 0 || current >= size) return null
+    val order = if (shuffleOrder.size == size && shuffleOrder.toSet().size == size) shuffleOrder
+        else (0 until size).toList()
+    val pos = order.indexOf(current)
+    if (pos < 0) return null
+    if (pos - 1 >= 0) return order[pos - 1]
+    return if (repeatMode != REPEAT_MODE_NONE) order.last() else null
+}
+
+/**
+ * The runtime permission the local library needs, by SDK: Android 13+
+ * (API 33) split media permissions, so audio files need
+ * READ_MEDIA_AUDIO; below that the old READ_EXTERNAL_STORAGE covers
+ * them. The manifest declares both (the old one capped at API 32).
+ */
+fun localMusicPermissionName(sdkInt: Int): String =
+    if (sdkInt >= 33) "android.permission.READ_MEDIA_AUDIO"
+    else "android.permission.READ_EXTERNAL_STORAGE"
+
+/**
+ * Build 72 — the mode name for the share-gate notice ("Share the
+ * screen once to connect (Dashboard mode) — …"): the notice used to
+ * say nothing about WHY the app was asking, so in Lite — where no
+ * share is ever needed — it read as a demand out of nowhere. The
+ * gate itself never fires for LITE (see CapturePolicy), so the notice
+ * only ever names Mirror or Dashboard in practice; Lite is spelled
+ * out here anyway so a future caller cannot silently mislabel it.
+ */
+fun modeDisplayName(mode: ProjectionMode): String = when (mode) {
+    ProjectionMode.MIRROR -> "Mirror mode"
+    ProjectionMode.DASHBOARD -> "Dashboard mode"
+    ProjectionMode.LITE -> "Lite mode"
+}

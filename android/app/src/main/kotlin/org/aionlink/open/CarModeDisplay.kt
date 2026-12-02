@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +51,10 @@ class CarModeDisplay(
     companion object {
         /** Larger than the car's 160 dpi so text and buttons are comfortable at arm's length (1920x960 → 1280x640 dp). */
         const val DENSITY = 240
+        /** Request code for the local-music audio-files permission
+         * (build 72). The result needs no handling here — the page
+         * re-polls localPermission() and sees the grant. */
+        const val REQUEST_LOCAL_MUSIC = 7201
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -333,6 +338,26 @@ class CarDashboardView(
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
         onGnavNavigate = { url -> main.post { navigateGnav(url) } },
         onLanguageChanged = { main.post { youTubeView.refreshLanguage() } },
+        onRequestLocalMusicPermission = {
+            // Build 72: the dashboard's Local tab asked for the
+            // audio-files permission. The system dialog is requested
+            // from the host activity on the virtual display — it may
+            // appear on the car screen or on the phone; either way the
+            // page re-polls localPermission() and sees the grant, so
+            // no result handling is needed here. No host activity
+            // (or any failure) leaves the page's honest "grant it on
+            // the phone" state in place.
+            main.post {
+                try {
+                    val host = CarDisplayHostActivity.current ?: return@post
+                    androidx.core.app.ActivityCompat.requestPermissions(
+                        host,
+                        arrayOf(localMusicPermissionName(Build.VERSION.SDK_INT)),
+                        REQUEST_LOCAL_MUSIC,
+                    )
+                } catch (_: Exception) { }
+            }
+        },
     )
     private val webView: WebView = AppsWebView.createDashboard(context, bridge).apply {
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -518,6 +543,7 @@ class CarDashboardView(
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".
         YouTubeSession.setCarDashboardActive(true)
+        LocalMusicPlayer.setCarDashboardActive(true)
         // Build 71, issue 1: the Home pill must hear YouTube state
         // changes, not just phone-session changes (the collector below
         // only pushes on the phone session). A video starting, pausing,
@@ -526,6 +552,11 @@ class CarDashboardView(
         // 1 s poll — and instead of never updating while the phone
         // session sits still.
         YouTubeSession.onMediaStateChanged = {
+            webView.evaluateJavascript("PhoneBridge._push('media')", null)
+        }
+        // Build 72: the same push for local music — a local start,
+        // pause or track end moves the pill at once.
+        LocalMusicPlayer.onMediaStateChanged = {
             webView.evaluateJavascript("PhoneBridge._push('media')", null)
         }
         AppsWebView.loadDashboard(webView)
@@ -551,9 +582,11 @@ class CarDashboardView(
         scope.cancel()
         bridge.stop()
         YouTubeSession.onMediaStateChanged = null
+        LocalMusicPlayer.onMediaStateChanged = null
         // Build 64: the car dashboard is gone — the background rule applies
         // again (a later dashboard re-registers itself in init).
         YouTubeSession.setCarDashboardActive(false)
+        LocalMusicPlayer.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
         gnavBackButton.visibility = View.GONE

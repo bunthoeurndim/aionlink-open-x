@@ -573,6 +573,24 @@ html[lang="km"] .media-vol .vol-pct{ font-size:16px; }
 #mediaScreen .media-body{ padding:28px 48px 42px 166px; }
 body.rail-labels #mediaScreen .sub-bar{ padding-left:330px; }
 body.rail-labels #mediaScreen .media-body{ padding-left:330px; }
+/* Build 72 — Phone / Local source switcher at the top of the Media
+   screen: two wide segment buttons, the active one in the accent.
+   The Local tab is the dashboard's own player for audio files on
+   the phone; the Phone tab is the phone's media session. */
+.ms-src{ flex:none; display:flex; gap:10px; padding:18px 48px 0 166px; }
+body.rail-labels .ms-src{ padding-left:330px; }
+.ms-src button{ flex:1; padding:14px 0; border-radius:999px; border:1px solid var(--line);
+  background:#17181c; color:#c9ccd4; font-size:23px; font-weight:700; }
+.ms-src button.on{ background:var(--grn); color:var(--on-accent); border-color:transparent; }
+/* Build 72 — Local empty states (no bridge support / no permission /
+   no files): the whole body hides and this message shows instead,
+   so the screen never pretends to have music it cannot play. */
+.ms-local-empty{ flex:1; display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+  gap:18px; padding:28px 48px 42px 166px; }
+body.rail-labels .ms-local-empty{ padding-left:330px; }
+.ms-local-empty-txt{ color:var(--mut); font-size:24px; font-weight:600; line-height:1.5; max-width:900px; }
+.ms-local-empty button{ padding:16px 30px; border-radius:999px; background:var(--grn); color:var(--on-accent);
+  font-size:22px; font-weight:800; border:none; }
 /* The Phone screen is full-stage in the same way: a solid
    background over the whole stage, content padded past the rail,
    so the map never shows through it or around it. */
@@ -1289,6 +1307,17 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
           <button type="button" id="msOpenRadio">Open Radio &amp; Podcasts</button>
           <button type="button" id="msStopStream">Stop</button>
         </div>
+        <!-- Build 72 — Phone / Local source switcher: Phone is the
+             phone's media session, Local is the dashboard's own player
+             for audio files on the phone. One plays at a time. -->
+        <div class="ms-src" id="msSrcRow" role="tablist" aria-label="Music source">
+          <button type="button" id="msSrcPhone" role="tab" aria-selected="true">Phone</button>
+          <button type="button" id="msSrcLocal" role="tab" aria-selected="false">Local music</button>
+        </div>
+        <div class="ms-local-empty" id="msLocalEmpty" hidden>
+          <div class="ms-local-empty-txt" id="msLocalEmptyTxt"></div>
+          <button type="button" id="msLocalAllow" hidden>Allow access to audio files</button>
+        </div>
         <div class="media-body">
           <div class="np-card">
             <div class="media-art"><img id="msArt" alt="Album artwork from phone" hidden><span class="art-idle" id="msArtIdle">♪</span></div>
@@ -1896,7 +1925,25 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     } else {
       var md={};
       md.rbCat=(typeof rbCat==='string' && rbCat)? rbCat : (pmd.rbCat||'all');
-      md.source=(typeof streamSt!=='undefined' && streamSt)? 'stream' : 'phone';
+      md.source=(typeof streamSt!=='undefined' && streamSt)? 'stream'
+        : (typeof localCurrent==='function' && localCurrent())? 'local' : 'phone';
+      /* Build 72: the last chosen Media tab, and the last local track
+         + position — so the Local tab reopens where it was, and its
+         play button resumes the saved track where it stopped. */
+      md.mediaTab=(typeof mediaTab==='string' && mediaTab)? mediaTab : (pmd.mediaTab||'phone');
+      try {
+        var lmSave=PhoneBridge.localNowPlaying();
+        if(lmSave && lmSave.hasTrack){
+          md.localIndex=lmSave.index;
+          md.localPositionSec=lmSave.positionSec||0;
+        } else {
+          md.localIndex=(typeof pmd.localIndex==='number')? pmd.localIndex : -1;
+          md.localPositionSec=(typeof pmd.localPositionSec==='number')? pmd.localPositionSec : 0;
+        }
+      } catch(e){
+        md.localIndex=(typeof pmd.localIndex==='number')? pmd.localIndex : -1;
+        md.localPositionSec=(typeof pmd.localPositionSec==='number')? pmd.localPositionSec : 0;
+      }
       if(typeof streamVolumePref==='number') md.streamVolume=streamVolumePref;
       else if(typeof pmd.streamVolume==='number') md.streamVolume=pmd.streamVolume;
       if(typeof streamSt!=='undefined' && streamSt){
@@ -2479,6 +2526,53 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     ytNext: function(){ if (nativeBridge && nativeBridge.ytNext){ try { return !!nativeBridge.ytNext(); } catch(e){} } return false; },
     ytPrev: function(){ if (nativeBridge && nativeBridge.ytPrev){ try { return !!nativeBridge.ytPrev(); } catch(e){} } return false; },
     ytSeek: function(sec){ if (nativeBridge && nativeBridge.ytSeek){ try { nativeBridge.ytSeek(sec); } catch(e){} } },
+    /* Local music (build 72): the dashboard's own player for audio
+       files on the phone. On a bridge without these methods (an older
+       build, or the web preview) localAvailable() is false and the
+       Local tab says so honestly instead of showing a dead Allow
+       button. The library is the phone's MediaStore list; the player
+       opens tracks by content URI natively — the page never sees it. */
+    localAvailable: function(){ return !!(nativeBridge && nativeBridge.localNowPlaying); },
+    getLocalTracks: function(){
+      if (nativeBridge && nativeBridge.getLocalTracks){ try { return JSON.parse(nativeBridge.getLocalTracks()); } catch(e){} }
+      return [];
+    },
+    localNowPlaying: function(){
+      if (nativeBridge && nativeBridge.localNowPlaying){ try { return JSON.parse(nativeBridge.localNowPlaying()); } catch(e){} }
+      return { title:'', artist:'', album:'', app:'Local music', isPlaying:false, positionSec:0, durationSec:0, hasTrack:false, index:-1, permission:'unknown', error:'' };
+    },
+    localPlayIndex: function(i, posSec){
+      if (nativeBridge && nativeBridge.localPlayIndex){ try {
+        if(typeof posSec==='number') return !!nativeBridge.localPlayIndex(i, posSec);
+        return !!nativeBridge.localPlayIndex(i);
+      } catch(e){} }
+      return false;
+    },
+    localPlayPause: function(){ if (nativeBridge && nativeBridge.localPlayPause){ try { return !!nativeBridge.localPlayPause(); } catch(e){} } return false; },
+    localPause: function(){ if (nativeBridge && nativeBridge.localPause){ try { nativeBridge.localPause(); } catch(e){} } },
+    localNext: function(){ if (nativeBridge && nativeBridge.localNext){ try { return !!nativeBridge.localNext(); } catch(e){} } return false; },
+    localPrev: function(){ if (nativeBridge && nativeBridge.localPrev){ try { return !!nativeBridge.localPrev(); } catch(e){} } return false; },
+    localSeek: function(sec){ if (nativeBridge && nativeBridge.localSeek){ try { nativeBridge.localSeek(sec); } catch(e){} } },
+    localPermission: function(){ var s=PhoneBridge.localNowPlaying(); return (s && s.permission) || 'unknown'; },
+    localRequestPermission: function(){ if (nativeBridge && nativeBridge.localRequestPermission){ try { return !!nativeBridge.localRequestPermission(); } catch(e){} } return false; },
+    /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
+       so they are always readable while a track is loaded — unlike the
+       phone session, whose mode the framework cannot read. Null with
+       no track loaded, and the buttons grey out. */
+    localGetRepeatMode: function(){
+      var s=PhoneBridge.localNowPlaying();
+      if(!s || !s.hasTrack) return null;
+      if(s.repeatMode===1) return 'one';
+      if(s.repeatMode===2) return 'all';
+      return 'off';
+    },
+    localSetRepeatMode: function(mode){ if (nativeBridge && nativeBridge.localSetRepeatMode){ try { return !!nativeBridge.localSetRepeatMode(mode==='one'? 1 : mode==='all'? 2 : 0); } catch(e){} } return false; },
+    localGetShuffleMode: function(){
+      var s=PhoneBridge.localNowPlaying();
+      if(!s || !s.hasTrack) return null;
+      return !!s.shuffleMode;
+    },
+    localSetShuffleMode: function(on){ if (nativeBridge && nativeBridge.localSetShuffleMode){ try { return !!nativeBridge.localSetShuffleMode(!!on? 1 : 0); } catch(e){} } return false; },
     isPreview: function(){ if (nativeBridge && nativeBridge.isPreview) { try { return !!nativeBridge.isPreview(); } catch(e){} } return false; },
     exitPreview: function(){ if (nativeBridge && nativeBridge.exitPreview) nativeBridge.exitPreview(); },
     /* Queue / calls come from the real bridge: the queue is the phone
@@ -3532,8 +3626,21 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      session that merely still reports playing — stale state, or a pause
      the phone app ignored — must never veto the pill or pause YouTube. */
   var ytStartAt=0, ytWasPlaying=false, ytOwned=false, bmPlayingAtVideoStart=false, ytTitleAtStart='';
+  /* Local music (build 72): which Media tab is shown ('phone' |
+     'local', saved in the session), whether local owns the sound,
+     and the cached library. Ownership mirrors ytOwned: local owns
+     the sound while it plays, or while paused with no phone takeover.
+     localResumeIdx/Pos are the saved track + position from the last
+     session — the play button resumes there when nothing is loaded. */
+  var mediaTab=(savedMediaState().mediaTab==='local')? 'local' : 'phone';
+  var localOwned=false, localWasPlaying=false, localStartAt=0, bmPlayingAtLocalStart=false, localLastError='';
+  var lastSavedLocalIdx=-1, lastSavedLocalPos=0;
+  var localList=null, localListSig='';
+  var localResumeIdx=(typeof savedMediaState().localIndex==='number')? savedMediaState().localIndex : -1;
+  var localResumePos=(typeof savedMediaState().localPositionSec==='number')? savedMediaState().localPositionSec : 0;
   function sourceLabel(m){
     if(m && m.source==='youtube') return 'YouTube — '+(m.title||'Video');
+    if(m && m.source==='local') return 'Local — '+(m.title||'Music');
     if(streamSt) return streamSt.live? 'Radio — Live' : 'Radio — Podcast';
     return 'Phone — '+((m && m.app)||'Music');
   }
@@ -3610,6 +3717,45 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        let the flap-resume re-capture the video start with the phone
        playing, swallowing the takeover). */
     if(!ytPlaying && !ytBuffering && bmPlayingDiff) ytOwned=false;
+    /* Local music, the same one-source rule (build 72): a local start
+       owns the sound; the phone starting a different track takes it
+       back. The native listener pauses local at once on the phone's
+       start edge — this is the backstop for anything it missed (a
+       start between polls, a session the listener never saw). The
+       "already playing at local start" exemption is the YouTube one:
+       a phone that was already playing when the track started is the
+       stale state local started over (a pause the phone app ignored),
+       which must never pause local — and the exemption is spent the
+       moment the phone stops playing, so a later start is genuine. */
+    var lm=PhoneBridge.localNowPlaying();
+    var localPlaying=!!(lm && lm.hasTrack && lm.isPlaying);
+    /* Build 72: the session must remember the local track + position
+       even when the native state-change push is missed — the 1s poll
+       saves (debounced, like map moves) whenever the track changes
+       or the position has moved 5 s on. */
+    if(lm && lm.hasTrack && (lm.index!==lastSavedLocalIdx || Math.abs((lm.positionSec||0)-lastSavedLocalPos)>=5)){
+      lastSavedLocalIdx=lm.index; lastSavedLocalPos=lm.positionSec||0;
+      saveSessionSoon();
+    }
+    if(localPlaying && !localWasPlaying){
+      localOwned=true; localStartAt=Date.now();
+      bmPlayingAtLocalStart=!!(bm && bm.isPlaying);
+    }
+    if(!lm || !lm.hasTrack){ localOwned=false; }
+    localWasPlaying=localPlaying;
+    if(localPlaying && streamSt && (Date.now()-streamStartAt>1000)) stopStream();
+    if(ytPlaying && localPlaying){ PhoneBridge.localPause(); localOwned=false; }
+    var lmPhoneDiff=!!(bm && bm.isPlaying && bm.title && lm && lm.title && bm.title!==lm.title);
+    if(bm && !bm.isPlaying) bmPlayingAtLocalStart=false;
+    if(lmPhoneDiff && localOwned && !bmPlayingAtLocalStart && (Date.now()-localStartAt>1000)){
+      PhoneBridge.localPause();
+      localOwned=false;
+    }
+    if(!localPlaying && lmPhoneDiff) localOwned=false;
+    /* A local playback failure surfaces once, as a toast (the state
+       JSON carries it until the next successful play clears it). */
+    if(lm && lm.error && lm.error!==localLastError){ localLastError=lm.error; toast(lm.error); }
+    if(!lm || !lm.error) localLastError='';
     var m=currentMedia();
     $('pillTitle').textContent=m.title||'Nothing playing';
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
@@ -3651,7 +3797,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     bar.setAttribute('aria-valuemax', String(m.durationSec||0));
     bar.setAttribute('aria-valuenow', String(Math.round(m.positionSec||0)));
     $('pillSprog').classList.toggle('is-playing', !!m.isPlaying);
-    var pm=ytCurrent()? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
+    var pm=(mediaTab==='local' && localMedia())? localMediaShape(PhoneBridge.localNowPlaying())
+      : ytCurrent()? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
     var mf=(pm.durationSec>0)? clamp(pm.positionSec/pm.durationSec,0,1):0;
     $('msSpPlayed').style.width=(mf*100)+'%';
     $('msCur').textContent=fmt(pm.positionSec||0);
@@ -3690,16 +3837,19 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function ctlPlayPause(){
     if(streamSt){ streamToggle(); return; }
     if(ytCurrent()){ PhoneBridge.ytPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
+    if(localCurrent()){ PhoneBridge.localPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlPrev(){
     if(streamSt){ streamStep(-1); return; }
     if(ytCurrent()){ if(!PhoneBridge.ytPrev()) toast('No previous video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
+    if(localCurrent()){ if(!PhoneBridge.localPrev()) toast('No previous track in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlNext(){
     if(streamSt){ streamStep(1); return; }
     if(ytCurrent()){ if(!PhoneBridge.ytNext()) toast('No next video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
+    if(localCurrent()){ if(!PhoneBridge.localNext()) toast('No next track in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120);
   }
   function ctlSeekFrac(frac){
@@ -3708,6 +3858,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var sec=Math.round(clamp(frac,0,1)*m.durationSec);
     if(streamSt && streamAudio){ try{ streamAudio.currentTime=sec; }catch(e){} setTimeout(renderMediaFromBridge, 120); return; }
     if(ytCurrent()){ PhoneBridge.ytSeek(sec); setTimeout(renderMediaFromBridge, 120); return; }
+    if(localCurrent()){ PhoneBridge.localSeek(sec); setTimeout(renderMediaFromBridge, 120); return; }
     PhoneBridge.mediaSeek(sec); setTimeout(renderMediaFromBridge, 120);
   }
   $('pillPlay').addEventListener('click', function(e){ e.stopPropagation(); ctlPlayPause(); });
@@ -3862,12 +4013,31 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   function renderMediaScreen(){
     var yt=ytCurrent();
-    var m=yt? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
+    var localTab=mediaTab==='local';
+    /* The Local tab IS the local player screen: its card follows the
+       local track even while another source owns the sound (the Home
+       pill still follows the true current source). The Phone tab
+       follows the current source as before (YouTube or the phone
+       session). */
+    var lm=localTab? localMedia() : null;
+    var m=localTab
+      ? (lm? localMediaShape(lm) : {title:'',artist:'',album:'',app:'Local music',isPlaying:false,positionSec:0,durationSec:0,route:'',art:'',source:'local'})
+      : yt? ytMediaShape(PhoneBridge.ytNowPlaying()) : PhoneBridge.getMedia();
+    $('msSrcPhone').classList.toggle('on', !localTab);
+    $('msSrcPhone').setAttribute('aria-selected', String(!localTab));
+    $('msSrcLocal').classList.toggle('on', localTab);
+    $('msSrcLocal').setAttribute('aria-selected', String(localTab));
     $('msTitle').textContent=m.title||t('Nothing playing');
     $('msSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||t('Phone media session');
-    $('mediaScrApp').textContent=yt? 'YouTube — '+((m && m.title)||'Video') : t('Phone')+' — '+((m && m.app)||t('Music'));
+    $('mediaScrApp').textContent=yt? 'YouTube — '+((m && m.title)||'Video')
+      : localTab? t('Local music')+' — '+((m && m.title)||t('Music'))
+      : t('Phone')+' — '+((m && m.app)||t('Music'));
     var art=$('msArt'), idle=$('msArtIdle');
-    var ba=bigArtFor(m);
+    /* Local art is the file's own embedded cover (or nothing — the
+       idle note shows). The store hi-res lookup bigArtFor runs must
+       never run for local tracks: a local file is its own recording,
+       and a same-name store cover could be the wrong version. */
+    var ba=localTab? localArtFor(m) : bigArtFor(m);
     if(ba.src){
       if(art.getAttribute('src')!==ba.src) art.src=ba.src;
       art.classList.toggle('natural', !!ba.natural);
@@ -3877,14 +4047,142 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('msPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('msPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     $('msDur').textContent=fmt(m.durationSec||0);
-    renderModes(yt);
+    renderModes(yt, localTab);
     var banner=$('msStreamBanner');
     if(streamSt){
       banner.hidden=false;
       $('msStreamTxt').textContent=tf('{x} is playing: {y}', t(streamSt.live? 'Radio — Live' : 'Radio — Podcast'), (streamSt.title||''));
     } else banner.hidden=true;
+    if(localTab){ renderLocalScreen(); return; }
     renderQueue(m);
   }
+  /* Local art: the file's own cover only, at its own size when small
+     (never smoothed up) — no store lookup, no borrowed cover. */
+  function localArtFor(m){
+    if(!m.art) return { src:'', natural:false };
+    return { src:m.art, natural:false };
+  }
+  /* Starting local music takes the sound: the radio stream stops and
+     YouTube pauses — the same handover phoneTakeover does for the
+     phone. */
+  function localTakeover(){
+    if(streamSt) stopStream();
+    PhoneBridge.ytPause(); ytOwned=false;
+  }
+  /* The Local tab's body: permission card, empty state, or the track
+     list. The library is re-read only when the tab opens, after the
+     permission lands, or when it was empty — never on the 1 s poll,
+     or every tick would re-query MediaStore. */
+  var localListStale=true;
+  function renderLocalScreen(){
+    var body=document.querySelector('#mediaScreen .media-body');
+    var empty=$('msLocalEmpty');
+    if(!PhoneBridge.localAvailable()){
+      body.style.display='none'; empty.style.display='flex';
+      $('msLocalEmptyTxt').textContent=t('Local music is not available in this build — the phone bridge does not offer it yet.');
+      $('msLocalAllow').hidden=true;
+      return;
+    }
+    var perm=PhoneBridge.localPermission();
+    if(perm!=='granted'){
+      body.style.display='none'; empty.style.display='flex';
+      $('msLocalEmptyTxt').textContent=(perm==='denied')
+        ? t('Local music needs permission to read your audio files, and it was declined. Allow it in the phone’s app settings to play files from this phone.')
+        : t('Local music plays audio files from this phone — no internet needed. Allow access to your audio files to see them here.');
+      $('msLocalAllow').hidden=false;
+      return;
+    }
+    if(localListStale || !localList){ localList=PhoneBridge.getLocalTracks(); localListStale=false; }
+    var list=localList;
+    if(!list || !list.length){
+      body.style.display='none'; empty.style.display='flex';
+      $('msLocalEmptyTxt').textContent=t('No local music found — add audio files to your Music folder, then reopen this screen.');
+      $('msLocalAllow').hidden=true;
+      return;
+    }
+    body.style.display=''; empty.style.display='none';
+    renderLocalList(list);
+  }
+  var localQueueSig='';
+  function renderLocalList(list){
+    var now=PhoneBridge.localNowPlaying();
+    var idx=(now && now.hasTrack)? now.index : -1;
+    var sig=list.length+'|'+idx+'|'+(now && now.isPlaying?'playing':'paused')+'|'+(now && now.upNext? now.upNext.join(',') : '');
+    if(sig===localQueueSig) return;
+    localQueueSig=sig;
+    $('queueApp').textContent=' · '+t('Local music on your phone');
+    renderLocalNextComp(list, now);
+    var html='';
+    list.forEach(function(tr, i){
+      var initial=((tr.title||'?').charAt(0)||'?').toUpperCase();
+      html+='<button type="button" class="q-row'+(i===idx?' on':'')+(i>=5?' q-extra':'')+'" data-lidx="'+i+'">'
+        +'<span class="q-num">'+(i+1)+'</span>'
+        +'<span class="q-art">'+esc(initial)+'</span>'
+        +'<span class="q-txt"><span class="q-title">'+esc(tr.title||'Unknown track')+'</span>'
+        +'<span class="q-artist">'+esc(tr.artist||'')+'</span></span>'
+        +(i===idx? '<span class="q-now">PLAYING</span>' : '')
+        +'<span class="q-dur">'+fmt(tr.durationSec||0)+'</span></button>';
+    });
+    var el=$('queueList');
+    el.innerHTML=html;
+    el.classList.toggle('collapsed', !queueShowAll);
+    var tg=$('queueToggle');
+    if(list.length>5){ tg.hidden=false; tg.textContent=queueShowAll? t('Show less') : t('See all'); }
+    else tg.hidden=true;
+    wireLocalPlayIndex(el);
+  }
+  /* "Next composition" for local: the next two tracks in the current
+     play order (the native state's upNext — shuffle order when
+     shuffle is on). Row thumbs are the track's initial on the accent
+     tile, never a borrowed cover. */
+  function renderLocalNextComp(list, now){
+    var html='';
+    var ups=(now && now.upNext) || [];
+    ups.slice(0,2).forEach(function(i){
+      var tr=list[i];
+      if(!tr) return;
+      var initial=((tr.title||'?').charAt(0)||'?').toUpperCase();
+      html+='<button type="button" class="nc-card" data-lidx="'+i+'" aria-label="Play '+esc(tr.title||'track')+'">'
+        +'<span class="nc-ph">'+esc(initial)+'</span>'
+        +'<span class="nc-shade"></span>'
+        +'<span class="nc-meta"><span class="nc-title">'+esc(tr.title||'Unknown track')+'</span>'
+        +'<span class="nc-artist">'+esc(tr.artist||'')+'</span></span>'
+        +'<span class="nc-play">'+IC.play+'</span></button>';
+    });
+    if(!html) html='<div class="nc-empty">Nothing coming up — this is the last local track.</div>';
+    $('ncRow').innerHTML=html;
+    wireLocalPlayIndex($('ncRow'));
+  }
+  function wireLocalPlayIndex(container){
+    Array.prototype.forEach.call(container.querySelectorAll('[data-lidx]'), function(b){
+      b.addEventListener('click', function(){
+        var i=parseInt(b.getAttribute('data-lidx'), 10);
+        localTakeover();
+        if(PhoneBridge.localPlayIndex(i)){ localQueueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        else toast('This file could not be played');
+      });
+    });
+  }
+  /* The switcher: the tab is the source picker — picking Local shows
+     the local player, picking Phone shows the phone session. The
+     choice is saved in the session (mediaTab) and restored on load. */
+  function setMediaTab(tab){
+    if(mediaTab===tab) return;
+    mediaTab=tab;
+    if(tab==='local'){ localListStale=true; }
+    queueSig=''; localQueueSig='';
+    saveSession();
+    renderMediaFromBridge();
+  }
+  $('msSrcPhone').addEventListener('click', function(){ setMediaTab('phone'); });
+  $('msSrcLocal').addEventListener('click', function(){ setMediaTab('local'); });
+  $('msLocalAllow').addEventListener('click', function(){
+    if(PhoneBridge.localRequestPermission()){
+      toast('Check the car screen or your phone for the permission request');
+      localListStale=true;
+      setTimeout(renderMediaFromBridge, 800);
+    } else toast('Local music is not available in this build');
+  });
   $('msOpenRadio').addEventListener('click', function(){ onRailTap('radio', 'Radio & Podcasts'); });
   $('msStopStream').addEventListener('click', function(){ streamStopAll(); });
   var queueSig='';
@@ -3896,7 +4194,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     Array.prototype.forEach.call(container.querySelectorAll('[data-qidx]'), function(b){
       b.addEventListener('click', function(){
         var i=parseInt(b.getAttribute('data-qidx'), 10);
-        if(PhoneBridge.playIndex(i, currentHint)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        if(PhoneBridge.playIndex(i, currentHint)){ stopStream(); PhoneBridge.ytPause(); ytOwned=false; PhoneBridge.localPause(); localOwned=false; queueSig=''; setTimeout(renderMediaFromBridge, 150); }
         else toast('The phone can\'t start a queue item from here yet');
       });
     });
@@ -3955,8 +4253,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   $('queueToggle').addEventListener('click', function(){
     queueShowAll=!queueShowAll;
-    queueSig='';
-    renderQueue();
+    queueSig=''; localQueueSig='';
+    renderMediaFromBridge();
   });
   /* Shuffle / repeat buttons: they read and set the phone
      session's modes through the bridge. When the bridge offers
@@ -3965,13 +4263,27 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
   $('msShuffleIc').innerHTML=IC.shuffle;
   $('msRepeatIc').innerHTML=IC.repeat;
-  function renderModes(yt){
+  function renderModes(yt, localTab){
     var rb=$('msRepeat'), sb=$('msShuffle');
     if(yt){
       rb.classList.add('unavail'); rb.classList.remove('on'); $('msRepBadge').hidden=true;
       rb.setAttribute('aria-label', 'Repeat — YouTube is playing');
       sb.classList.add('unavail'); sb.classList.remove('on');
       sb.setAttribute('aria-label', 'Shuffle — YouTube is playing');
+      return;
+    }
+    /* Local modes are the dashboard's own (ExoPlayer) — always
+       readable while a track is loaded, never faked; with no track
+       the buttons grey out like the phone's do with no session. */
+    if(localTab){
+      var lrep=PhoneBridge.localGetRepeatMode(), lsh=PhoneBridge.localGetShuffleMode();
+      rb.classList.toggle('unavail', lrep===null);
+      rb.classList.toggle('on', lrep==='all' || lrep==='one');
+      $('msRepBadge').hidden = lrep!=='one';
+      rb.setAttribute('aria-label', lrep===null? t('Repeat — not available for local music') : tf('Repeat: {x}', t(lrep)));
+      sb.classList.toggle('unavail', lsh===null);
+      sb.classList.toggle('on', lsh===true);
+      sb.setAttribute('aria-label', lsh===null? t('Shuffle — not available for local music') : tf('Shuffle: {x}', lsh? t('on') : t('off')));
       return;
     }
     var rep=PhoneBridge.getRepeatMode(), sh=PhoneBridge.getShuffleMode();
@@ -3985,6 +4297,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   $('msShuffle').addEventListener('click', function(){
     if(ytCurrent()) return;
+    if(mediaTab==='local'){
+      var lcur=PhoneBridge.localGetShuffleMode();
+      if(lcur===null){ toast('Shuffle is not available for local music yet'); return; }
+      if(PhoneBridge.localSetShuffleMode(!lcur)) setTimeout(renderMediaFromBridge, 120);
+      else toast('The phone did not accept the shuffle change');
+      return;
+    }
     var cur=PhoneBridge.getShuffleMode();
     if(cur===null){ toast('Shuffle is not available from this phone app yet'); return; }
     if(PhoneBridge.setShuffleMode(!cur)) setTimeout(renderMediaFromBridge, 120);
@@ -3992,6 +4311,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   });
   $('msRepeat').addEventListener('click', function(){
     if(ytCurrent()) return;
+    if(mediaTab==='local'){
+      var rcur=PhoneBridge.localGetRepeatMode();
+      if(rcur===null){ toast('Repeat is not available for local music yet'); return; }
+      var rnxt=(rcur==='off')? 'all' : (rcur==='all'? 'one' : 'off');
+      if(PhoneBridge.localSetRepeatMode(rnxt)) setTimeout(renderMediaFromBridge, 120);
+      else toast('The phone did not accept the repeat change');
+      return;
+    }
     var cur=PhoneBridge.getRepeatMode();
     if(cur===null){ toast('Repeat is not available from this phone app yet'); return; }
     var nxt=(cur==='off')? 'all' : (cur==='all'? 'one' : 'off');
@@ -4009,24 +4336,62 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function phoneTakeover(){
     if(streamSt) stopStream();
     PhoneBridge.ytPause(); ytOwned=false;
+    PhoneBridge.localPause(); localOwned=false;
+  }
+  /* The Local tab's play button: with a track loaded it toggles it;
+     with nothing loaded it resumes the saved track + position from
+     the last session, or starts the first track. */
+  function localPlayOrResume(){
+    localTakeover();
+    var lm=PhoneBridge.localNowPlaying();
+    if(lm && lm.hasTrack){ PhoneBridge.localPlayPause(); }
+    else if(localResumeIdx>=0){
+      if(!PhoneBridge.localPlayIndex(localResumeIdx, localResumePos)) PhoneBridge.localPlayPause();
+    }
+    else PhoneBridge.localPlayPause();
+    setTimeout(renderMediaFromBridge, 120);
   }
   $('msPlay').addEventListener('click', function(){
+    if(mediaTab==='local'){ localPlayOrResume(); return; }
     if(ytCurrent()){ PhoneBridge.ytPlayPause(); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msPrev').addEventListener('click', function(){
+    if(mediaTab==='local'){
+      var lm0=PhoneBridge.localNowPlaying();
+      if(!lm0.hasTrack){ toast('No local track loaded yet — pick one from the list'); return; }
+      localTakeover();
+      if(!PhoneBridge.localPrev()) toast('No previous track in this list');
+      setTimeout(renderMediaFromBridge, 120);
+      return;
+    }
     if(ytCurrent()){ if(!PhoneBridge.ytPrev()) toast('No previous video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msNext').addEventListener('click', function(){
+    if(mediaTab==='local'){
+      var lm0=PhoneBridge.localNowPlaying();
+      if(!lm0.hasTrack){ toast('No local track loaded yet — pick one from the list'); return; }
+      localTakeover();
+      if(!PhoneBridge.localNext()) toast('No next track in this list');
+      setTimeout(renderMediaFromBridge, 120);
+      return;
+    }
     if(ytCurrent()){ if(!PhoneBridge.ytNext()) toast('No next video in this list'); setTimeout(renderMediaFromBridge, 120); return; }
     phoneTakeover();
     PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120);
   });
   $('msSpBar').addEventListener('click', function(e){
     var r=this.getBoundingClientRect();
+    if(mediaTab==='local'){
+      var lm2=PhoneBridge.localNowPlaying();
+      if(!lm2.hasTrack || !lm2.durationSec) return;
+      PhoneBridge.localSeek(Math.round(clamp((e.clientX-r.left)/r.width,0,1)*lm2.durationSec));
+      setTimeout(renderMediaFromBridge, 120);
+      return;
+    }
     if(ytCurrent()){
       var ym=PhoneBridge.ytNowPlaying();
       if(!ym.durationSec) return;
@@ -5508,7 +5873,39 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        pill shows it so the driver can resume it. */
     var y=ytMedia();
     if(y && ytCurrent()) return ytMediaShape(y);
+    /* Local music is the current source when a track is loaded and it
+       owns the sound — see localCurrent() below. A paused track still
+       counts, so the pill shows it and the driver can resume it. */
+    var l=localMedia();
+    if(l && localCurrent()) return localMediaShape(l);
     return PhoneBridge.getMedia();
+  }
+  /** The local player's loaded track, or null when nothing is loaded. */
+  function localMedia(){
+    var s=PhoneBridge.localNowPlaying();
+    return (s && s.hasTrack) ? s : null;
+  }
+  /** The local track in the common media shape, labelled "Local — [title]". */
+  function localMediaShape(s){
+    return { title:s.title||'', artist:s.artist||'', album:s.album||'', app:'Local music',
+      isPlaying:!!s.isPlaying, positionSec:s.positionSec||0,
+      durationSec:s.durationSec||0, route:'', art:s.art||'', source:'local' };
+  }
+  /** True when local music is the source the pill and the Media screen
+   * drive. Mirrors ytCurrent(): a PLAYING track always owns the sound;
+   * a PAUSED track owns it only while local still owns the sound
+   * (localOwned) and the phone is NOT actively playing something else
+   * — when the phone takes the sound back the track yields, so the pill
+   * shows the phone track and its buttons drive the phone again. */
+  function localCurrent(){
+    if(streamSt) return false;
+    var s=localMedia();
+    if(!s) return false;
+    var bm=PhoneBridge.getMedia();
+    var phoneDiff=!!(bm && bm.isPlaying && bm.title && s.title && bm.title!==s.title);
+    if(s.isPlaying) return true;
+    if(localOwned && !phoneDiff) return true;
+    return false;
   }
   /** The shared YouTube player, or null when no video is loaded. */
   function ytMedia(){

@@ -55,12 +55,28 @@ class CarInfoListener : NotificationListenerService() {
          * STARTS playing (a false→true transition of its playback state).
          * Build 67: the audio-focus gate's exact edge — [YouTubeSession]
          * pauses on it, instead of the dashboard page having to notice the
-         * start on its once-a-second poll. Set by the session when its
-         * player exists, cleared when it is released. Null-safe by
+         * start on its once-a-second poll. Build 72: a LIST, not one slot
+         * — the local player pauses on the same edge, and one slot could
+         * only hold YouTube. Listeners register when their player exists
+         * and remove themselves when it is released. Null-safe by
          * construction: a stale state that merely keeps reporting "playing"
          * never fires this, because there is no transition.
          */
-        var onPhonePlaybackStarted: (() -> Unit)? = null
+        private val phonePlaybackStartedListeners = mutableListOf<() -> Unit>()
+
+        fun addPhonePlaybackStartedListener(listener: () -> Unit) {
+            synchronized(phonePlaybackStartedListeners) {
+                if (!phonePlaybackStartedListeners.contains(listener)) {
+                    phonePlaybackStartedListeners += listener
+                }
+            }
+        }
+
+        fun removePhonePlaybackStartedListener(listener: () -> Unit) {
+            synchronized(phonePlaybackStartedListeners) {
+                phonePlaybackStartedListeners -= listener
+            }
+        }
 
         fun granted(context: Context): Boolean =
             Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
@@ -412,7 +428,12 @@ class CarInfoListener : NotificationListenerService() {
         // the audio-focus gate waits on. A stale session that merely keeps
         // reporting "playing" never crosses false→true, so it never fires.
         if (nowPlaying && !wasPlaying) {
-            try { onPhonePlaybackStarted?.invoke() } catch (_: Exception) { }
+            val listeners = synchronized(phonePlaybackStartedListeners) {
+                phonePlaybackStartedListeners.toList()
+            }
+            listeners.forEach { listener ->
+                try { listener() } catch (_: Exception) { }
+            }
         }
     }
 

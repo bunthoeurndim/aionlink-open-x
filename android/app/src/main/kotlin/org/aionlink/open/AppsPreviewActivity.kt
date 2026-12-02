@@ -50,6 +50,11 @@ class AppsPreviewActivity : ComponentActivity() {
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Build 72: the Local tab's audio-files permission (READ_MEDIA_AUDIO
+     * on Android 13+, READ_EXTERNAL_STORAGE below). The page re-polls
+     * localPermission() after the dialog, so the result needs no handling. */
+    private val localMusicPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -143,6 +148,11 @@ class AppsPreviewActivity : ComponentActivity() {
             onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
+            onRequestLocalMusicPermission = {
+                runOnUiThread {
+                    localMusicPermission.launch(localMusicPermissionName(android.os.Build.VERSION.SDK_INT))
+                }
+            },
         )
         bridge = dashBridge
         val web = AppsWebView.createDashboard(this, dashBridge).apply {
@@ -262,6 +272,8 @@ class AppsPreviewActivity : ComponentActivity() {
         // through here (the activity stays visible), so audio keeps
         // playing inside the dashboard, as before.
         YouTubeSession.pauseOnAppBackground()
+        // Build 72: the same rule for local music.
+        LocalMusicPlayer.pauseOnAppBackground()
         super.onStop()
     }
 

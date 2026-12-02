@@ -502,7 +502,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 shareGatedPeerId = peerId
                 shareGatedSkipQuick = skipQuick
                 shareGateFiredThisAttempt = true
-                mutableConnectionNotice.value = "Share the screen once to connect — choose “Entire screen” so the sound follows"
+                // Build 72: name the mode, so it is obvious WHY the app is
+                // asking — in Lite no share is ever needed (the gate never
+                // fires there), so a bare "share the screen" read as a
+                // demand out of nowhere.
+                mutableConnectionNotice.value = "Share the screen once to connect (${modeDisplayName(projection.quality.mode())}) — choose “Entire screen” so the sound follows"
                 event("Waiting for the screen-share choice before connecting to the car")
                 requestCaptureIfNeeded()
                 prepareHandler.postDelayed(shareGateTimeout, 120_000L)
@@ -1391,8 +1395,13 @@ class MainActivity : ComponentActivity() {
                 Text(if (carMode) "Mode: CAR (AionLink panel, phone screen off)" else "Mode: MIRROR (what the phone shows)")
             }
             if (carMode) {
-                Text("Car mode: the car shows the web dashboard — clock, GPS speed, music with controls, live navigation, maps and apps. You can turn off the phone screen after connecting. " +
-                    "Sound comes through the car's Bluetooth; if you also tap “Prepare capture”, sending it via AionLink is attempted.")
+                // Build 72: in Lite the sound comes from the Open Headunit
+                // bridge and no capture is needed — the "Prepare capture"
+                // hint must not appear there (Mirror and Dashboard keep it).
+                if (!externalHeadunit) {
+                    Text("Car mode: the car shows the web dashboard — clock, GPS speed, music with controls, live navigation, maps and apps. You can turn off the phone screen after connecting. " +
+                        "Sound comes through the car's Bluetooth; if you also tap “Prepare capture”, sending it via AionLink is attempted.")
+                }
                 OutlinedButton(onClick = {
                     context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }, modifier = Modifier.fillMaxWidth()) {
@@ -1406,8 +1415,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else Text("Before connecting, authorize screen capture. After AUTH, the phone listens on CONTROL and RTSP; video starts when the car sends PLAY.")
-            Button(onClick = { audioPermission.launch(android.Manifest.permission.RECORD_AUDIO) }, enabled = !probeRunning,
-                modifier = Modifier.fillMaxWidth()) { Text(if (carMode) "Prepare audio via AionLink (optional)" else "Prepare screen and audio capture") }
+            // Build 72: Lite needs no capture at all (its sound comes
+            // from the Open Headunit bridge) — hide the Prepare button
+            // there. Mirror and Dashboard keep it exactly as before.
+            if (!carMode || !externalHeadunit) {
+                Button(onClick = { audioPermission.launch(android.Manifest.permission.RECORD_AUDIO) }, enabled = !probeRunning,
+                    modifier = Modifier.fillMaxWidth()) { Text(if (carMode) "Prepare audio via AionLink (optional)" else "Prepare screen and audio capture") }
+            }
             if (carMode) {
                 OutlinedButton(onClick = { model.projection.quality.setExternalHeadunit(!externalHeadunit) },
                     enabled = videoStream.stage != "STREAMING" && videoStream.stage != "STARTING", modifier = Modifier.fillMaxWidth()) {
