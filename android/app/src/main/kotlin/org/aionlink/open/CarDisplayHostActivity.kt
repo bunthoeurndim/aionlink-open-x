@@ -15,6 +15,9 @@ class CarDisplayHostActivity : Activity() {
     companion object {
         @Volatile private var current: CarDisplayHostActivity? = null
         val present get() = current != null
+        /** Build 72 fix: public read of the live host activity for the
+         * local-music permission request (CarModeDisplay). */
+        fun currentActivity(): CarDisplayHostActivity? = current
         fun finishCurrent() { current?.finish(); current = null }
     }
 

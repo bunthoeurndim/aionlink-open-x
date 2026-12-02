@@ -349,11 +349,11 @@ class CarDashboardView(
             // the phone" state in place.
             main.post {
                 try {
-                    val host = CarDisplayHostActivity.current ?: return@post
+                    val host = CarDisplayHostActivity.currentActivity() ?: return@post
                     androidx.core.app.ActivityCompat.requestPermissions(
                         host,
                         arrayOf(localMusicPermissionName(Build.VERSION.SDK_INT)),
-                        REQUEST_LOCAL_MUSIC,
+                        CarModeDisplay.REQUEST_LOCAL_MUSIC,
                     )
                 } catch (_: Exception) { }
             }
