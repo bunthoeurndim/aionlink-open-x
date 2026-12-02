@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.71-research — 2026-12-01
+
+- Home pill vs YouTube: the pill now reflects and controls YouTube while a video plays — the YouTube session reports play/pause state (including playWhenReady and ended) to the page, so the pill shows the video with live progress, and Play/Pause/Next/Prev on it drive the video. Starting phone music or radio stops YouTube, and vice versa.
+- Share-then-connect gate: the app now asks for screen share FIRST and waits until the share choice is finished (granted, declined, or a 120 s timeout) before starting the connection — one prompt per connection, never a loop. When the gate requested the share, the share stops automatically when the car connection drops.
+- Wi-Fi gate: the app checks Wi-Fi before any connect work (connecting to the car needs direct Wi-Fi) and says so plainly on the connection screen when Wi-Fi is off, with a way to open Wi-Fi settings.
+- Map + speed while driving: location now comes from GPS and network together (freshest fix wins), the car-mode service runs as a location foreground service so updates keep flowing while driving, and the page stays put with no fix (speed shows -- instead of jumping home).
+
 ## 0.42.0.70-research — 2026-12-01 (merged to main — PR #1, merge commit 5fd2683)
 
 First release from main since build 58. It brings the whole `feature/native-youtube` line (builds 57–70) onto main: the native YouTube screen and the Night Map dashboard, both tested in the car build by build. The detailed per-build notes for 57–68 follow below; builds 69–70 are covered here (no separate per-build sections were written for them).
