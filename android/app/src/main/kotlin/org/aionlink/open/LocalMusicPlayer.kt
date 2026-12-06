@@ -157,6 +157,10 @@ object LocalMusicPlayer {
                 MediaStore.Audio.Media.ALBUM,
                 MediaStore.Audio.Media.ALBUM_ID,
                 MediaStore.Audio.Media.DURATION,
+                // Build 73: the file path, so localTrackFromRow can drop
+                // recordings and voice chats (WhatsApp voice notes and
+                // recorder files are flagged IS_MUSIC=1 by Samsung).
+                @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA,
             )
             val selection = "${MediaStore.Audio.Media.IS_MUSIC} = 1"
             val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
@@ -167,6 +171,7 @@ object LocalMusicPlayer {
                 val albumIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                 val albumIdIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val durIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                @Suppress("DEPRECATION") val dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 while (cursor.moveToNext() && found.size < MAX_TRACKS) {
                     val row = mapOf<String, Any?>(
                         "id" to if (idIdx >= 0) cursor.getLong(idIdx) else null,
@@ -175,6 +180,7 @@ object LocalMusicPlayer {
                         "album" to if (albumIdx >= 0) cursor.getString(albumIdx) else null,
                         "albumId" to if (albumIdIdx >= 0) cursor.getLong(albumIdIdx) else null,
                         "duration" to if (durIdx >= 0) cursor.getLong(durIdx) else null,
+                        "path" to if (dataIdx >= 0) cursor.getString(dataIdx) else null,
                     )
                     localTrackFromRow(row)?.let { found += it }
                 }
@@ -331,19 +337,31 @@ object LocalMusicPlayer {
         try {
             val uri = ContentUris.withAppendedId(
                 Uri.parse("content://media/external/audio/albumart"), track.albumId)
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val bmp = BitmapFactory.decodeStream(stream) ?: return ""
-                val scale = artScaleToFit(bmp.width, bmp.height, 1024)
-                val sized = if (scale < 1f) {
-                    android.graphics.Bitmap.createScaledBitmap(
-                        bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
-                } else bmp
-                val out = ByteArrayOutputStream()
-                sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
-                artCacheUri = "data:image/jpeg;base64," +
-                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            }
-        } catch (_: Exception) {
+            // Build 73: decode sampled, not full-size. The old code decoded
+            // the whole embedded cover first and only then scaled it down —
+            // a big cover could exhaust memory mid-decode and crash the app
+            // (OutOfMemoryError is an Error, not an Exception, so the old
+            // catch never caught it). Read the bytes once, sample down to
+            // ~1024 px during decode, and catch Throwable so a bad cover
+            // reads as "no art", never a crash.
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return ""
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+            var sample = 1
+            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return ""
+            val scale = artScaleToFit(bmp.width, bmp.height, 1024)
+            val sized = if (scale < 1f) {
+                android.graphics.Bitmap.createScaledBitmap(
+                    bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+            } else bmp
+            val out = ByteArrayOutputStream()
+            sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+            artCacheUri = "data:image/jpeg;base64," +
+                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
             artCacheUri = ""
         }
         return artCacheUri

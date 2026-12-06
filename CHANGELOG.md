@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.73-research — 2026-12-06
+
+Six fixes from Naomi's car test of build 72:
+
+- Home pill vs YouTube: the pill's wiring reads correct, so the build adds proof instead of another guess — every pill decision change (which source won, and the YouTube/phone states behind it) is now logged to the diagnostics export, and one bad bridge read can no longer freeze the pill (the render is wrapped, so a throw is logged instead of killing the 1 s poll until the next page load). The next car test shows exactly where the pill breaks, if it still does.
+- Wi-Fi prompt: when the Wi-Fi gate blocks a connection, the app now asks — a dialog with "Turn on Wi-Fi" on the home screen, and a notification if the app is in the background (re-asked on resume, once per blocked connection, cleared when answered).
+- Entire-screen-only share: dashboard and mirror now ask the system for the whole display directly (Android 14+), so the share dialog offers entire screen only — no more "single app" choice, and the notice no longer tells her to pick it.
+- Phone mute: the muted volume is now saved synchronously (like brightness and rotation), so a session that ends with the process still restores the volume on the next start; the home screen also shows "phone is muted now for this session" while the mute is active.
+- Local music: the library now drops recordings and voice chats by path (WhatsApp voice notes, Recordings, Voice Recorder, call recordings — Samsung flags them IS_MUSIC=1, so the old filter let them in); album covers decode sampled to ~1024 px so a huge embedded cover can't crash the app; and when the audio permission was declined, the button opens the app's settings page instead of re-asking a dialog that will never show again.
+- Map blue dot: geolocation is now explicitly enabled on the GNav WebView, the app asks for the location permission once when the dashboard opens, and the location feed re-reads the last-known fix so the launch shows the current location at once instead of waiting for the first live fix.
+
 ## 0.42.0.72-research — 2026-12-02
 
 - Local music: the dashboard now plays audio files actually on the phone (MP3/FLAC in Music/Downloads) through its own player, fully offline. The Media screen lists the phone's audio library (title, artist, album, duration) with real transport, repeat and shuffle — the player's own modes, always readable.

@@ -80,6 +80,14 @@ class DashboardBridge(
      * callback here. */
     private val onRequestLocalMusicPermission: () -> Unit = {},
 ) {
+    companion object {
+        /** Build 73: the Home pill's last decisions (one line each, latest
+         * last) — the diagnostics export carries them, so a car test can
+         * show exactly which source the pill picked and why. */
+        @Volatile var pillDiagnostics: String = ""
+        private val pillLogEntries = ArrayDeque<String>()
+    }
+
     private val appContext = context.applicationContext
 
     /**
@@ -206,7 +214,18 @@ class DashboardBridge(
         if (!hasLocationPermission()) {
             return locationJson(0.0, 0.0, -1, "", hasFix = false, fixAgeMs = -1L)
         }
-        val fix = freshestFix(lastGpsFix, lastNetFix)
+        // Build 73: start() read last-known once — if the permission landed
+        // after that (granted from the dashboard), the page still saw
+        // nothing until the first live fix. Re-read here so the launch
+        // shows the current location at once instead of waiting.
+        var fix = freshestFix(lastGpsFix, lastNetFix)
+        if (fix == null) {
+            try {
+                lastGpsFix = locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.toFixPoint()
+                lastNetFix = locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.toFixPoint()
+            } catch (_: Exception) { }
+            fix = freshestFix(lastGpsFix, lastNetFix)
+        }
         val speedKmh = when {
             fix == null -> -1
             fix.speedKmh >= 0 -> fix.speedKmh
@@ -670,6 +689,38 @@ class DashboardBridge(
             onRequestLocalMusicPermission()
             true
         } catch (_: Exception) { false }
+    }
+
+    /**
+     * Build 73: the Local tab's permission was declined — the system dialog
+     * will not show again, so the page offers the app's settings page
+     * instead, where the permission can be turned back on.
+     */
+    @JavascriptInterface
+    fun openAppSettings(): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:" + appContext.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * Build 73: the page reports each Home pill decision change (which
+     * source won, and the YouTube/phone states behind it) plus any pill
+     * render failure. Kept to the last 10 lines; the diagnostics export
+     * carries them.
+     */
+    @JavascriptInterface
+    fun pillLog(json: String) {
+        synchronized(pillLogEntries) {
+            pillLogEntries.addLast(json)
+            while (pillLogEntries.size > 10) pillLogEntries.removeFirst()
+            pillDiagnostics = pillLogEntries.joinToString("\n")
+        }
     }
 
     /**

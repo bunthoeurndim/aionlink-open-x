@@ -55,6 +55,10 @@ class CarModeDisplay(
          * (build 72). The result needs no handling here — the page
          * re-polls localPermission() and sees the grant. */
         const val REQUEST_LOCAL_MUSIC = 7201
+        /** Request code for the fine-location permission (build 73).
+         * Same pattern: the page re-polls getLocation() and sees the
+         * fix, so no result handling here. */
+        const val REQUEST_LOCATION = 7202
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -544,6 +548,25 @@ class CarDashboardView(
         // backgrounding the phone mid-drive is "still in dashboard".
         YouTubeSession.setCarDashboardActive(true)
         LocalMusicPlayer.setCarDashboardActive(true)
+        // Build 73, issue 6: the map and the speed gauge need the phone's
+        // location — ask once when the dashboard opens, instead of leaving
+        // "No GPS fix" until the owner finds the button in Advanced
+        // options. The dialog may appear on the car screen or the phone;
+        // either way the page re-polls getLocation() and sees the fix, so
+        // no result handling is needed here. Already granted: no-op.
+        if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            main.post {
+                try {
+                    val host = CarDisplayHostActivity.currentActivity() ?: return@post
+                    androidx.core.app.ActivityCompat.requestPermissions(
+                        host,
+                        arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION),
+                        CarModeDisplay.REQUEST_LOCATION,
+                    )
+                } catch (_: Exception) { }
+            }
+        }
         // Build 71, issue 1: the Home pill must hear YouTube state
         // changes, not just phone-session changes (the collector below
         // only pushes on the phone session). A video starting, pausing,

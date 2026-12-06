@@ -195,6 +195,10 @@ object AppsWebView {
             settings.setSupportZoom(true)
             settings.builtInZoomControls = false
             settings.userAgentString = DESKTOP_USER_AGENT
+            // Build 73: geolocation must be on for this view, or Google
+            // never asks for the location and no blue dot appears — the
+            // WebChromeClient grant below only runs when the page asks.
+            settings.setGeolocationEnabled(true)
             webViewClient = object : WebViewClient() {
                 /** Last Maps URL that loaded without a sign-in push. */
                 var lastGoodUrl: String? = null

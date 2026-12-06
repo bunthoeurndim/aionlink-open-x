@@ -24,6 +24,7 @@ class PhoneSavings(private val context: Context, private val event: (String) -> 
         const val KEY_LAUNCHER = "car_launcher"
         const val KEY_SAVED_AUTO_ROTATE = "saved_auto_rotate"
         const val KEY_SAVED_ROTATION = "saved_rotation"
+        const val KEY_SAVED_MUSIC_VOLUME = "saved_music_volume"
     }
     private val preferences = context.getSharedPreferences("aionlink_savings", Context.MODE_PRIVATE)
     private val resolver get() = context.contentResolver
@@ -48,6 +49,29 @@ class PhoneSavings(private val context: Context, private val event: (String) -> 
         if (streaming) return
         if (preferences.contains(KEY_SAVED_LEVEL)) restoreBrightness("Brightness restored after an interrupted session")
         restoreRotation()
+        restoreMusicVolume()
+    }
+
+    /** Build 73: the phone media volume a car session muted, saved
+     * synchronously so a death right after the mute still finds the
+     * original value. Cleared when the session restores it. */
+    @Synchronized fun saveMusicVolume(level: Int) {
+        preferences.edit().putInt(KEY_SAVED_MUSIC_VOLUME, level).commit()
+    }
+
+    @Synchronized fun clearSavedMusicVolume() {
+        preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
+    }
+
+    private fun restoreMusicVolume() {
+        if (!preferences.contains(KEY_SAVED_MUSIC_VOLUME)) return
+        try {
+            val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return
+            val saved = preferences.getInt(KEY_SAVED_MUSIC_VOLUME, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, saved, 0)
+            preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
+            event("Phone media volume restored after an interrupted session")
+        } catch (_: Exception) { }
     }
 
     @Synchronized fun setLauncher(value: Boolean) {

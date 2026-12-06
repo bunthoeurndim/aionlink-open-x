@@ -739,6 +739,12 @@ fun localTrackFromRow(row: Map<String, Any?>): LocalTrack? {
     if (title.isBlank()) return null
     val durationMs = (row["duration"] as? Number)?.toLong() ?: 0L
     if (durationMs < 1000L) return null
+    // Build 73: recordings and voice chats are not music. Samsung's
+    // MediaStore flags WhatsApp voice notes and recorder files
+    // IS_MUSIC=1, so the IS_MUSIC filter alone lets them into the
+    // library — a track under one of these folders is dropped here.
+    val path = (row["path"] as? String).orEmpty()
+    if (path.isNotBlank() && isExcludedLocalAudioPath(path)) return null
     val artist = (row["artist"] as? String)?.trim().orEmpty()
     val album = (row["album"] as? String)?.trim().orEmpty()
     val albumId = (row["albumId"] as? Number)?.toLong() ?: -1L
@@ -752,6 +758,24 @@ fun localTrackFromRow(row: Map<String, Any?>): LocalTrack? {
         uri = "content://media/external/audio/media/$id",
     )
 }
+
+/** Build 73: folders that hold recordings and voice chats, not music.
+ * Matched case-insensitively against the file's MediaStore path. */
+fun isExcludedLocalAudioPath(path: String): Boolean {
+    val lower = path.lowercase()
+    return EXCLUDED_LOCAL_AUDIO_PATHS.any { lower.contains(it) }
+}
+
+private val EXCLUDED_LOCAL_AUDIO_PATHS = listOf(
+    "whatsapp",
+    "voice notes",
+    "voice recorder",
+    "recordings",
+    "call recording",
+    "ringtones",
+    "notifications",
+    "alarms",
+)
 
 /** The local library as the page's getLocalTracks() JSON: [{id, title,
  * artist, album, durationSec}]. The player opens tracks by [LocalTrack.uri];

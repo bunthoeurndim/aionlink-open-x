@@ -2555,6 +2555,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     localSeek: function(sec){ if (nativeBridge && nativeBridge.localSeek){ try { nativeBridge.localSeek(sec); } catch(e){} } },
     localPermission: function(){ var s=PhoneBridge.localNowPlaying(); return (s && s.permission) || 'unknown'; },
     localRequestPermission: function(){ if (nativeBridge && nativeBridge.localRequestPermission){ try { return !!nativeBridge.localRequestPermission(); } catch(e){} } return false; },
+    /* Build 73: the pill decision log (the diagnostics export carries it)
+       and the app-settings opener for a declined audio permission — both
+       no-op on a bridge without them (older build, web preview). */
+    pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
+    openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
        so they are always readable while a track is loaded — unlike the
        phone session, whose mode the framework cannot read. Null with
@@ -3645,7 +3650,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     return 'Phone — '+((m && m.app)||'Music');
   }
   var streamUiSig='';
-  function renderMediaFromBridge(){
+  /* Build 73: the last pill decision the page reported to the bridge
+     (source|playing|title) — the log fires only when it changes, so the
+     diagnostics carry the decision trail, not a 1 s flood. */
+  var lastPillKey='';
+  function renderMediaFromBridgeInner(){
     /* If the dashboard's own stream player (Radio & Podcasts) is
        the current source it wins — UNLESS the phone itself starts
        playing something else, which takes the session back. */
@@ -3766,6 +3775,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     $('pillDur').textContent=(streamSt && streamSt.live)? 'Live' : fmt(m.durationSec||0);
+    /* Build 73: report the pill's decision when it changes — which source
+       won, and the YouTube/phone states behind it — so the diagnostics
+       export can show exactly what the pill saw. */
+    var pillKey=(m.source||'')+'|'+(m.isPlaying?'playing':'paused')+'|'+(m.title||'');
+    if(pillKey!==lastPillKey){
+      lastPillKey=pillKey;
+      try{ PhoneBridge.pillLog(JSON.stringify({source:m.source||'', title:m.title||'', playing:!!m.isPlaying, yt: ym? {hasVideo:!!ym.hasVideo, playing:!!ym.isPlaying, playWhenReady:!!ym.playWhenReady, buffering:!!ym.isBuffering, ended:!!ym.ended, owned:!!ytOwned} : null, phone: bm? {playing:!!bm.isPlaying, title:bm.title||''} : null})); }catch(e){}
+    }
     renderMediaScreen(m);
     renderPos(m);
     renderVolume();
@@ -3779,6 +3796,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       streamUiSig=sig;
       if(!$('radioScreen').hidden) renderStations();
     }
+  }
+  /* Build 73: one bad bridge read must not freeze the pill — the 1 s poll
+     and the media push both come through here, and an exception used to
+     kill the render (and the poll with it) until the next page load. The
+     failure is logged to the pill diagnostics so the next car test can
+     show it. */
+  function renderMediaFromBridge(){
+    try { renderMediaFromBridgeInner(); }
+    catch(e){ try{ PhoneBridge.pillLog(JSON.stringify({error:String((e && e.message) || e)})); }catch(_){} }
   }
   function renderPos(m){
     /* Each play surface's progress bar follows its OWN source:
@@ -4089,6 +4115,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       $('msLocalEmptyTxt').textContent=(perm==='denied')
         ? t('Local music needs permission to read your audio files, and it was declined. Allow it in the phone’s app settings to play files from this phone.')
         : t('Local music plays audio files from this phone — no internet needed. Allow access to your audio files to see them here.');
+      /* Build 73: a declined permission never shows the system dialog
+         again, so the button opens the app's settings page instead of
+         re-asking into the void. */
+      $('msLocalAllow').textContent=(perm==='denied') ? t('Open app settings') : t('Allow access to audio files');
       $('msLocalAllow').hidden=false;
       return;
     }
@@ -4177,6 +4207,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('msSrcPhone').addEventListener('click', function(){ setMediaTab('phone'); });
   $('msSrcLocal').addEventListener('click', function(){ setMediaTab('local'); });
   $('msLocalAllow').addEventListener('click', function(){
+    /* Build 73: denied means the system dialog will not show again —
+       open the app's settings page instead. */
+    if(PhoneBridge.localPermission()==='denied'){ PhoneBridge.openAppSettings(); return; }
     if(PhoneBridge.localRequestPermission()){
       toast('Check the car screen or your phone for the permission request');
       localListStale=true;

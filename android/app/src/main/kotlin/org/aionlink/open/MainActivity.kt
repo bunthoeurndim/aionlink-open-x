@@ -53,6 +53,18 @@ import org.aionlink.iccoa.GattStage
 import org.aionlink.vehicles.VehicleProfiles
 import org.aionlink.usb.UsbAccessoryClient
 
+/** Build 73: dashboard and mirror share the ENTIRE screen only. The plain
+ * system dialog offers "single app" too, and a single app breaks the car's
+ * audio (the sound follows the shared app, not the dashboard). Android 14+
+ * lets the app ask for the whole display directly, so the picker never
+ * appears; older Android keeps the plain dialog. */
+private fun android.media.projection.MediaProjectionManager.entireScreenCaptureIntent(): android.content.Intent =
+    if (Build.VERSION.SDK_INT >= 34) {
+        createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+    } else {
+        createScreenCaptureIntent()
+    }
+
 class DiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
     val discovery = BluetoothDiscovery(application)
     val gatt = GattInspector(application)
@@ -249,7 +261,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = android.app.Notification.Builder(app, captureChannel)
             .setContentTitle("Car sound needs one tap")
-            .setContentText("Tap to share the screen once — choose \"Entire screen\" so the sound follows")
+            .setContentText("Tap to share the screen once — the whole screen, so the sound follows")
             .setSmallIcon(android.R.drawable.ic_menu_upload)
             .setContentIntent(pending).setAutoCancel(true).build()
         try { manager.notify(captureNotifyId, notification) } catch (_: SecurityException) { }
@@ -259,6 +271,56 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         captureNotified = false
         try { getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)?.cancel(captureNotifyId) }
         catch (_: Exception) { }
+    }
+
+    /**
+     * Build 73, issue 2: the Wi-Fi gate blocked a connection — ask, don't
+     * just note it. Exactly once per blocked connection: the pending flag +
+     * timestamp emission, re-emitted from resumed() if the app was in the
+     * background, cleared when answered.
+     */
+    private fun requestWifiPromptIfNeeded() {
+        wifiPromptPending = true
+        mutableWifiPrompt.value = System.currentTimeMillis()
+        event("Wi-Fi is off — asking to turn it on before connecting")
+        if (!activityResumed) notifyWifiNeeded()
+    }
+
+    /** One notification per Wi-Fi prompt, opening the app so the dialog can
+     * show (it cannot show while the app is in the background). Cancelled
+     * when the prompt is answered. */
+    private fun notifyWifiNeeded() {
+        if (wifiNotified) return
+        val app = getApplication<Application>()
+        if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        wifiNotified = true
+        val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(android.app.NotificationChannel(wifiChannel, "Wi-Fi",
+            android.app.NotificationManager.IMPORTANCE_HIGH))
+        val open = android.content.Intent(app, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = android.app.PendingIntent.getActivity(app, 0, open,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val notification = android.app.Notification.Builder(app, wifiChannel)
+            .setContentTitle("Wi-Fi is off — turn it on to connect")
+            .setContentText("Tap to open AionLink and turn Wi-Fi on for the car")
+            .setSmallIcon(android.R.drawable.ic_menu_info_details)
+            .setContentIntent(pending).setAutoCancel(true).build()
+        try { manager.notify(wifiNotifyId, notification) } catch (_: SecurityException) { }
+    }
+
+    private fun cancelWifiNotification() {
+        wifiNotified = false
+        try { getApplication<Application>().getSystemService(android.app.NotificationManager::class.java)?.cancel(wifiNotifyId) }
+        catch (_: Exception) { }
+    }
+
+    /** The Wi-Fi prompt was answered (turned on or dismissed): stop asking
+     * until the next blocked connection. */
+    fun wifiPromptAnswered() {
+        wifiPromptPending = false
+        cancelWifiNotification()
     }
     fun event(message: String) {
         // Events are already anonymized for export; mirroring them to the local log lets ADB follow a test.
@@ -283,6 +345,16 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val mutableCaptureRequest = MutableStateFlow(0L)
     val captureRequest = mutableCaptureRequest.asStateFlow()
     private var captureRequestPending = false
+    /** Build 73, issue 2 — Wi-Fi prompt, mirroring the capture request: a
+     * timestamp emission the UI turns into a dialog while resumed, re-emitted
+     * from resumed() if the app was in the background, plus one notification
+     * in the meantime. */
+    private val mutableWifiPrompt = MutableStateFlow(0L)
+    val wifiPrompt = mutableWifiPrompt.asStateFlow()
+    private var wifiPromptPending = false
+    private var wifiNotified = false
+    private val wifiChannel = "aionlink-wifi"
+    private val wifiNotifyId = 6
     /** Build 71, issue 3 — Wi-Fi state for the connection screen's
      * Wi-Fi row (and the Wi-Fi gate in prepareConnection). Refreshed
      * when the activity resumes and whenever the gate trips, so the row
@@ -482,6 +554,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 mutableWifiOn.value = false
                 mutableConnectionNotice.value = "Wi-Fi is off — turn it on to connect to the car"
                 event("Wi-Fi is off — connection held until Wi-Fi is on")
+                requestWifiPromptIfNeeded()
                 return
             }
             mutableWifiOn.value = true
@@ -506,7 +579,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 // asking — in Lite no share is ever needed (the gate never
                 // fires there), so a bare "share the screen" read as a
                 // demand out of nowhere.
-                mutableConnectionNotice.value = "Share the screen once to connect (${modeDisplayName(projection.quality.mode())}) — choose “Entire screen” so the sound follows"
+                mutableConnectionNotice.value = "Share the whole screen once to connect (${modeDisplayName(projection.quality.mode())}) so the sound follows"
                 event("Waiting for the screen-share choice before connecting to the car")
                 requestCaptureIfNeeded()
                 prepareHandler.postDelayed(shareGateTimeout, 120_000L)
@@ -711,6 +784,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         // If a capture request fired while the app was in the background, the UI could not
         // launch the dialog then; ask again now that the activity is resumed.
         if (captureRequestPending) requestCaptureIfNeeded()
+        // Build 73, issue 2: same for a Wi-Fi prompt that fired in the background.
+        if (wifiPromptPending) requestWifiPromptIfNeeded()
     }
 
     private val updatePrefs = getApplication<Application>().getSharedPreferences("aionlink_updates", Context.MODE_PRIVATE)
@@ -907,6 +982,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val video = projection.stream.value
         appendLine("Projection mode: ${if (projection.quality.carMode.value) "CAR MODE (web dashboard, screen off)" else "MIRROR"}; " +
             "music/navigation access=${CarInfoListener.granted(getApplication())}; Android Auto receiver=${OpenHeadunit.label(getApplication())}")
+        // Build 73: the Home pill's last decisions (latest last) — what the
+        // pill saw and which source it picked, for the YouTube-pill report.
+        appendLine("Home pill decisions (latest last):\n${DashboardBridge.pillDiagnostics.ifEmpty { "none recorded" }}")
         appendLine("Dashboard: web; GPS speed=${if (getApplication<android.app.Application>().checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) "allowed" else "not allowed — gauge shows --"}; navigation=Ferrostar live (Valhalla demo server, no key)")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
@@ -1128,6 +1206,7 @@ class MainActivity : ComponentActivity() {
     val keepFullFps by model.projection.quality.keepFullFpsWhenHot.collectAsStateWithLifecycle()
     val reduceClipping by model.projection.quality.reduceClipping.collectAsStateWithLifecycle()
     val mutePhone by model.projection.quality.mutePhoneWhenConnected.collectAsStateWithLifecycle()
+    val phoneMutedNow by model.projection.phoneMuted.collectAsStateWithLifecycle()
     val updateState by model.update.collectAsStateWithLifecycle()
     val headunitPreview by model.headunitPreview.collectAsStateWithLifecycle()
     val forceLandscape by model.savings.landscape.collectAsStateWithLifecycle()
@@ -1139,7 +1218,7 @@ class MainActivity : ComponentActivity() {
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         model.event(if (granted) "Audio permission granted for playback capture" else "Audio permission denied; will project without sound")
         val manager = captureContext.getSystemService(android.media.projection.MediaProjectionManager::class.java)
-        capture.launch(manager.createScreenCaptureIntent())
+        capture.launch(manager.entireScreenCaptureIntent())
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         model.event(if (granted) "Location granted; the dashboard speed gauge uses phone GPS" else "Location denied; the dashboard speed shows -- instead of GPS speed")
@@ -1165,7 +1244,17 @@ class MainActivity : ComponentActivity() {
         if (captureRequest != 0L && lifecycleOwner.lifecycle.currentState
                 .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             val manager = captureContext.getSystemService(android.media.projection.MediaProjectionManager::class.java)
-            capture.launch(manager.createScreenCaptureIntent())
+            capture.launch(manager.entireScreenCaptureIntent())
+        }
+    }
+    // Build 73, issue 2: the Wi-Fi prompt — a dialog while resumed (the
+    // ViewModel re-emits from resumed() if it fired in the background).
+    val wifiPrompt by model.wifiPrompt.collectAsStateWithLifecycle()
+    var showWifiPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(wifiPrompt) {
+        if (wifiPrompt != 0L && lifecycleOwner.lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            showWifiPrompt = true
         }
     }
     var pendingRead by remember { mutableStateOf<String?>(null) }
@@ -1198,6 +1287,15 @@ class MainActivity : ComponentActivity() {
             model.event("Pre-picker diagnostics exported without names or Bluetooth addresses")
         } catch (_: Exception) { model.event("Could not export the diagnostics") }
 
+    }
+    if (showWifiPrompt) {
+        AlertDialog(
+            onDismissRequest = { showWifiPrompt = false; model.wifiPromptAnswered() },
+            title = { Text("Wi-Fi is off") },
+            text = { Text("Connecting to the car needs direct Wi-Fi. Turn it on first — the connection waits until Wi-Fi is back.") },
+            confirmButton = { TextButton(onClick = { showWifiPrompt = false; model.wifiPromptAnswered(); context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Turn on Wi-Fi") } },
+            dismissButton = { TextButton(onClick = { showWifiPrompt = false; model.wifiPromptAnswered() }) { Text("Not now") } }
+        )
     }
     pendingPeer?.let { peerId ->
         AlertDialog(
@@ -1471,7 +1569,11 @@ class MainActivity : ComponentActivity() {
                 "Flip it on during a bass-heavy song and compare — the toggle itself is the test.")
             OutlinedButton(onClick = { model.projection.quality.setMutePhoneWhenConnected(!mutePhone) },
                 modifier = Modifier.fillMaxWidth()) {
-                Text(if (mutePhone) "Phone sound while connected: muted (the car plays it)" else "Phone sound while connected: plays on the phone too")
+                Text(when {
+                    phoneMutedNow -> "Phone sound while connected: muted — phone is muted now for this session"
+                    mutePhone -> "Phone sound while connected: muted (the car plays it)"
+                    else -> "Phone sound while connected: plays on the phone too"
+                })
             }
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either. Lite is already silent, so this does not apply to it. " +

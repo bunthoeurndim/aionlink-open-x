@@ -58,6 +58,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     private val mutableRtsp = MutableStateFlow(WfdStatus())
     val rtsp = mutableRtsp.asStateFlow()
     private val mutableStream = MutableStateFlow(StreamStatus())
+
+    /** Build 73: true while this session has the phone media volume muted
+     * (the home screen shows it, so the state is visible, not silent). */
+    private val mutablePhoneMuted = MutableStateFlow(false)
+    val phoneMuted = mutablePhoneMuted.asStateFlow()
     val stream = mutableStream.asStateFlow()
     private val mutableTouch = MutableStateFlow(TouchStatus())
     val touch = mutableTouch.asStateFlow()
@@ -271,7 +276,13 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         if (savedMusicVolume != null) return
         if (!quality.mutePhoneWhenConnected.value) return
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        savedMusicVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val saved = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        savedMusicVolume = saved
+        // Build 73: saved synchronously — a death right after the mute
+        // must still find the original volume (PhoneSavings restores it
+        // on the next start, like brightness and rotation).
+        savings.saveMusicVolume(saved)
+        mutablePhoneMuted.value = true
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
         event("Phone media volume muted for the car session (restored when it ends)")
     }
@@ -279,6 +290,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     private fun restorePhoneVolume() {
         val saved = savedMusicVolume ?: return
         savedMusicVolume = null
+        savings.clearSavedMusicVolume()
+        mutablePhoneMuted.value = false
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0)
         event("Phone media volume restored to $saved")
