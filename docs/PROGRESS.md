@@ -3823,6 +3823,31 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.75-research — 2026-12-06
+
+Modo de pantalla (Light / Dark / System) para el car dashboard, en Settings (reemplaza el interruptor muerto «Day skin»).
+
+### 1. Piel clara por variables
+
+El dashboard ya corría sobre variables CSS (`--bg`, `--panel`, `--card`, `--txt`, `--mut`, `--line`, acentos por `data-accent`), así que la piel clara es un bloque `:root[data-theme="light"]` con los mismos nombres y valores claros (`--bg:#f1f1f3` — igual que el fondo del mapa claro, para que el cromo se funda con el mapa). El barrido de literales oscuros (`~/workspace/build75-theme.py`, solo local): 17 fondos de cromo flotante → `var(--ovl)`, 39 `color:#fff` → `var(--txt)`, ~35 `rgba(255,255,255,…)` → `--fade-soft/mid/strong`, más `--acc-text` (texto de acento sobre superficies claras: verde #0b5a45 en vez del brillante #3fd9ae, que sobre blanco no se lee) y `--amber-text` (#9a6a06). `--mint` y `--grn-bright` NO se tocan: solo viven sobre pastillas oscuras que siguen oscuras. Quedan oscuros a propósito: la hoja de GNav sobre el mapa claro de Google, las filas de pronóstico y la tarjeta «now» sobre fotos del clima, la tarjeta de maniobra (degradado verde oscuro), el toast, los distintivos rojos/azules y la aguja de la brújula. Esos contenedores redefinen `--txt/--mut/--dim` en modo claro por cascada, para que el texto dentro siga claro. `meta color-scheme` pasa a `light dark` y un script mínimo en `<head>` aplica el modo guardado antes del primer pintado (sin flash de piel equivocada).
+
+### 2. El mapa también se aclara
+
+`style-light.json` nuevo, generado desde `style.json` (`~/workspace/build75-mapstyle.py`, solo local): invierte la luminosidad (HSL L → 1−L, mismo tono/saturación; también `hsl()`/`rgba()` — los halos de texto y los casings de carretera son `hsl`/`rgba`, no hex) de 60 valores de color en las 48 capas; mismos ids, fuentes, glifos y sprite, capa `satellite` intacta. Fondo `#0c0c0e` → `#f1f1f3`; agua `#101014` → `#ebebef` (casi como la tierra — fiel al estilo monocromo de origen, no azul); parque `#1c241e` → `#dbe3dd`; etiquetas `#a9ada8` → `#535752` con halo claro. `applyMapTheme()` llama `map.setStyle('./style-light.json' | './style.json')` solo cuando cambia; el handler `styledata` re-aplica `setBasemap(mapMode)` tras cada carga de estilo, así Road/Satellite/Both sobrevive al cambio. El embed de Google de GNav no se puede re-tematizar: queda como lo sirve Google.
+
+### 3. Sin cambio a mitad de navegación y modo System
+
+Un `setStyle` recarga el estilo y tira la línea de ruta viva de Ferrostar, así que con `navigating=true` el cambio de mapa espera (`pendingMapTheme`) y aterriza en `clearRoute()`; la UI cambia al momento en cualquier caso. System usa `matchMedia('(prefers-color-scheme: dark)')` con listener `change` (una sola suscripción) y se re-evalúa en cada cambio del teléfono. El modo se guarda en `nightmap.session.v1` (`settings.displayMode`, como `accent`); `daySkin` desaparece de `prefs`, de `collectSession`, del handler y del diccionario I18N (nuevas claves «Display mode»/«Light»/«Dark»/«System» + subtítulo, en inglés y khmer). `NightMapTest` expone `setDisplayMode`, `displayMode`, `effectiveTheme`, `mapStyle`, `pendingMapTheme`, `applyMapTheme`.
+
+### Verificación local (2026-12-06)
+
+- jsdom: arnés nuevo `~/workspace/jsdom-test-75/build75-smoke.js` **37/37** (estáticas: sin `daySkin`, meta `light dark`, bloque claro con `--bg:#f1f1f3`, ids de capas idénticos, halos claros; arranque oscuro por defecto; Light cambia UI + mapa + persiste; Dark restaura; System sigue `matchMedia` en vivo en ambos sentidos; sesión guardada clara arranca clara con el mapa; cambio de mapa diferido navegando y aplicado al terminar el viaje; `styledata` re-aplica el modo de mapa). Regresiones contra la página de la 75: arnés build 74 **27/27**, arnés build 72 **42/42**, arnés build 71 **25/25**.
+- JVM: **224/224 en verde local** (`~/workspace/run75.sh`, sin cambios Kotlin en esta build — el cambio es solo la página y el estilo). CI es la prueba definitiva.
+- Versión 74 → 75 (`0.42.0.75-research`); CHANGELOG.md con entrada 0.42.0.75; esta sección actualizada. `android/gradlew.bat` aparece modificado por el atributo `.gitattributes`: artefacto local, nunca se commitea (restaurado en el clon antes del push).
+- Corrección durante la build: al insertar el bloque de `setDisplayMode` se tragó la línea `function setAccent(name){` y el arnés jsdom falló con `SyntaxError: Unexpected identifier 'setRailMode'` — se restauró la declaración y el arnés pasó 37/37. Lección: tras una inserción junto a una función, verificar que la declaración vecina sigue intacta antes de correr el arnés.
+
+Límites conocidos (prueba de Naomi en el coche): System depende de que el WebView reporte el tema del teléfono — si su Samsung lo reporta distinto, System se queda en una piel; el respaldo WEB para vídeos de niños no está verificado — la prueba de la 74 en el coche (2026-12-06 15:21) muestra que sigue UNPLAYABLE (ver sección de la 76); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
+
 ## 0.42.0.74-research — 2026-12-06
 
 Cuatro arreglos de YouTube de la prueba en el coche de Naomi de la build 73, más dos ítems de diagnóstico de la exportación de esa prueba.

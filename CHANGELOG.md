@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.75-research — 2026-12-06
+
+Display mode for the car dashboard — Light / Dark / System, in Settings (replacing the dead Day skin toggle):
+
+- Light skin: the whole dashboard re-skins through the same CSS variables (panels, cards, text, rail, Settings, Media, Radio, Phone, Weather, Nearby, notifications). Dark stays the default — today's Night Map. The choice is saved with the other dashboard prefs and applies instantly, no reconnect needed.
+- System follows the phone: it watches the phone's light/dark setting and switches live, map included.
+- The map goes light too: a light MapLibre style (style-light.json, same 48 layers and ids as the dark style, colours flipped) switches with the theme, and the Road/Satellite/Both choice survives the switch. GNav's Google embed can't be re-themed, so it stays as Google serves it.
+- Careful bits: the switch never happens mid-navigation (a style reload would drop the live route line) — the UI switches at once and the map follows when the trip ends. Accent colours keep their hues; accent text uses the deep shade on light surfaces. The dark chips that sit over photos or Google's map (weather forecast rows, GNav sheet) stay dark with light text.
+- Honest limit: System mode relies on the WebView reporting the phone's theme — if her Samsung reports it differently, System will sit on one skin; the car test decides.
+
 ## 0.42.0.74-research — 2026-12-06
 
 Four YouTube fixes from Naomi's car test of build 73, plus two diagnostics items from that test's export:
