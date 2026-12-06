@@ -464,6 +464,16 @@ fun rankRelated(
     return RankedRelated(ranked, because)
 }
 
+/**
+ * Build 74 — endless Up Next: the unseen tail of a ranked list — a
+ * batch that adds nothing new marks the chain exhausted. Pure,
+ * unit-tested.
+ */
+fun appendFresh(current: List<YtVideo>, ranked: List<YtVideo>): List<YtVideo> {
+    val seen = current.map { it.id }.toSet()
+    return ranked.filter { it.id !in seen }
+}
+
 /** Topic words of a title: lowercase words of 3+ letters, stopwords dropped. */
 internal fun topicWords(title: String): Set<String> {
     val stop = setOf(
@@ -699,12 +709,18 @@ fun ytNowPlayingJson(
     hasVideo: Boolean,
     art: String,
     ended: Boolean,
+    // Build 74: whether Next/Prev can step — the pill greys its buttons
+    // when there is nothing in that direction. Default true (can step)
+    // so older callers keep the previous always-enabled behaviour.
+    hasNext: Boolean = true,
+    hasPrev: Boolean = true,
 ): String =
     "{\"title\":\"${title.replace("\"", "")}\",\"app\":\"YouTube\"," +
         "\"isPlaying\":$isPlaying,\"isBuffering\":$isBuffering," +
         "\"playWhenReady\":$playWhenReady,\"ended\":$ended," +
         "\"positionSec\":$positionSec,\"durationSec\":$durationSec," +
-        "\"hasVideo\":$hasVideo,\"art\":\"${art.replace("\"", "")}\"}"
+        "\"hasVideo\":$hasVideo,\"art\":\"${art.replace("\"", "")}\"," +
+        "\"hasNext\":$hasNext,\"hasPrev\":$hasPrev}"
 
 // ---------------------------------------------------------------------------
 // Build 72 — local music (dashboard-owned player for audio files on the

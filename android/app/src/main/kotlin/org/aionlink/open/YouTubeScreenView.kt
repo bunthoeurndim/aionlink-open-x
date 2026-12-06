@@ -1044,6 +1044,23 @@ class YouTubeScreenView(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(resultsBox)
+            // Build 74 — endless Up Next: reaching the bottom of the
+            // queue loads the next batch (the session guards double
+            // loads and exhaustion; a batch that arrives re-renders and
+            // the scroll position is restored so the user stays put).
+            viewTreeObserver.addOnScrollChangedListener {
+                if (currentTab == Tab.WATCH && !canScrollVertically(1)) {
+                    val y = scrollY
+                    YouTubeSession.loadMoreUpNext(
+                        context, autoPlayFirst = false,
+                        onResult = {
+                            renderUpNext()
+                            post { scrollTo(0, y) }
+                        },
+                        onError = {},
+                    )
+                }
+            }
         }
         rightCol.addView(resultsScroll)
         bodyRow.addView(leftCol)
@@ -1120,8 +1137,9 @@ class YouTubeScreenView(
             renderSleepButton()
         }
         // Build 66: hide the PlayerView's built-in settings gear once the
-        // controller view exists (see hideBuiltInSettingsButton).
-        playerView.post { hideBuiltInSettingsButton() }
+        // controller view exists (see hideBuiltInSettingsButton); build 74
+        // wires the controller's own next/prev the same way.
+        playerView.post { hideBuiltInSettingsButton(); syncPlayerControllerNav() }
         // Build 67: swipe up/down + double-tap seek on the player surface.
         // Build 68: fed from GesturePlayerView.dispatchTouchEvent, not from
         // a content-frame listener (which never fired).
@@ -1308,6 +1326,31 @@ class YouTubeScreenView(
     private fun hideBuiltInSettingsButton() {
         try {
             playerView.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Build 74 — the PlayerView's styled controller hides its own
+     * next/prev buttons for a single-item player (media3 only shows
+     * them when the timeline has more than one window), so the
+     * in-player buttons were dead even though the screen's own transport
+     * row works. Force them visible when the session can step that way
+     * and wire them to the session's Next/Prev — replacing the
+     * controller's own seekToNext/seekToPrevious listeners, which do
+     * nothing on a single-item timeline. Re-applied on every state
+     * change (see renderNowPlaying) because the controller re-hides
+     * them whenever the timeline updates; a missing controller view
+     * (not inflated yet) is a no-op.
+     */
+    private fun syncPlayerControllerNav() {
+        try {
+            val next = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_next) ?: return
+            val prev = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_prev) ?: return
+            next.visibility = if (YouTubeSession.hasNext()) View.VISIBLE else View.GONE
+            prev.visibility = if (YouTubeSession.hasPrev()) View.VISIBLE else View.GONE
+            next.setOnClickListener { YouTubeSession.playNext(context) }
+            prev.setOnClickListener { YouTubeSession.playPrev(context) }
         } catch (_: Exception) {
         }
     }
@@ -2832,7 +2875,17 @@ class YouTubeScreenView(
             else -> "Paused"
         }
         nowPlayingText.text = "$state — ${video.title}"
+        // Build 74: a failed load-more surfaces once here (the screen
+        // clears the flag after showing it).
+        val loadErr = YouTubeSession.upNextLoadError
+        if (loadErr != null) {
+            statusText.text = loadErr
+            YouTubeSession.upNextLoadError = null
+        }
         refreshTransport()
+        // Build 74: the PlayerView's own next/prev buttons (see
+        // syncPlayerControllerNav) are re-shown on every state change.
+        syncPlayerControllerNav()
         maybeShowSwipeHint()
         // Build 69 — the redesign's live pieces: the miniplayer follows
         // the playing state, the chapter highlight follows the position

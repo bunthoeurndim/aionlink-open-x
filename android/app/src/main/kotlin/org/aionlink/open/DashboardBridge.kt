@@ -188,6 +188,10 @@ class DashboardBridge(
             .put("durationSec", (info.mediaDurationMs / 1000L).coerceAtLeast(0L))
             .put("route", audioRoute())
             .put("art", artDataUri(info.mediaArt))
+            // Build 74: label the phone source — the pill log used to
+            // carry source "" for phone media, so the diagnostics
+            // export could not tell phone from unknown.
+            .put("source", "phone")
             // Build 68: repeat/shuffle state + support, for the Media page's buttons.
             .put("repeatMode", info.mediaRepeatMode)
             .put("shuffleMode", info.mediaShuffleMode)
@@ -616,6 +620,8 @@ class DashboardBridge(
             hasVideo = video != null,
             art = video?.thumbnailUrl ?: "",
             ended = YouTubeSession.isEnded,
+            hasNext = YouTubeSession.hasNext(),
+            hasPrev = YouTubeSession.hasPrev(),
         )
     }
 
@@ -711,14 +717,16 @@ class DashboardBridge(
     /**
      * Build 73: the page reports each Home pill decision change (which
      * source won, and the YouTube/phone states behind it) plus any pill
-     * render failure. Kept to the last 10 lines; the diagnostics export
+     * render failure. Build 74: kept to the last 30 lines — 10 was too
+     * few: the YouTube pill moment scrolled out of the window before
+     * the diagnostics export was taken. The diagnostics export
      * carries them.
      */
     @JavascriptInterface
     fun pillLog(json: String) {
         synchronized(pillLogEntries) {
             pillLogEntries.addLast(json)
-            while (pillLogEntries.size > 10) pillLogEntries.removeFirst()
+            while (pillLogEntries.size > 30) pillLogEntries.removeFirst()
             pillDiagnostics = pillLogEntries.joinToString("\n")
         }
     }

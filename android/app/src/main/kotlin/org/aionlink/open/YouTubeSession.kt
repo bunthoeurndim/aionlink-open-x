@@ -115,6 +115,19 @@ object YouTubeSession {
     var currentDetails: YtDetails? = null
         private set
 
+    /**
+     * Build 74 — endless Up Next: whether a load-more is in flight, and
+     * whether the chain has dried up (the last seed's related added
+     * nothing new — no point asking again until a new video plays).
+     * Reset when a new video starts (see playVideoInternal).
+     */
+    private var loadingMoreUpNext = false
+    private var upNextExhausted = false
+
+    /** Build 74 — the last load-more failure, for the screen to show once
+     * (the screen clears it after showing). Null when there is none. */
+    var upNextLoadError: String? = null
+
     /** Top-level comments of the current video; empty until loaded. */
     var currentComments: List<YtComment> = emptyList()
         private set
@@ -406,9 +419,20 @@ object YouTubeSession {
             return true
         }
         val ids = currentList.map { it.id }
-        val idx = nextListIndex(ids, currentVideo?.id) ?: return false
-        playVideo(context, currentList[idx]) {}
-        return true
+        val idx = nextListIndex(ids, currentVideo?.id)
+        if (idx != null) {
+            playVideo(context, currentList[idx]) {}
+            return true
+        }
+        // Build 74: end of the list is not a dead end any more — load
+        // the next batch and play its first item when it arrives. True
+        // means "handled": the pill and the transport button stay
+        // enabled while the batch loads.
+        if (canLoadMoreUpNext()) {
+            loadMoreUpNext(context, autoPlayFirst = true, onResult = {}, onError = {})
+            return true
+        }
+        return false
     }
 
     fun playPrev(context: Context): Boolean {
@@ -437,9 +461,11 @@ object YouTubeSession {
     /** Next/Prev are possible (history or list): the screen enables its
      * transport buttons from these, not from its own index math — the old
      * math disabled Next whenever the current video was not in the list,
-     * which is the normal case for a related list. */
+     * which is the normal case for a related list. Build 74: Next is
+     * also possible at the end of a list that can still load more. */
     fun hasNext(): Boolean =
-        navStack.canGoForward || nextListIndex(currentList.map { it.id }, currentVideo?.id) != null
+        navStack.canGoForward || nextListIndex(currentList.map { it.id }, currentVideo?.id) != null ||
+            canLoadMoreUpNext()
 
     fun hasPrev(): Boolean =
         navStack.canGoBack || prevListIndex(currentList.map { it.id }, currentVideo?.id) != null
@@ -590,6 +616,55 @@ object YouTubeSession {
     fun rankedRelated(video: YtVideo, details: YtDetails): RankedRelated =
         rankRelated(video, details.related, YouTubeLibrary.watchHistory())
 
+    /**
+     * Build 74 — endless Up Next. The seed is the last video of the
+     * current list: its related list, re-ranked with the local watch
+     * history, minus anything already in the list, is appended to
+     * [currentList]. A batch that adds nothing new marks the chain
+     * exhausted (no more asking until a new video plays). [autoPlayFirst]
+     * plays the batch's first item when it arrives — the pill / screen
+     * Next-at-end-of-list path. Callbacks run on the Main dispatcher
+     * (this session's scope), so the screen can re-render from them.
+     */
+    fun canLoadMoreUpNext(): Boolean =
+        !upNextExhausted && !loadingMoreUpNext && currentList.isNotEmpty()
+
+    fun loadMoreUpNext(
+        context: Context,
+        autoPlayFirst: Boolean,
+        onResult: (List<YtVideo>) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val seed = currentList.lastOrNull()
+        if (seed == null || loadingMoreUpNext || upNextExhausted) {
+            onError(if (seed == null) "No list to extend" else "No more videos")
+            return
+        }
+        loadingMoreUpNext = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { dataSource.details(seed.id) } }
+                .onSuccess { details ->
+                    loadingMoreUpNext = false
+                    val fresh = appendFresh(currentList, rankedRelated(seed, details).videos)
+                    if (fresh.isEmpty()) {
+                        upNextExhausted = true
+                        onResult(emptyList())
+                    } else {
+                        currentList = currentList + fresh
+                        if (autoPlayFirst) playVideo(context, fresh.first()) {}
+                        onResult(fresh)
+                    }
+                    onStateChanged?.invoke()
+                }
+                .onFailure { e ->
+                    loadingMoreUpNext = false
+                    upNextLoadError = e.message ?: e.javaClass.simpleName
+                    onStateChanged?.invoke()
+                    onError(upNextLoadError!!)
+                }
+        }
+    }
+
     fun playVideo(context: Context, video: YtVideo, onError: (String) -> Unit) {
         playVideoInternal(context, video, onError, updateHistory = true)
     }
@@ -601,6 +676,10 @@ object YouTubeSession {
         updateHistory: Boolean,
     ) {
         val exo = ensurePlayer(context.applicationContext)
+        // Build 74: a new video starts a fresh Up Next chain — the old
+        // list's exhaustion does not carry over.
+        upNextExhausted = false
+        upNextLoadError = null
         // One source at a time (the same audio-focus rule as radio): a YouTube
         // video starting pauses the phone's own media, and the dashboard page
         // stops its radio stream when YouTube becomes the current source.

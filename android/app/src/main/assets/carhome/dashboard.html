@@ -3774,6 +3774,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     else { art.hidden=true; idle.hidden=false; }
     $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
+    /* Build 74: the pill's Prev/Next show when there is nothing in
+       that direction for YouTube (the bridge reports hasNext/hasPrev
+       in the media shape); the phone and local sources carry no such
+       report and stay enabled. */
+    $('pillPrev').disabled=(m.source==='youtube' && m.hasPrev===false);
+    $('pillNext').disabled=(m.source==='youtube' && m.hasNext===false);
     $('pillDur').textContent=(streamSt && streamSt.live)? 'Live' : fmt(m.durationSec||0);
     /* Build 73: report the pill's decision when it changes — which source
        won, and the YouTube/phone states behind it — so the diagnostics
@@ -3781,7 +3787,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var pillKey=(m.source||'')+'|'+(m.isPlaying?'playing':'paused')+'|'+(m.title||'');
     if(pillKey!==lastPillKey){
       lastPillKey=pillKey;
-      try{ PhoneBridge.pillLog(JSON.stringify({source:m.source||'', title:m.title||'', playing:!!m.isPlaying, yt: ym? {hasVideo:!!ym.hasVideo, playing:!!ym.isPlaying, playWhenReady:!!ym.playWhenReady, buffering:!!ym.isBuffering, ended:!!ym.ended, owned:!!ytOwned} : null, phone: bm? {playing:!!bm.isPlaying, title:bm.title||''} : null})); }catch(e){}
+      try{ PhoneBridge.pillLog(JSON.stringify({source:m.source||'', title:m.title||'', playing:!!m.isPlaying, yt: ym? {hasVideo:!!ym.hasVideo, playing:!!ym.isPlaying, playWhenReady:!!ym.playWhenReady, buffering:!!ym.isBuffering, ended:!!ym.ended, owned:!!ytOwned, hasNext:!!ym.hasNext, hasPrev:!!ym.hasPrev} : null, phone: bm? {playing:!!bm.isPlaying, title:bm.title||''} : null})); }catch(e){}
     }
     renderMediaScreen(m);
     renderPos(m);
@@ -5946,11 +5952,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     return (y && y.hasVideo) ? y : null;
   }
   /** The YouTube player in the common media shape (title/artist/app/
-   * isPlaying/positionSec/durationSec/art), labelled "YouTube — [title]". */
+   * isPlaying/positionSec/durationSec/art), labelled "YouTube — [title]".
+   * Build 74: hasNext/hasPrev ride along so the pill can grey its
+   * Prev/Next when there is nothing in that direction. */
   function ytMediaShape(y){
     return { title:y.title||'', artist:'YouTube', album:'', app:'YouTube',
       isPlaying:!!y.isPlaying, positionSec:y.positionSec||0,
-      durationSec:y.durationSec||0, route:'', art:y.art||'', source:'youtube' };
+      durationSec:y.durationSec||0, route:'', art:y.art||'', source:'youtube',
+      hasNext:!!y.hasNext, hasPrev:!!y.hasPrev };
   }
   /** True when YouTube is the source the pill and the Media screen drive.
    * Build 64: a PLAYING video always owns the sound, and a video that

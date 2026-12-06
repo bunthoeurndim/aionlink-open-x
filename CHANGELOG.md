@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.74-research — 2026-12-06
+
+Four YouTube fixes from Naomi's car test of build 73, plus two diagnostics items from that test's export:
+
+- Kid videos play: the extractor's VisionOS client refuses made-for-kids videos (reproduced live — Cocomelon and Baby Shark both UNPLAYABLE, a normal video fine). When the extractor refuses a video, the app now retries it with a full WEB player response (description, counts and streams from the same call) — the fallback only runs for videos that already fail, so it cannot break anything that plays today. Honest limit: the WEB client could not be verified from the sandbox (YouTube gates WEB-family player calls from this machine even for a normal video), so the car test decides whether it works on her phone; related videos stay empty for a fallback video until the `next` fetch is added.
+- Pill Next/Prev no longer die at the ends: Next at the end of a list loads the next batch instead of stopping (and plays its first item), Prev on the first video of a session stays a real dead end — and the pill's buttons now grey out when there is nothing in that direction (the bridge reports hasNext/hasPrev). The pill log also records hasNext/hasPrev, so the next export shows what the pill saw.
+- Endless Up Next: scrolling to the bottom of the queue loads the next batch — the last video's related list, re-ranked with the local watch history, minus anything already shown — and the scroll position is kept, so the user stays put. A batch that adds nothing new marks the chain exhausted until a new video plays.
+- In-player Next/Prev: the PlayerView's own controller buttons now work — they were hidden by media3 for a single-item player, so the screen forces them visible when the session can step that way and wires them to the session's Next/Prev (re-applied on every state change, since the controller re-hides them on timeline updates).
+- Pill log keeps 30 lines (was 10 — the YouTube moment scrolled out of the window before the export was taken) and the phone source is now labelled "phone" in the log instead of "".
+- Car touch reminder: app updates silently switch the Car touch accessibility service off, so the first launch on a new version now asks once — a dialog with a button straight to Accessibility settings — when the service is off. A dismissed prompt never nags twice for the same build (the home screen's Car touch setup row still shows the missing step).
+
 ## 0.42.0.73-research — 2026-12-06
 
 Six fixes from Naomi's car test of build 72:

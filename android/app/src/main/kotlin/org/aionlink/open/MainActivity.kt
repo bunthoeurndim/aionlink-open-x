@@ -355,6 +355,35 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private var wifiNotified = false
     private val wifiChannel = "aionlink-wifi"
     private val wifiNotifyId = 6
+
+    /**
+     * Build 74: app updates silently switch the Car touch accessibility
+     * service off — the first launch on a new version asks once, when
+     * it is off. Exactly once per update: the recorded version moves
+     * forward as soon as the check runs, so a dismissed prompt never
+     * nags twice for the same build (the home screen's Car touch setup
+     * row still shows the missing step). A fresh install records its
+     * version without prompting — the setup list covers it.
+     */
+    private val carTouchPrefs = getApplication<Application>()
+        .getSharedPreferences("aionlink_car_touch", Context.MODE_PRIVATE)
+    private val mutableCarTouchPrompt = MutableStateFlow(0L)
+    val carTouchPrompt = mutableCarTouchPrompt.asStateFlow()
+
+    private fun requestCarTouchPromptIfNeeded() {
+        val app = getApplication<Application>()
+        val current: Long = try {
+            @Suppress("DEPRECATION")
+            app.packageManager.getPackageInfo(app.packageName, 0).versionCode.toLong()
+        } catch (_: Exception) { return }
+        val seen = carTouchPrefs.getLong("last_version", 0L)
+        if (seen == current) return
+        carTouchPrefs.edit().putLong("last_version", current).apply()
+        if (seen != 0L && TouchInjectionService.instance == null) {
+            mutableCarTouchPrompt.value = System.currentTimeMillis()
+            event("Car touch is off after the update — asking to re-enable it")
+        }
+    }
     /** Build 71, issue 3 — Wi-Fi state for the connection screen's
      * Wi-Fi row (and the Wi-Fi gate in prepareConnection). Refreshed
      * when the activity resumes and whenever the gate trips, so the row
@@ -786,6 +815,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         if (captureRequestPending) requestCaptureIfNeeded()
         // Build 73, issue 2: same for a Wi-Fi prompt that fired in the background.
         if (wifiPromptPending) requestWifiPromptIfNeeded()
+        // Build 74: Car touch switched off by an app update — ask once
+        // per new version (the check records the version as it runs).
+        requestCarTouchPromptIfNeeded()
     }
 
     private val updatePrefs = getApplication<Application>().getSharedPreferences("aionlink_updates", Context.MODE_PRIVATE)
@@ -1257,6 +1289,16 @@ class MainActivity : ComponentActivity() {
             showWifiPrompt = true
         }
     }
+    // Build 74: Car touch switched off by an app update — a dialog once
+    // per new version (the ViewModel records the version as it checks).
+    val carTouchPrompt by model.carTouchPrompt.collectAsStateWithLifecycle()
+    var showCarTouchPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(carTouchPrompt) {
+        if (carTouchPrompt != 0L && lifecycleOwner.lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            showCarTouchPrompt = true
+        }
+    }
     var pendingRead by remember { mutableStateOf<String?>(null) }
     var pendingAuthProbe by remember { mutableStateOf(false) }
     var pendingAuthExchange by remember { mutableStateOf(false) }
@@ -1295,6 +1337,15 @@ class MainActivity : ComponentActivity() {
             text = { Text("Connecting to the car needs direct Wi-Fi. Turn it on first — the connection waits until Wi-Fi is back.") },
             confirmButton = { TextButton(onClick = { showWifiPrompt = false; model.wifiPromptAnswered(); context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Turn on Wi-Fi") } },
             dismissButton = { TextButton(onClick = { showWifiPrompt = false; model.wifiPromptAnswered() }) { Text("Not now") } }
+        )
+    }
+    if (showCarTouchPrompt) {
+        AlertDialog(
+            onDismissRequest = { showCarTouchPrompt = false },
+            title = { Text("Car touch is off after the update") },
+            text = { Text("App updates turn off the Car touch accessibility service — mirror touch won't work until you turn it back on.") },
+            confirmButton = { TextButton(onClick = { showCarTouchPrompt = false; context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open settings") } },
+            dismissButton = { TextButton(onClick = { showCarTouchPrompt = false }) { Text("Not now") } }
         )
     }
     pendingPeer?.let { peerId ->

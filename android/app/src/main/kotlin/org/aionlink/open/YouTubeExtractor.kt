@@ -3,6 +3,9 @@ package org.aionlink.open
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.grack.nanojson.JsonObject
+import com.grack.nanojson.JsonWriter
+import java.nio.charset.StandardCharsets
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -18,17 +21,22 @@ import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.comments.CommentsInfo
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem
+import org.schabi.newpipe.extractor.services.youtube.InnertubeClientRequestInfo
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.extractor.utils.JsonUtils
 
 /**
  * Native YouTube screen (branch feature/native-youtube): NewPipeExtractor is ONLY a data
@@ -273,6 +281,139 @@ fun friendlyStreamError(e: Throwable): String {
     }
 }
 
+/**
+ * Build 74, issue 1 — the WEB player fallback for videos the extractor's
+ * primary client refuses. NewPipeExtractor 0.27.1 fetches the player
+ * response with the VisionOS client first, and for made-for-kids videos
+ * YouTube answers that client UNPLAYABLE ("This video is not available")
+ * — reproduced live, Cocomelon + Baby Shark, while a normal video plays
+ * fine (see the probe in ~/workspace/yt-test/KidsProbe2.kt). The WEB
+ * client is the second chance: it only runs for videos that already
+ * failed, so it cannot regress anything that plays today, and when it
+ * fails too the ORIGINAL exception is rethrown, so the screen still
+ * shows YouTube's own reason instead of a fallback error.
+ *
+ * Honest limit: the WEB client could not be verified from the sandbox
+ * (YouTube gates WEB-family player calls from this machine's egress IP
+ * even for a normal video), so the fallback's success on a real phone
+ * is decided by Naomi's car test, not by a local run. If WEB also
+ * refuses on her phone, the next step is the ANDROID client with
+ * proper device fields — not another silent retry.
+ */
+
+/** The player response's playability status ("OK", "UNPLAYABLE", …), or null. */
+private fun playerStatus(obj: JsonObject): String? =
+    try { obj.getObject("playabilityStatus").getString("status") } catch (e: Exception) { null }
+
+/**
+ * A full WEB-client player response for one video id, built the way the
+ * extractor's own getWebMetadataPlayerResponse builds its request (same
+ * client, visitor data, headers) but without the $fields filter, so
+ * streamingData comes back too. Runs on the caller's thread — the
+ * session calls it from Dispatchers.IO.
+ */
+private fun webPlayerJson(videoId: String): JsonObject {
+    val info = InnertubeClientRequestInfo.ofWebClient()
+    info.clientInfo.clientVersion = YoutubeParsingHelper.getClientVersion()
+    val headers = YoutubeParsingHelper.getYouTubeHeaders()
+    info.clientInfo.visitorData = YoutubeParsingHelper.getVisitorDataFromInnertube(
+        info, Localization.DEFAULT, ContentCountry.DEFAULT, headers,
+        YoutubeParsingHelper.YOUTUBEI_V1_URL, null, false)
+    val builder = YoutubeParsingHelper.prepareJsonBuilder(
+        Localization.DEFAULT, ContentCountry.DEFAULT, info, null)
+    builder.value(YoutubeParsingHelper.VIDEO_ID, videoId)
+        .value(YoutubeParsingHelper.CONTENT_CHECK_OK, true)
+        .value(YoutubeParsingHelper.RACY_CHECK_OK, true)
+    val body = JsonWriter.string(builder.done()).toByteArray(StandardCharsets.UTF_8)
+    val url = YoutubeParsingHelper.YOUTUBEI_V1_URL + "player?" +
+        YoutubeParsingHelper.DISABLE_PRETTY_PRINT_PARAMETER
+    return JsonUtils.toJsonObject(YoutubeParsingHelper.getValidJsonResponseBody(
+        NewPipe.getDownloader().postWithContentTypeJson(url, headers, body, Localization.DEFAULT)))
+}
+
+/**
+ * streamingData.formats + adaptiveFormats → (video, audio) [YtStream]s.
+ * Formats without a plain `url` (signatureCipher — needs the player JS
+ * to decipher) are skipped: most formats carry a direct URL when the
+ * request is valid. A video format is video-only when its codec list
+ * carries no audio codec; progressive formats (video + audio in one
+ * URL) carry mp4a/opus and are not video-only. Pure, unit-tested.
+ */
+fun streamsFromPlayerJson(obj: JsonObject): Pair<List<YtStream>, List<YtStream>> {
+    val sd = try { obj.getObject("streamingData") } catch (e: Exception) { null }
+        ?: return emptyList<YtStream>() to emptyList<YtStream>()
+    val video = mutableListOf<YtStream>()
+    val audio = mutableListOf<YtStream>()
+    for (key in listOf("formats", "adaptiveFormats")) {
+        val arr = try { sd.getArray(key) } catch (e: Exception) { null } ?: continue
+        for (item in arr) {
+            val fmt = item as? JsonObject ?: continue
+            val url = fmt.getString("url") ?: continue
+            val mime = fmt.getString("mimeType") ?: continue
+            val bitrate = (fmt["bitrate"] as? Number)?.toInt() ?: 0
+            val height = (fmt["height"] as? Number)?.toInt()
+                ?: resolutionOf(fmt.getString("qualityLabel"))
+            if (mime.startsWith("audio/")) {
+                audio += YtStream(url, mime, 0, false, bitrate)
+            } else if (mime.startsWith("video/")) {
+                val hasAudio = mime.contains("mp4a") || mime.contains("opus") ||
+                    mime.contains("vorbis") || mime.contains("mp3") || mime.contains("aac")
+                video += YtStream(url, mime, height, !hasAudio, 0)
+            }
+        }
+    }
+    return video to audio
+}
+
+/**
+ * captions.playerCaptionsTracklistRenderer.captionTracks → playable
+ * subtitle tracks, through the same [subtitleChoices] filter as the
+ * extractor path (timedtext URLs rewritten to fmt=vtt). Pure,
+ * unit-tested.
+ */
+fun subtitlesFromPlayerJson(obj: JsonObject): List<YtSubtitle> {
+    val tracks = try {
+        obj.getObject("captions").getObject("playerCaptionsTracklistRenderer")
+            .getArray("captionTracks")
+    } catch (e: Exception) { null } ?: return emptyList()
+    return subtitleChoices(tracks.mapNotNull { item ->
+        val t = item as? JsonObject ?: return@mapNotNull null
+        val url = t.getString("baseUrl") ?: return@mapNotNull null
+        if (url.isBlank()) return@mapNotNull null
+        val name = try { t.getObject("name").getString("simpleText") } catch (e: Exception) { null } ?: ""
+        RawSubtitle(
+            url = url,
+            suffix = "",
+            languageTag = t.getString("languageCode") ?: "",
+            displayName = name,
+            autoGenerated = t.getString("kind") == "asr",
+        )
+    })
+}
+
+/**
+ * videoDetails → [YtDetails] for a video the extractor refused. Counts
+ * YouTube does not put in a player response stay -1 (unknown — the
+ * screen shows nothing rather than a made-up 0), and related videos
+ * stay empty: related items live in the `next` response, not the
+ * player response, so a fallback video plays with no Up Next until
+ * that fetch is added. Pure, unit-tested.
+ */
+fun detailsFromPlayerJson(obj: JsonObject): YtDetails {
+    val vd = try { obj.getObject("videoDetails") } catch (e: Exception) { null }
+    val channelId = vd?.getString("channelId") ?: ""
+    return YtDetails(
+        description = vd?.getString("shortDescription") ?: "",
+        likeCount = -1L,
+        dislikeCount = -1L,
+        viewCount = vd?.getString("viewCount")?.toLongOrNull() ?: -1L,
+        uploaderUrl = if (channelId.isBlank()) "" else "https://www.youtube.com/channel/$channelId",
+        uploaderSubscriberCount = -1L,
+        related = emptyList(),
+        chapters = emptyList(),
+    )
+}
+
 /** Seconds to "4:32" / "1:05:30"; -1 (live / unknown) renders as "LIVE". Pure, unit-tested. */
 fun formatDuration(seconds: Long): String {
     if (seconds < 0) return "LIVE"
@@ -418,6 +559,31 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
     }
 
     override fun streams(videoId: String): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
+        try {
+            return streamsViaExtractor(videoId)
+        } catch (e: ContentNotAvailableException) {
+            return streamsViaWeb(videoId, e)
+        }
+    }
+
+    /**
+     * Build 74: the WEB player fallback. Only runs for a video the
+     * extractor refused (UNPLAYABLE — the made-for-kids verdict); a WEB
+     * refusal or an empty stream list rethrows the original exception,
+     * so the screen keeps YouTube's own reason.
+     */
+    private fun streamsViaWeb(
+        videoId: String,
+        original: ContentNotAvailableException,
+    ): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
+        val obj = try { webPlayerJson(videoId) } catch (e: Exception) { throw original }
+        if (playerStatus(obj)?.equals("OK", ignoreCase = true) != true) throw original
+        val (video, audio) = streamsFromPlayerJson(obj)
+        if (video.isEmpty()) throw original
+        return Triple(video, audio, subtitlesFromPlayerJson(obj))
+    }
+
+    private fun streamsViaExtractor(videoId: String): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
         val service = ServiceList.YouTube
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
         val durationSec = info.duration
@@ -447,6 +613,22 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
     }
 
     override fun details(videoId: String): YtDetails {
+        try {
+            return detailsViaExtractor(videoId)
+        } catch (e: ContentNotAvailableException) {
+            return detailsViaWeb(videoId, e)
+        }
+    }
+
+    /** Build 74: same WEB fallback as streams() — description and counts
+     * from the player response, related empty (see detailsFromPlayerJson). */
+    private fun detailsViaWeb(videoId: String, original: ContentNotAvailableException): YtDetails {
+        val obj = try { webPlayerJson(videoId) } catch (e: Exception) { throw original }
+        if (playerStatus(obj)?.equals("OK", ignoreCase = true) != true) throw original
+        return detailsFromPlayerJson(obj)
+    }
+
+    private fun detailsViaExtractor(videoId: String): YtDetails {
         val service = ServiceList.YouTube
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
         return YtDetails(
