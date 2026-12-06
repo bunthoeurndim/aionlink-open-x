@@ -56,6 +56,11 @@ dependencies {
     // data pipe — search results and stream URLs, no account, no Google API key. GPLv3,
     // same as this repo. Playback is ExoPlayer (Media3).
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    // Build 74: the WEB player fallback (YouTubeExtractor) imports nanojson
+    // directly. The extractor only brings it in as a runtime transitive dep,
+    // so it is invisible on :app:'s compile classpath without this line.
+    // Pinned to the exact commit the extractor v0.27.1 pom declares.
+    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
     implementation("androidx.media3:media3-exoplayer:1.7.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.7.1")
     implementation("androidx.media3:media3-ui:1.7.1")
