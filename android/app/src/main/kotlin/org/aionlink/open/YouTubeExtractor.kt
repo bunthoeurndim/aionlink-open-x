@@ -302,6 +302,68 @@ fun friendlyStreamError(e: Throwable): String {
  */
 
 /** The player response's playability status ("OK", "UNPLAYABLE", …), or null. */
+
+/**
+ * Build 76 — which fallback client did what, for the diagnostics export.
+ * The kids-video chain (extractor, then WEB, then ANDROID) used to fail
+ * silently into the original exception; the next car test must show
+ * which client refused and how. Capped, newest last.
+ */
+object FallbackLog {
+    private val lines = mutableListOf<String>()
+    @Synchronized fun add(line: String) {
+        lines += line
+        while (lines.size > 20) lines.removeAt(0)
+    }
+    @Synchronized fun snapshot(): List<String> = lines.toList()
+}
+
+/**
+ * Build 76 — the ANDROID-client player request, the third chance for a
+ * video the extractor and the WEB client both refused (made-for-kids).
+ * Built by mutating a WEB client info into an ANDROID one with device
+ * fields, the shape the sandbox probe compiled and sent; visitor data
+ * is borrowed from a WEB client and tolerated missing. Honest limit:
+ * the sandbox egress got HTTP 400 for this client on every video, so
+ * only Naomi's phone can prove it — the fallback log records the
+ * outcome either way.
+ */
+private fun androidPlayerJson(videoId: String): JsonObject {
+    val visitorData = try {
+        val web = InnertubeClientRequestInfo.ofWebClient()
+        YoutubeParsingHelper.getVisitorDataFromInnertube(
+            web, Localization.DEFAULT, ContentCountry.DEFAULT,
+            YoutubeParsingHelper.getYouTubeHeaders(),
+            YoutubeParsingHelper.YOUTUBEI_V1_URL, null, false)
+    } catch (e: Exception) { null }
+    val info = InnertubeClientRequestInfo.ofWebClient()
+    info.clientInfo.clientName = "ANDROID"
+    info.clientInfo.clientVersion = "20.10.38"
+    info.clientInfo.visitorData = visitorData
+    info.deviceInfo.platform = "ANDROID"
+    info.deviceInfo.deviceMake = "Google"
+    info.deviceInfo.deviceModel = "Pixel 7"
+    info.deviceInfo.osName = "Android"
+    info.deviceInfo.osVersion = "11"
+    info.deviceInfo.androidSdkVersion = 30
+    val headers = mapOf(
+        "User-Agent" to listOf("com.google.android.youtube/20.10.38 (Linux; U; Android 11; Pixel 7 Build/RQ3A.210805.001.A1) gzip"),
+        "X-Goog-Api-Format-Version" to listOf("2"),
+        "X-YouTube-Client-Name" to listOf("3"),
+        "X-YouTube-Client-Version" to listOf("20.10.38"),
+        "Content-Type" to listOf("application/json"),
+    )
+    val builder = YoutubeParsingHelper.prepareJsonBuilder(
+        Localization.DEFAULT, ContentCountry.DEFAULT, info, null)
+    builder.value(YoutubeParsingHelper.VIDEO_ID, videoId)
+        .value(YoutubeParsingHelper.CONTENT_CHECK_OK, true)
+        .value(YoutubeParsingHelper.RACY_CHECK_OK, true)
+    val body = JsonWriter.string(builder.done()).toByteArray(StandardCharsets.UTF_8)
+    val url = YoutubeParsingHelper.YOUTUBEI_V1_URL + "player?" +
+        YoutubeParsingHelper.DISABLE_PRETTY_PRINT_PARAMETER
+    return JsonUtils.toJsonObject(YoutubeParsingHelper.getValidJsonResponseBody(
+        NewPipe.getDownloader().postWithContentTypeJson(url, headers, body, Localization.DEFAULT)))
+}
 private fun playerStatus(obj: JsonObject): String? =
     try { obj.getObject("playabilityStatus").getString("status") } catch (e: Exception) { null }
 
@@ -562,25 +624,41 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         try {
             return streamsViaExtractor(videoId)
         } catch (e: ContentNotAvailableException) {
-            return streamsViaWeb(videoId, e)
+            FallbackLog.add("streams $videoId: extractor refused (${e.message?.take(80)})")
+            return streamsViaFallback(videoId, e)
         }
     }
 
     /**
-     * Build 74: the WEB player fallback. Only runs for a video the
-     * extractor refused (UNPLAYABLE — the made-for-kids verdict); a WEB
-     * refusal or an empty stream list rethrows the original exception,
-     * so the screen keeps YouTube's own reason.
+     * Build 74/76: the player fallbacks. Only run for a video the
+     * extractor refused (UNPLAYABLE — the made-for-kids verdict): WEB
+     * first, then ANDROID. Every outcome is logged for diagnostics; if
+     * both refuse, the ORIGINAL exception is rethrown so the screen
+     * keeps YouTube's own reason.
      */
-    private fun streamsViaWeb(
+    private fun streamsViaFallback(
         videoId: String,
         original: ContentNotAvailableException,
     ): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
-        val obj = try { webPlayerJson(videoId) } catch (e: Exception) { throw original }
-        if (playerStatus(obj)?.equals("OK", ignoreCase = true) != true) throw original
-        val (video, audio) = streamsFromPlayerJson(obj)
-        if (video.isEmpty()) throw original
-        return Triple(video, audio, subtitlesFromPlayerJson(obj))
+        for ((name, fetch) in listOf("WEB" to ::webPlayerJson, "ANDROID" to ::androidPlayerJson)) {
+            val obj = try { fetch(videoId) } catch (e: Exception) {
+                FallbackLog.add("streams $videoId: $name failed (${e.javaClass.simpleName}: ${e.message?.take(80)})")
+                continue
+            }
+            val status = playerStatus(obj)
+            if (status?.equals("OK", ignoreCase = true) != true) {
+                FallbackLog.add("streams $videoId: $name status=$status")
+                continue
+            }
+            val (video, audio) = streamsFromPlayerJson(obj)
+            if (video.isEmpty()) {
+                FallbackLog.add("streams $videoId: $name OK but no playable streams")
+                continue
+            }
+            FallbackLog.add("streams $videoId: $name OK (${video.size} video, ${audio.size} audio)")
+            return Triple(video, audio, subtitlesFromPlayerJson(obj))
+        }
+        throw original
     }
 
     private fun streamsViaExtractor(videoId: String): Triple<List<YtStream>, List<YtStream>, List<YtSubtitle>> {
@@ -616,16 +694,29 @@ class ExtractorYouTubeDataSource : YouTubeDataSource {
         try {
             return detailsViaExtractor(videoId)
         } catch (e: ContentNotAvailableException) {
-            return detailsViaWeb(videoId, e)
+            FallbackLog.add("details $videoId: extractor refused (${e.message?.take(80)})")
+            return detailsViaFallback(videoId, e)
         }
     }
 
-    /** Build 74: same WEB fallback as streams() — description and counts
-     * from the player response, related empty (see detailsFromPlayerJson). */
-    private fun detailsViaWeb(videoId: String, original: ContentNotAvailableException): YtDetails {
-        val obj = try { webPlayerJson(videoId) } catch (e: Exception) { throw original }
-        if (playerStatus(obj)?.equals("OK", ignoreCase = true) != true) throw original
-        return detailsFromPlayerJson(obj)
+    /** Build 74/76: same WEB-then-ANDROID fallback as streams() —
+     * description and counts from the player response, related empty
+     * (see detailsFromPlayerJson). Outcomes logged for diagnostics. */
+    private fun detailsViaFallback(videoId: String, original: ContentNotAvailableException): YtDetails {
+        for ((name, fetch) in listOf("WEB" to ::webPlayerJson, "ANDROID" to ::androidPlayerJson)) {
+            val obj = try { fetch(videoId) } catch (e: Exception) {
+                FallbackLog.add("details $videoId: $name failed (${e.javaClass.simpleName}: ${e.message?.take(80)})")
+                continue
+            }
+            val status = playerStatus(obj)
+            if (status?.equals("OK", ignoreCase = true) != true) {
+                FallbackLog.add("details $videoId: $name status=$status")
+                continue
+            }
+            FallbackLog.add("details $videoId: $name OK")
+            return detailsFromPlayerJson(obj)
+        }
+        throw original
     }
 
     private fun detailsViaExtractor(videoId: String): YtDetails {

@@ -10,8 +10,9 @@ import org.aionlink.projection.UibcEvent
 
 /**
  * Turns the receiver's touchscreen events into gestures on the phone. Samsung injects with a system-only
- * API; a regular app must use the user-enabled accessibility gesture API instead. Only the first pointer is
- * followed (taps, long presses, swipes and drags); multi-touch pinch is not reproduced. Keys map to global
+ * API; a regular app must use the user-enabled accessibility gesture API instead. Build 76: every finger
+ * is followed as its own stroke, so a pinch replays as a two-stroke gesture when the last finger lifts
+ * (the dashboard path is live multi-touch; accessibility gestures cannot stream). Keys map to global
  * actions (back, home, recents). Nothing is read from the screen or other apps.
  */
 class TouchInjectionService : AccessibilityService() {
@@ -23,8 +24,11 @@ class TouchInjectionService : AccessibilityService() {
         private const val ACTION_CANCEL = 3
     }
 
-    private class Stroke(val path: Path, val startedAt: Long, var lastX: Float, var lastY: Float)
-    private var stroke: Stroke? = null
+    private class Stroke(val path: Path, val startedAt: Long, var lastX: Float, var lastY: Float) {
+        var endedAt: Long = 0L
+    }
+    private val strokes = mutableMapOf<Int, Stroke>()
+    private var gestureStartedAt = 0L
 
     override fun onServiceConnected() { instance = this }
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
@@ -37,40 +41,73 @@ class TouchInjectionService : AccessibilityService() {
 
     /**
      * Build 66: the back/home pill used to live here as a system-overlay
-     * window ([showCarButtons] / [hideCarButtons], a
-     * TYPE_ACCESSIBILITY_OVERLAY added through the phone's
+     * window (a TYPE_ACCESSIBILITY_OVERLAY added through the phone's
      * WindowManager). It is gone: that window could never be placed on
      * the car's virtual display — its END|BOTTOM gravity landed it at
      * the left edge, mid-screen, in Naomi's build-65 car photo — and
-     * its "⌂" text glyph rendered as a plain X there. The pill now
-     * lives IN the dashboard view ([CarDashboardView.carButtonsPill]),
-     * laid out by the same pass as the WebView, with vector icons and
-     * a × to hide it; this service only still performs the back action
-     * and opens the car launcher for it. In mirror mode the car's own
-     * floating back/close buttons (the [X | ←] pill in Naomi's photos,
-     * drawn by the head unit over any projection) cover the same job.
+     * its text glyph rendered as a plain X there. Build 76 removed the
+     * pill altogether (the car's own ADiGO pill does back/close); this
+     * service only still performs the back action and opens the car
+     * launcher. In mirror mode the car's own floating back/close
+     * buttons (the [X | back] pill in Naomi's photos, drawn by the head
+     * unit over any projection) cover the same job.
      */
 
     /**
-     * [x]/[y] are pixels of [displayId]: the phone screen (mirror) or AionLink's virtual display, where an embedded
-     * Open Headunit lives. Gestures on another display need Android 11 (GestureDescription.setDisplayId).
-     * Returns false when the gesture cannot be sent. Called on the main thread.
+     * Build 76 — all fingers, one stroke each. [pointers] are (id, x, y)
+     * in phone-screen pixels. Strokes accumulate until the last finger
+     * lifts, then dispatch as one gesture with per-stroke start offsets,
+     * so a pinch lands as a pinch. Returns false when the gesture cannot
+     * be sent. Called on the main thread.
      */
-    fun touch(action: Int, x: Float, y: Float, displayId: Int = android.view.Display.DEFAULT_DISPLAY): Boolean {
-        if (displayId != android.view.Display.DEFAULT_DISPLAY && android.os.Build.VERSION.SDK_INT < 30) return false
+    fun touchMulti(action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
+        val now = SystemClock.uptimeMillis()
         when (action and 0xFF) {
-            ACTION_DOWN -> stroke = Stroke(Path().apply { moveTo(x, y) }, SystemClock.uptimeMillis(), x, y)
-            ACTION_MOVE -> stroke?.let { if (it.lastX != x || it.lastY != y) { it.path.lineTo(x, y); it.lastX = x; it.lastY = y } }
-            ACTION_UP -> stroke?.let { current ->
-                stroke = null
-                if (current.lastX != x || current.lastY != y) current.path.lineTo(x, y)
-                val duration = (SystemClock.uptimeMillis() - current.startedAt).coerceIn(1L, GestureDescription.getMaxGestureDuration())
+            ACTION_DOWN -> {
+                strokes.clear()
+                gestureStartedAt = now
+                pointers.forEach { (id, x, y) ->
+                    strokes[id] = Stroke(Path().apply { moveTo(x, y) }, now, x, y)
+                }
+            }
+            TOUCH_POINTER_DOWN -> pointers.forEach { (id, x, y) ->
+                if (id !in strokes) strokes[id] = Stroke(Path().apply { moveTo(x, y) }, now, x, y)
+            }
+            ACTION_MOVE -> pointers.forEach { (id, x, y) ->
+                strokes[id]?.let { if (it.lastX != x || it.lastY != y) { it.path.lineTo(x, y); it.lastX = x; it.lastY = y } }
+            }
+            TOUCH_POINTER_UP -> {
+                // The lifting finger may be omitted from the event; any
+                // stroke not listed ends, else the last listed one does.
+                val listed = pointers.map { it.first }.toSet()
+                val lifting = strokes.keys.filter { it !in listed }
+                    .ifEmpty { listOfNotNull(pointers.lastOrNull()?.first) }
+                lifting.forEach { id ->
+                    strokes[id]?.let { s ->
+                        pointers.firstOrNull { it.first == id }?.let { (_, x, y) ->
+                            if (s.lastX != x || s.lastY != y) { s.path.lineTo(x, y); s.lastX = x; s.lastY = y }
+                        }
+                        if (s.endedAt == 0L) s.endedAt = now
+                    }
+                }
+            }
+            ACTION_UP -> {
+                pointers.forEach { (id, x, y) ->
+                    strokes[id]?.let { if (it.lastX != x || it.lastY != y) it.path.lineTo(x, y) }
+                }
+                val done = strokes.values.toList()
+                strokes.clear()
+                if (done.isEmpty()) return true
                 val builder = GestureDescription.Builder()
-                    .addStroke(GestureDescription.StrokeDescription(current.path, 0, duration))
-                if (android.os.Build.VERSION.SDK_INT >= 30) builder.setDisplayId(displayId)
+                done.forEach { s ->
+                    val start = (s.startedAt - gestureStartedAt).coerceAtLeast(0L)
+                    val end = if (s.endedAt > 0L) s.endedAt else now
+                    val duration = (end - s.startedAt).coerceIn(1L, GestureDescription.getMaxGestureDuration())
+                    builder.addStroke(GestureDescription.StrokeDescription(s.path, start, duration))
+                }
                 return dispatchGesture(builder.build(), null, null)
             }
-            ACTION_CANCEL -> stroke = null
+            ACTION_CANCEL -> strokes.clear()
         }
         return true
     }

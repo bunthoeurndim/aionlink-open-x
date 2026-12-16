@@ -23,10 +23,10 @@ class CapturePolicyTest {
     }
 
     @Test
-    fun dashboardNeedsAGrantForAudioWhenPermitted() {
-        assertTrue(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true))
-        // Without RECORD_AUDIO the capture cannot start, so asking for the
-        // dialog would be pointless.
+    fun dashboardNeverNeedsAGrant() {
+        // Build 76: dashboard sound is Bluetooth, by the owner's choice —
+        // no share dialog on dashboard reconnects, permission or not.
+        assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true))
         assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = false))
         assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = true, audioPermitted = true))
     }
@@ -40,20 +40,16 @@ class CapturePolicyTest {
     // -- shouldMutePhone ----------------------------------------------------
 
     @Test
-    fun mirrorAlwaysMutes() {
-        assertTrue(shouldMutePhone(carMode = false, withAudio = true, audioFromBridge = false))
-        assertTrue(shouldMutePhone(carMode = false, withAudio = false, audioFromBridge = false))
+    fun mirrorAndLiteMuteThePhoneCompletely() {
+        assertTrue(shouldMutePhone(ProjectionMode.MIRROR))
+        assertTrue(shouldMutePhone(ProjectionMode.LITE))
     }
 
     @Test
-    fun dashboardMutesOnlyWhenCaptureAudioFlows() {
-        // The build-66 reconnect bug, modelled: no grant, so no capture
-        // audio — the phone must stay unmuted or the car's Bluetooth audio
-        // (which follows the phone volume) is silent too.
-        assertFalse(shouldMutePhone(carMode = true, withAudio = false, audioFromBridge = false))
-        assertTrue(shouldMutePhone(carMode = true, withAudio = true, audioFromBridge = false))
-        assertFalse(shouldMutePhone(carMode = true, withAudio = true, audioFromBridge = true))
-        assertFalse(shouldMutePhone(carMode = true, withAudio = false, audioFromBridge = true))
+    fun dashboardNeverMutes() {
+        // Build 76: dashboard sound is Bluetooth, which follows the
+        // phone's media volume — muting would silence the car too.
+        assertFalse(shouldMutePhone(ProjectionMode.DASHBOARD))
     }
 
     // -- streamerAudioRequested (build 68) ----------------------------------

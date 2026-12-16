@@ -37,12 +37,13 @@ class Build71Test {
 
     @Test
     fun shareGateFiresWhenAGrantIsMissing() {
-        // Dashboard, no grant, audio permitted: the gate must hold the
-        // connection until the share choice is finished — this is the
-        // build-71 ordering bug, modelled: before the gate, the
-        // car-found alert started the connection immediately and the
-        // car was already connected before she picked a share mode.
-        assertTrue(shareGateNeeded(
+        // Mirror, no grant: the gate must hold the connection until the
+        // share choice is finished — this is the build-71 ordering bug,
+        // modelled: before the gate, the car-found alert started the
+        // connection immediately and the car was already connected
+        // before she picked a share mode. (Build 76: the dashboard no
+        // longer asks at all — Bluetooth sound — so it never gates.)
+        assertFalse(shareGateNeeded(
             ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true,
             gateReleased = false, declinedThisAttempt = false))
         assertTrue(shareGateNeeded(
@@ -67,10 +68,10 @@ class Build71Test {
         // Released (granted, timed out) or declined: the gate must not
         // re-fire — one prompt per connection, never a loop.
         assertFalse(shareGateNeeded(
-            ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true,
+            ProjectionMode.MIRROR, hasGrant = false, audioPermitted = true,
             gateReleased = true, declinedThisAttempt = false))
         assertFalse(shareGateNeeded(
-            ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true,
+            ProjectionMode.MIRROR, hasGrant = false, audioPermitted = true,
             gateReleased = false, declinedThisAttempt = true))
     }
 
@@ -83,9 +84,8 @@ class Build71Test {
 
     @Test
     fun shareGateNeverFiresForDashboardWithoutAudioPermission() {
-        // No RECORD_AUDIO: dashboard capture audio cannot flow, so
-        // asking for a grant would be pointless (same rule as
-        // captureNeeded).
+        // Build 76: dashboard sound is Bluetooth; the dashboard never
+        // asks for a grant, with or without RECORD_AUDIO.
         assertFalse(shareGateNeeded(
             ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = false,
             gateReleased = false, declinedThisAttempt = false))

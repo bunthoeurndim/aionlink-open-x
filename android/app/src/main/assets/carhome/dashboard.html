@@ -324,6 +324,9 @@ body.rail-labels .eta-chip{ left:1292px; }
 .mc-zoom button{ width:64px; height:60px; display:flex; align-items:center; justify-content:center; color:var(--txt); font-size:30px; font-weight:700; line-height:1; }
 .mc-zoom button + button{ border-top:1px solid var(--line-soft); }
 .mc-zoom button.mc-center{ color:var(--acc-text); }
+/* Build 76: follow paused (map dragged/rotated) — the centre button
+   dims so the paused state is visible, not silent. */
+.mc-zoom button.mc-center.follow-off{ color:var(--dim); opacity:.55; }
 /* Basemap mode is a drop-down: a pill button showing the current
    mode, opening a small menu of the three modes. */
 .mc-dd{ position:relative; }
@@ -564,6 +567,16 @@ body.rail-labels .gnav-bottom{ left:324px; }
   background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
   box-shadow:0 18px 44px rgba(0,0,0,.55); }
 body.rail-labels .sub-screen{ left:324px; }
+/* Build 76 — ADiGO pill clearance (car screen only, body.in-car): the
+   car's own back/close pill floats top-left over the rail's first icons
+   and the screen titles. The rail icons start below it, sub-screens and
+   the Home search pill drop under it. Preview (phone/web) has no car
+   pill, so nothing moves there. */
+body.in-car .rail{ padding-top:168px; }
+body.rail-labels.in-car .rail{ padding-top:168px; }
+body.in-car .sub-screen{ top:120px; }
+body.in-car #searchPill{ top:120px; }
+body.in-car #maneuverCard{ top:222px; }
 /* Khmer UI font, self-hosted (Noto Sans Khmer, SIL Open Font License
    1.1 — see fonts/OFL.txt). Variable font: one 59 KB woff2 covers
    400–700 for the Khmer block only (unicode-range), so the car
@@ -2465,6 +2478,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
   /* ---------- PhoneBridge — same shape as the real dashboard ---------- */
   var nativeBridge = (typeof window !== "undefined" && window.AndroidBridge) ? window.AndroidBridge : null;
+  /* Build 76: on the car screen (native bridge, not the phone preview)
+     the dashboard clears the car's floating ADiGO pill — see the
+     body.in-car CSS. The web preview has no bridge and never moves. */
+  try{
+    var inCar = !!nativeBridge && !(nativeBridge.isPreview && nativeBridge.isPreview());
+    if(inCar && document.body) document.body.classList.add('in-car');
+  }catch(e){}
   window.PhoneBridge = {
     available: function(){ return !!nativeBridge; },
     getStatus: function(){
@@ -2613,6 +2633,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        and the app-settings opener for a declined audio permission — both
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
+    reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
        so they are always readable while a track is loaded — unlike the
@@ -3296,6 +3317,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     syncSettingsUI();
     saveSession();
     applyMapTheme();
+    /* Build 76: name the mode in diagnostics exports. */
+    if(window.PhoneBridge && PhoneBridge.reportDisplayMode)
+      PhoneBridge.reportDisplayMode(mode + ' (effective ' + effectiveTheme() + ')');
   }
   function applyDisplayTheme(){
     if(effectiveTheme()==='light') document.documentElement.setAttribute('data-theme', 'light');
@@ -4854,7 +4878,29 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      the camera and the page does not fight it. */
   var followMode=true;
   var navigating=false;
+  /* Build 76: follow used to pause silently on any map drag/rotate and
+     never resume, so the blue dot drove off-screen while driving (the
+     "lost dot"). Now the pause is visible (centre button dims) and
+     follow resumes by itself 15 s after the last map touch. */
+  var lastMapTouchAt=0;
+  function syncFollowButton(){
+    var b=$('mcCenter');
+    if(b) b.classList.toggle('follow-off', !followMode);
+  }
+  function pauseFollow(){
+    followMode=false;
+    lastMapTouchAt=Date.now();
+    syncFollowButton();
+  }
+  function followResumeDue(now){
+    return !followMode && !navigating && !!lastMapTouchAt &&
+      now-lastMapTouchAt > 15000 && !!currentFixLatLng();
+  }
   function followTick(){
+    if(mapReady && map && followResumeDue(Date.now())){
+      followMode=true;
+      syncFollowButton();
+    }
     if(!followMode || navigating || !mapReady || !map) return;
     var ll=currentFixLatLng();
     if(!ll) return;
@@ -4864,13 +4910,27 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       if(dLat+dLng > 0.0011){ map.easeTo({center:[ll[1], ll[0]], duration:500}); }
     }catch(e){}
   }
+  /* Build 76: a stale fix greys the dot instead of freezing it blue —
+     a frozen blue dot reads as "lost", a grey one reads as "old fix". */
+  var locDotStale=null;
+  function syncLocDotStale(ageMs){
+    var stale = (typeof ageMs==='number' && ageMs > 30000);
+    if(stale===locDotStale || !map || !map.getLayer) return;
+    if(!map.getLayer('nightmap-loc-dot')) return;
+    locDotStale=stale;
+    try{
+      map.setPaintProperty('nightmap-loc-dot', 'circle-color', stale ? '#9aa0a6' : GPS_BLUE);
+      map.setPaintProperty('nightmap-loc-halo', 'circle-color', stale ? '#9aa0a6' : GPS_BLUE);
+    }catch(e){}
+  }
   function updateLocMarker(){
-    var ll=currentFixLatLng();
-    if(!ll) return;
+    var loc=PhoneBridge.getLocation();
+    var ll=(loc && loc.hasFix!==false && loc.lat && loc.lng) ? [loc.lat, loc.lng] : null;
+    if(!ll){ syncLocDotStale(999999); return; }
+    syncLocDotStale(loc.fixAgeMs);
     setLocSource(ll[0], ll[1]);
     if(window.FerrostarNav && window.FerrostarNav.setLocation){
-      var loc=PhoneBridge.getLocation();
-      window.FerrostarNav.setLocation(ll[0], ll[1], loc && loc.speedKmh ? loc.speedKmh : 0);
+      window.FerrostarNav.setLocation(ll[0], ll[1], loc.speedKmh ? loc.speedKmh : 0);
     }
     followTick();
   }
@@ -4879,6 +4939,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function centerOnLocation(){
     if(!mapReady || !map) return;
     followMode=true;
+    syncFollowButton();
     var ll=currentFixLatLng();
     if(!ll) return;
     map.flyTo({center:[ll[1], ll[0]], zoom:Math.max(map.getZoom(), 15), duration:800});
@@ -5052,8 +5113,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        so the driver can look around; the centre button resumes it. (A
        programmatic move — follow's own easeTo, a flyTo — does not fire
        dragstart/rotatestart, so follow never pauses itself.) */
-    map.on('dragstart', function(){ followMode=false; });
-    map.on('rotatestart', function(){ followMode=false; });
+    map.on('dragstart', pauseFollow);
+    map.on('rotatestart', pauseFollow);
+    map.on('dragend', function(){ lastMapTouchAt=Date.now(); });
+    map.on('rotateend', function(){ lastMapTouchAt=Date.now(); });
     map.on('rotate', function(){
       try{ bearing=map.getBearing()||0; if(bearing>359.5) bearing=0; }catch(e){}
       syncNeedle();
@@ -7199,7 +7262,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     sessionSaved:function(){ try { return JSON.parse(localStorage.getItem('nightmap.session.v1')||'null'); } catch(e){ return null; } },
     saveSessionNow:saveSession,
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
-    followMode:function(){ return followMode; }, setFollowMode:function(v){ followMode=!!v; }, followTick:followTick,
+    followMode:function(){ return followMode; }, setFollowMode:function(v){ followMode=!!v; syncFollowButton(); }, followTick:followTick,
+    pauseFollow:pauseFollow, followResumeDue:followResumeDue,
+    setLastMapTouchAt:function(v){ lastMapTouchAt=v; },
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
     fitMode:function(){ return fitMode; }, setFitMode:setFitMode,

@@ -629,39 +629,58 @@ object YouTubeSession {
     fun canLoadMoreUpNext(): Boolean =
         !upNextExhausted && !loadingMoreUpNext && currentList.isNotEmpty()
 
+    /** Seeds whose details() already failed in this chain (build 76):
+     * never re-ask a dead seed on every scroll. Cleared with the chain. */
+    private val deadUpNextSeeds = mutableSetOf<String>()
+
     fun loadMoreUpNext(
         context: Context,
         autoPlayFirst: Boolean,
         onResult: (List<YtVideo>) -> Unit,
         onError: (String) -> Unit,
     ) {
-        val seed = currentList.lastOrNull()
-        if (seed == null || loadingMoreUpNext || upNextExhausted) {
-            onError(if (seed == null) "No list to extend" else "No more videos")
+        if (currentList.isEmpty() || loadingMoreUpNext || upNextExhausted) {
+            onError(if (currentList.isEmpty()) "No list to extend" else "No more videos")
             return
         }
         loadingMoreUpNext = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { dataSource.details(seed.id) } }
-                .onSuccess { details ->
-                    loadingMoreUpNext = false
-                    val fresh = appendFresh(currentList, rankedRelated(seed, details).videos)
-                    if (fresh.isEmpty()) {
-                        upNextExhausted = true
-                        onResult(emptyList())
-                    } else {
-                        currentList = currentList + fresh
-                        if (autoPlayFirst) playVideo(context, fresh.first()) {}
-                        onResult(fresh)
-                    }
-                    onStateChanged?.invoke()
-                }
-                .onFailure { e ->
-                    loadingMoreUpNext = false
-                    upNextLoadError = e.message ?: e.javaClass.simpleName
-                    onStateChanged?.invoke()
-                    onError(upNextLoadError!!)
-                }
+            // Build 76: walk back from the end of the list for a seed
+            // whose details() succeeds. Before, the seed was always the
+            // last item — when that was a made-for-kids video, details()
+            // threw UNPLAYABLE, the error was swallowed at the scroll
+            // handler, and suggestions never loaded more. Up to five
+            // seeds per attempt; failures are remembered for the chain.
+            val seeds = currentList.asReversed()
+                .filter { it.id !in deadUpNextSeeds }
+                .distinctBy { it.id }
+                .take(5)
+            var lastError: Throwable? = null
+            var loaded: Pair<YtVideo, YtDetails>? = null
+            for (seed in seeds) {
+                val result = runCatching { withContext(Dispatchers.IO) { dataSource.details(seed.id) } }
+                val details = result.getOrNull()
+                if (details != null) { loaded = seed to details; break }
+                deadUpNextSeeds += seed.id
+                lastError = result.exceptionOrNull()
+            }
+            loadingMoreUpNext = false
+            val (seed, details) = loaded ?: run {
+                upNextLoadError = lastError?.message ?: "No more videos"
+                onStateChanged?.invoke()
+                onError(upNextLoadError!!)
+                return@launch
+            }
+            val fresh = appendFresh(currentList, rankedRelated(seed, details).videos)
+            if (fresh.isEmpty()) {
+                upNextExhausted = true
+                onResult(emptyList())
+            } else {
+                currentList = currentList + fresh
+                if (autoPlayFirst) playVideo(context, fresh.first()) {}
+                onResult(fresh)
+            }
+            onStateChanged?.invoke()
         }
     }
 
@@ -680,6 +699,7 @@ object YouTubeSession {
         // list's exhaustion does not carry over.
         upNextExhausted = false
         upNextLoadError = null
+        deadUpNextSeeds.clear()
         // One source at a time (the same audio-focus rule as radio): a YouTube
         // video starting pauses the phone's own media, and the dashboard page
         // stops its radio stream when YouTube becomes the current source.

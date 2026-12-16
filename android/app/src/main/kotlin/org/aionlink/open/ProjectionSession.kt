@@ -86,7 +86,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     @Volatile private var localAddress: Inet4Address? = null
     @Volatile private var videoWidth = 0
     @Volatile private var videoHeight = 0
-    @Volatile private var savedMusicVolume: Int? = null
+    @Volatile private var savedVolumes: Map<Int, Int>? = null
     @Volatile private var uibcKey: ByteArray? = null
     @Volatile private var mediaStage = "IDLE"
     @Volatile private var sensorStage = "IDLE"
@@ -152,8 +152,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     /** The car opened AionLink: show the owner's apps once, then leave the phone wherever the owner takes it.
-     * Build 66: no more system-overlay car-buttons pill here — it lives in the dashboard view now
-     * (CarDashboardView.carButtonsPill); the old overlay could never be placed on the virtual display. */
+     * Build 76: no AionLink back/home pill anywhere — the car's own ADiGO
+     * pill does back/close, and the owner asked for ours removed. */
     private fun openLauncherOnce() {
         if (carDisplay != null || launcherOpened || !savings.launcher.value) return
         launcherOpened = true
@@ -183,7 +183,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             carDisplay?.let { car ->
                 when (input) {
                     is UibcEvent.Key -> car.key(input.keyCode)
-                    is UibcEvent.Touch -> input.pointers.firstOrNull()?.let { pointer ->
+                    is UibcEvent.Touch -> if (input.pointers.isNotEmpty()) {
                         // The car declares the frame its touch coordinates are in; record it for the
                         // diagnostics export and hand it to the Lite bridge, which rescales from that
                         // frame to the Android Auto display size. Fall back to the encoded frame when
@@ -193,7 +193,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         val frameHeight = input.height.takeIf { it > 0 } ?: videoHeight
                         mutableTouch.value = mutableTouch.value.copy(frameWidth = input.width, frameHeight = input.height)
                         if (!car.isExternalContent()) {
-                            car.touch(input.action, pointer.x.toFloat(), pointer.y.toFloat())
+                            // Build 76: all fingers, so pinch reaches the maps.
+                            car.touch(input.action, input.pointers)
                             mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
                         } else {
                             val sent = headunitBridge?.touch(input.action, input.pointers.map { it.id }.toIntArray(),
@@ -214,16 +215,21 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             when (input) {
                 is UibcEvent.Key -> service.key(input)
                 is UibcEvent.Touch -> {
-                    val pointer = input.pointers.firstOrNull() ?: return@post
+                    if (input.pointers.isEmpty()) return@post
                     // The car reports coordinates in the negotiated video frame; fall back to its stated size.
                     val width = videoWidth.takeIf { it > 0 } ?: input.width
                     val height = videoHeight.takeIf { it > 0 } ?: input.height
                     val metrics = android.util.DisplayMetrics()
                     @Suppress("DEPRECATION")
                     context.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
-                    val mapped = UibcMapper.map(pointer.x, pointer.y, width, height, metrics.widthPixels, metrics.heightPixels)
-                    if (mapped == null) { mutableTouch.value = mutableTouch.value.copy(outside = mutableTouch.value.outside + 1); return@post }
-                    service.touch(input.action, mapped.first, mapped.second)
+                    // Build 76: map every finger (pinch in mirror too); a
+                    // finger outside the image is dropped, not fatal.
+                    val mapped = input.pointers.mapNotNull { p ->
+                        UibcMapper.map(p.x, p.y, width, height, metrics.widthPixels, metrics.heightPixels)
+                            ?.let { Triple(p.id, it.first, it.second) }
+                    }
+                    if (mapped.isEmpty()) { mutableTouch.value = mutableTouch.value.copy(outside = mutableTouch.value.outside + 1); return@post }
+                    service.touchMulti(input.action, mapped)
                     mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
                 }
             }
@@ -268,33 +274,44 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         else "Select OpenHeadunit Lite before connecting and wait for video to start"
     }
 
-    /** Session-scoped auto-mute (build 55): dashboard and mirror sessions play on the car,
-     * so the phone speaker is muted while the session runs and the media volume is restored
-     * when it ends. Lite is excluded — the phone is already silent there. The saved volume
-     * is only taken once per session, so a second PLAY cannot overwrite it with 0. */
+    /**
+     * Session-scoped complete mute (build 76). Mirror and Lite play on
+     * the car, so the phone itself goes silent: media, notification,
+     * ring and system streams to zero, restored when the session ends.
+     * Before, only the media stream was muted and notification/ring
+     * sounds still came out of the phone ("not muted completely").
+     * Alarm and voice-call streams are never touched — alarms must
+     * still ring and calls route to the car. The dashboard never calls
+     * this (Bluetooth sound follows the phone volume). Saved levels are
+     * taken once per session, so a second PLAY cannot overwrite them
+     * with 0, and persisted synchronously so a death right after the
+     * mute still restores on the next start (PhoneSavings).
+     */
+    private val mutedStreams = listOf(
+        AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_RING, AudioManager.STREAM_SYSTEM,
+    )
+
     private fun mutePhoneForSession() {
-        if (savedMusicVolume != null) return
+        if (savedVolumes != null) return
         if (!quality.mutePhoneWhenConnected.value) return
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val saved = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        savedMusicVolume = saved
-        // Build 73: saved synchronously — a death right after the mute
-        // must still find the original volume (PhoneSavings restores it
-        // on the next start, like brightness and rotation).
-        savings.saveMusicVolume(saved)
+        val saved = mutedStreams.associateWith { audio.getStreamVolume(it) }
+        savedVolumes = saved
+        savings.saveMutedVolumes(saved)
         mutablePhoneMuted.value = true
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-        event("Phone media volume muted for the car session (restored when it ends)")
+        mutedStreams.forEach { audio.setStreamVolume(it, 0, 0) }
+        event("Phone muted completely for the car session (media/notification/ring/system; restored when it ends)")
     }
 
     private fun restorePhoneVolume() {
-        val saved = savedMusicVolume ?: return
-        savedMusicVolume = null
-        savings.clearSavedMusicVolume()
+        val saved = savedVolumes ?: return
+        savedVolumes = null
+        savings.clearSavedMutedVolumes()
         mutablePhoneMuted.value = false
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0)
-        event("Phone media volume restored to $saved")
+        saved.forEach { (stream, level) -> audio.setStreamVolume(stream, level, 0) }
+        event("Phone volumes restored")
     }
 
     private fun play(play: WfdPlay) {
@@ -313,7 +330,12 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // Open Headunit hands its decoded sound to AionLink through the bridge: no capture or permission needed,
             // and the phone speaker stays silent. Other sources use playback capture when it was prepared.
             val audioFromBridge = externalHeadunit && play.audioCodec == WfdFormats.AAC_48K_STEREO
-            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (audioPermitted && granted != null))
+            // Build 76: dashboard sound is Bluetooth — playback capture runs
+            // only in mirror, even if a stale grant from a mirror session is
+            // lying around. The streamer stays audio-capable exactly as in
+            // the proven grant-less dashboard path (silent AAC PID, no
+            // frames); only the capture and the phone mute go away.
+            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (!carMode && audioPermitted && granted != null))
             // Build 66: the phone is muted only when AionLink capture audio will
             // actually flow. The old code muted whenever the stream started, so
             // a grant-less dashboard session muted the phone while the car fell
@@ -321,7 +343,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // volume, so the car was silent too. That, not just the missing
             // capture, was the "connected but no sound" on reconnect. Mirror
             // keeps muting whenever its stream starts, as before.
-            if (shouldMutePhone(carMode, withAudio, audioFromBridge)) mutePhoneForSession()
+            if (shouldMutePhone(quality.mode())) mutePhoneForSession()
             val send: (ByteArray) -> Unit = play.rtpTcp?.let { tcpSender(it) } ?: run {
                 val socket = DatagramSocket(null).apply { reuseAddress = true }
                 try { socket.bind(InetSocketAddress(local, WfdSource.RTP_SERVER_PORT)) }
@@ -346,6 +368,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
                 withAudio -> "AAC"
                 play.audioCodec == null -> "RECEPTOR_SIN_AUDIO"
+                // Build 76: dashboard sound is Bluetooth, grant or no grant.
+                carMode -> "POR_BLUETOOTH_DEL_COCHE"
                 !audioPermitted -> "SIN_PERMISO_AUDIO"
                 granted == null -> "POR_BLUETOOTH_DEL_COCHE"
                 else -> "LPCM_NO_IMPLEMENTADO"
@@ -401,14 +425,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
                 }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value }).also { audioCapture = it; it.start() }
             } catch (error: Exception) { mutableStream.value = mutableStream.value.copy(audio = "START_${error.javaClass.simpleName}") }
-            // Build 66: the grant can land after PLAY (the owner answers the
-            // one-tap request while the stream is already running, or the app
-            // was in the background when the car connected). Remember the
-            // streamer so onCaptureGranted() can start capture audio into it;
-            // the video is already flowing, the sound joins when the grant
-            // arrives. Only when the stream could use capture audio at all.
-            if (carMode && granted == null && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
-                pendingAudioStreamer = streamer
+            // Build 76: no pending late-grant audio. That path existed for
+            // the dashboard's capture sound; dashboard sound is Bluetooth
+            // now and mirror PLAY without a grant never starts a stream, so
+            // onCaptureGranted() has nothing to join. pendingAudioStreamer
+            // stays null and the call is a no-op.
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }

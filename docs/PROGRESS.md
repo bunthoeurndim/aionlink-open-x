@@ -3823,6 +3823,59 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.76-research — 2026-12-16
+
+Diez arreglos del informe de prueba de la build 75 (2026-12-12) y de la foto/notas de Naomi del 2026-12-16. Plan presentado y aprobado por ella (elección: sonido Bluetooth en Dashboard).
+
+### 1. Sonido Bluetooth en Dashboard — nunca pide compartir pantalla
+
+`captureNeeded(DASHBOARD)` pasa a `false`: la puerta share-then-connect y el aviso de autenticación ya no se disparan en Dashboard (el diálogo repetido en cada reconexión era solo para el audio por captura). En `ProjectionSession.play` la captura de audio solo corre en Mirror (`!carMode`), aunque quede un grant viejo de una sesión Mirror; el streamer sigue capaz de AAC como en la ruta probada sin grant (PID silencioso, sin frames) y el teléfono no se silencia en Dashboard (el Bluetooth sigue el volumen del teléfono — lección de la build 66). La ruta de grant tardío (`pendingAudioStreamer`) queda muerta y `onCaptureGranted` es no-op. Etiqueta de audio en Dashboard: `POR_BLUETOOTH_DEL_COCHE` siempre.
+
+### 2. Sin píldora de AionLink; el dashboard se aparta de la píldora ADiGO
+
+La foto del 2026-12-16 mostró dos píldoras: arriba a la izquierda `[✕|←]` es del propio coche (ADiGO la dibuja sobre toda proyección) y a la derecha `[←|⌂|✕]` era `carButtonsPill`. Se elimina la nuestra (propiedad, `addView`, referencias en fullscreen/release, comentario en ProjectionSession) y la página despeja la del coche solo en la pantalla del coche (`body.in-car` cuando hay bridge nativo y no es preview): rail `padding-top:168px`, `.sub-screen` y `#searchPill` a `top:120px`, `#maneuverCard` a `top:222px`. Preview de teléfono/web sin cambios.
+
+### 3. Nombres de tiendas y edificios (POI) en el mapa Home
+
+`style.json`/`style-light.json` no tenían capa POI (solo lugares/vías/agua); las teselas OpenFreeMap sí traen `poi` (name/class/subclass/rank, verificado por TileJSON el 2026-12-16). Dos capas de texto antes de `place_other`: `poi-major` (z13+, rank<=3, 13px) y `poi` (z15+, rank>3, 12px), nombre latino + jemer como las etiquetas de lugar, sin mayúsculas, `symbol-sort-key` por rank. Ambos estilos quedan con 50 capas e ids idénticos.
+
+### 4. Zoom con dos dedos (pinch) en Home y GNav
+
+El coche siempre envió todos los dedos por UIBC (trackID + x/y, acciones Android) y Lite los reenviaba todos, pero la inyección del dashboard sintetizaba MotionEvents de un solo puntero y el espejo seguía solo el primer dedo. Ahora: `CarModeDisplay.touch(action, pointers)` sintetiza un MotionEvent multipuntero real (pinch en vivo en Home y GNav; un dedo que se levanta y el coche omite se añade en su última posición); `TouchPolicy.touchEventAction` (puro, con tests) decide la acción e infiere el índice cuando el coche no lo codifica. En Mirror, `TouchInjectionService.touchMulti` sigue cada dedo como un trazo y despacha el gesto completo al levantar el último (la accesibilidad no puede transmitir en vivo).
+
+### 5. Punto azul: follow se reanuda solo y el fix viejo se ve gris
+
+`followMode` se pausaba en silencio con cualquier arrastre/rotación y nunca volvía: el punto salía de pantalla conduciendo. Ahora la pausa se ve (botón de centrar atenuado, clase `follow-off`), `followResumeDue` reanuda a los 15 s del último toque del mapa con fix vivo, y un fix de más de 30 s pinta el punto gris (`syncLocDotStale` con `fixAgeMs`) en vez de congelarlo azul.
+
+### 6. Vídeos para niños: tercer cliente (ANDROID) y registro de resultados
+
+Cadena extractor → WEB → ANDROID en `streams()` y `details()`. El cliente ANDROID se construye mutando un `ofWebClient()` con campos de dispositivo (Pixel 7/Android 11/SDK 30, versión 20.10.38, cabeceras X-YouTube-Client-Name 3), visitorData prestado de un cliente WEB y tolerado ausente — la forma que la sonda del sandbox compiló. Límite honesto: desde el sandbox ese cliente dio HTTP 400 en todo vídeo; solo el teléfono de Naomi lo puede probar. Cada resultado se registra en `FallbackLog` (20 líneas) y sale en la exportación de diagnóstico.
+
+### 7. Sugerencias: la semilla camina hacia atrás
+
+`loadMoreUpNext` sembraba siempre con el último ítem; si era un vídeo para niños, `details()` lanzaba UNPLAYABLE y el error se tragaba en el handler de scroll. Ahora prueba hasta cinco semillas desde el final, recuerda las muertas para la cadena (`deadUpNextSeeds`, se limpia al cambiar de vídeo) y el error final sí se muestra.
+
+### 8. Cola del teléfono: la caminata sigue su propia posición
+
+`stepQueueTo` re-derivaba la fila inicial en cada iteración (sesión o pista de la página); cuando la sesión no decía su fila, la verificación se derrotaba y la caminata abortaba tras el primer paso. Ahora la posición se sigue internamente: una fila reportada manda, una sesión que reporta y no se mueve termina honesta, una sesión muda se camina contando pasos con espera de asentamiento. Resultado registrado en `FallbackLog`.
+
+### 9. Teléfono silenciado por completo en Mirror y Lite; modo bloqueado conectado
+
+`shouldMutePhone(mode)`: Mirror y Lite silencian media/notificación/timbre/sistema a cero (alarma y llamadas nunca), restaurados al desconectar y persistidos sincrónicamente (`PhoneSavings.saveMutedVolumes`, mapa stream:nivel; la clave antigua de la build 73 se sigue honrando al restaurar). Dashboard nunca silencia. Además, mientras hay conexión (o conectando) los otros modos quedan deshabilitados en la UI y `switchProjectionMode` lo respalda con guarda; `restartStreamForModeSwitch` queda sin uso.
+
+### 10. Diagnóstico que se identifica solo
+
+La exportación añade: estado de ubicación (interruptor, proveedores GPS/red, último `hasFix/fixAgeMs/provider` del bridge), último error de música local + pista actual, modo de pantalla reportado por la página (`reportDisplayMode`) y el `FallbackLog` completo.
+
+### Verificación local (2026-12-16)
+
+- JVM: **228/228 en verde local** (224 de la build 75 + 4 nuevas en `TouchPolicyTest.kt`; expectativas de `CapturePolicyTest`/`Build71Test` actualizadas al nuevo contrato). `~/workspace/run76.sh`, salidas bajo `~/workspace/.yt-localtest/build76`. Dos fallos reales cazados y arreglados en el camino: el índice codificado 0 se confundía con «sin índice» en `touchEventAction`.
+- jsdom: arnés nuevo `~/workspace/jsdom-test-76/build76-smoke.js` **21/21** (in-car solo en coche, rail despeja la píldora, preview/web intactos, modo reportado, pausa de follow visible y reanudación debida, capas POI en ambos estilos, píldora eliminada). Regresiones contra la página de la 76: build 71 **25/25**, build 72 **42/42**, build 74 **27/27**, build 75 **37/37** (su aserción de 48 capas actualizada a 50 por las capas POI).
+- Hosts (compilación en sandbox): errores preexistentes por módulos ausentes del classpath (Compose, SurfaceRelay, R); ningún error en los símbolos nuevos. CI es la prueba definitiva.
+- Versión 75 → 76 (`0.42.0.76-research`); CHANGELOG.md con entrada 0.42.0.76; esta sección. `android/gradlew.bat` restaurado (artefacto de fin de línea, nunca se commitea).
+
+Límites conocidos (prueba de Naomi en el coche): el cliente ANDROID para vídeos de niños no está verificado desde el sandbox; el pinch depende de que el coche reporte trackIDs estables; la capa azul clara no se reprodujo en la foto del 2026-12-16 (el diagnóstico nuevo la identificará si vuelve); la música local sigue sin canción identificada (el error nuevo en la exportación la nombrará); el sonido Dashboard exige el Bluetooth del teléfono emparejado como media con el coche.
+
 ## 0.42.0.75-research — 2026-12-06
 
 Modo de pantalla (Light / Dark / System) para el car dashboard, en Settings (reemplaza el interruptor muerto «Day skin»).

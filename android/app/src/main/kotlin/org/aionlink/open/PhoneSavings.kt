@@ -25,6 +25,7 @@ class PhoneSavings(private val context: Context, private val event: (String) -> 
         const val KEY_SAVED_AUTO_ROTATE = "saved_auto_rotate"
         const val KEY_SAVED_ROTATION = "saved_rotation"
         const val KEY_SAVED_MUSIC_VOLUME = "saved_music_volume"
+        const val KEY_SAVED_MUTED_VOLUMES = "saved_muted_volumes"
     }
     private val preferences = context.getSharedPreferences("aionlink_savings", Context.MODE_PRIVATE)
     private val resolver get() = context.contentResolver
@@ -52,25 +53,43 @@ class PhoneSavings(private val context: Context, private val event: (String) -> 
         restoreMusicVolume()
     }
 
-    /** Build 73: the phone media volume a car session muted, saved
-     * synchronously so a death right after the mute still finds the
-     * original value. Cleared when the session restores it. */
-    @Synchronized fun saveMusicVolume(level: Int) {
-        preferences.edit().putInt(KEY_SAVED_MUSIC_VOLUME, level).commit()
+    /** Build 76: the phone volumes a car session muted (stream to
+     * level, "stream:level,..."), saved synchronously so a death right
+     * after the mute still finds the originals. Cleared when the
+     * session restores them. The build-73 single media-volume key is
+     * still honoured on restore, for a session interrupted under the
+     * older build. */
+    @Synchronized fun saveMutedVolumes(levels: Map<Int, Int>) {
+        val encoded = levels.entries.joinToString(",") { "${it.key}:${it.value}" }
+        preferences.edit().putString(KEY_SAVED_MUTED_VOLUMES, encoded).commit()
     }
 
-    @Synchronized fun clearSavedMusicVolume() {
-        preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
+    @Synchronized fun clearSavedMutedVolumes() {
+        preferences.edit().remove(KEY_SAVED_MUTED_VOLUMES).apply()
     }
 
     private fun restoreMusicVolume() {
-        if (!preferences.contains(KEY_SAVED_MUSIC_VOLUME)) return
         try {
             val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return
-            val saved = preferences.getInt(KEY_SAVED_MUSIC_VOLUME, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
-            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, saved, 0)
-            preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
-            event("Phone media volume restored after an interrupted session")
+            var restored = false
+            preferences.getString(KEY_SAVED_MUTED_VOLUMES, null)?.let { encoded ->
+                encoded.split(",").forEach { pair ->
+                    val parts = pair.split(":")
+                    val stream = parts.getOrNull(0)?.toIntOrNull()
+                    val level = parts.getOrNull(1)?.toIntOrNull()
+                    if (stream != null && level != null) {
+                        audio.setStreamVolume(stream, level, 0); restored = true
+                    }
+                }
+                preferences.edit().remove(KEY_SAVED_MUTED_VOLUMES).apply()
+            }
+            if (preferences.contains(KEY_SAVED_MUSIC_VOLUME)) {
+                val saved = preferences.getInt(KEY_SAVED_MUSIC_VOLUME, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+                audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, saved, 0)
+                preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
+                restored = true
+            }
+            if (restored) event("Phone volumes restored after an interrupted session")
         } catch (_: Exception) { }
     }
 

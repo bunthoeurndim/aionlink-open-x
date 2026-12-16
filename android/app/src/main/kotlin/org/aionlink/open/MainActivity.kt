@@ -459,14 +459,17 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /** One choice for the projection mode. Before PLAY it applies to the upcoming video; while streaming
-     * it stops the picture and the new mode applies when the car next sends PLAY. Never needs a new PIN. */
+    /** One choice for the projection mode (build 76: locked while
+     * connected — the other modes stay disabled until disconnect, by
+     * the owner's rule; the UI disables them and this guard backs it). */
     fun switchProjectionMode(mode: ProjectionMode) {
         if (projection.quality.mode() == mode) return
-        val wasActive = projection.active
+        if (projection.active) {
+            event("Mode is locked while connected (${projection.quality.mode().name}); disconnect to switch")
+            return
+        }
         projection.quality.setMode(mode)
-        if (wasActive) projection.restartStreamForModeSwitch()
-        else event("Projection mode set to ${mode.name}; applies to the next connection")
+        event("Projection mode set to ${mode.name}; applies to the next connection")
     }
     private val pendingAutoPin = PendingAuthCode()
     /** QUICK reconnect state for the current attempt only; the peer record itself lives in
@@ -1018,6 +1021,19 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         // pill saw and which source it picked, for the YouTube-pill report.
         appendLine("Home pill decisions (latest last):\n${DashboardBridge.pillDiagnostics.ifEmpty { "none recorded" }}")
         appendLine("Dashboard: web; GPS speed=${if (getApplication<android.app.Application>().checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) "allowed" else "not allowed — gauge shows --"}; navigation=Ferrostar live (Valhalla demo server, no key)")
+        // Build 76: GPS fix state, local-music error, display mode and
+        // the fallback log — the blue-dot, blue-layer, local-song and
+        // kids-video reports must identify themselves in the export.
+        val locationManager = getApplication<android.app.Application>()
+            .getSystemService(android.location.LocationManager::class.java)
+        appendLine("Location: toggle=${locationManager?.isLocationEnabled}; " +
+            "gpsProvider=${locationManager?.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)}; " +
+            "networkProvider=${locationManager?.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)}; " +
+            "bridge=${DashboardBridge.locationDiagnostics}")
+        appendLine("Local music: track=${LocalMusicPlayer.currentTrack?.title ?: "none"}; " +
+            "lastError=${LocalMusicPlayer.lastError.ifEmpty { "none" }}")
+        appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
+        appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
         appendLine("Auto-reconnect: ${if (reconnecting) "attempt $reconnectAttempts of $maxReconnectAttempts after a drop" else "idle"}")
@@ -1466,13 +1482,16 @@ class MainActivity : ComponentActivity() {
                     externalHeadunit -> ProjectionMode.LITE
                     else -> ProjectionMode.DASHBOARD
                 }
+                // Build 76: while connected (or connecting) the other
+                // modes are disabled until disconnect.
+                val modeLocked = streaming || connecting
                 listOf(ProjectionMode.MIRROR to "Mirror", ProjectionMode.DASHBOARD to "Dashboard", ProjectionMode.LITE to "Lite").forEach { (mode, label) ->
                     if (mode == currentMode) Button(onClick = { }, modifier = Modifier.weight(1f)) { Text(label) }
-                    else OutlinedButton(onClick = { model.switchProjectionMode(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    else OutlinedButton(onClick = { model.switchProjectionMode(mode) }, enabled = !modeLocked, modifier = Modifier.weight(1f)) { Text(label) }
                 }
             }
             Text("Mirror shows the phone screen; Dashboard is AionLink's panel; Lite is Android Auto. " +
-                "This is the default for the next connection; while connected it switches the picture.",
+                "This is the default for the next connection; while connected the mode is locked until you disconnect.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (streaming || connecting) {
                 Button(onClick = model::stop, modifier = Modifier.fillMaxWidth().height(56.dp),

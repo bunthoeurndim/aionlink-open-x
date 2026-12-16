@@ -14,10 +14,11 @@ package org.aionlink.open
 fun captureNeeded(mode: ProjectionMode, hasGrant: Boolean, audioPermitted: Boolean): Boolean = when {
     hasGrant -> false
     mode == ProjectionMode.MIRROR -> true
-    // Dashboard video needs no grant, but its AionLink audio is playback
-    // capture, which needs one — and the RECORD_AUDIO permission, without
-    // which asking would be pointless.
-    mode == ProjectionMode.DASHBOARD -> audioPermitted
+    // Build 76: dashboard sound is Bluetooth, by the owner's choice — the
+    // dashboard never asks for a share grant. (Before, its AionLink audio
+    // was playback capture, which needed a fresh grant on every reconnect;
+    // the repeated dialog was the complaint.) Mirror keeps capture audio.
+    mode == ProjectionMode.DASHBOARD -> false
     // LITE: the sound comes from the Open Headunit bridge, no capture.
     else -> false
 }
@@ -41,14 +42,13 @@ fun streamerAudioRequested(audioCodecIsAac: Boolean, audioPermitted: Boolean, au
     audioCodecIsAac && (audioFromBridge || audioPermitted)
 
 /**
- * Mirror mutes whenever its stream starts, as before. Car mode mutes only
- * when AionLink capture audio will actually flow: muting a grant-less
- * dashboard session silenced the car too, because its Bluetooth audio
- * follows the phone's media volume — that was the "connected but no sound"
- * on reconnect, not just missing capture audio.
+ * Build 76: mirror and Lite mute the phone completely (every stream but
+ * alarm and voice call — see ProjectionSession.mutePhoneForSession);
+ * the dashboard never mutes, because its sound is Bluetooth and
+ * Bluetooth follows the phone's media volume — muting it would silence
+ * the car too (the build-66 "connected but no sound" lesson).
  */
-fun shouldMutePhone(carMode: Boolean, withAudio: Boolean, audioFromBridge: Boolean): Boolean =
-    if (!carMode) true else withAudio && !audioFromBridge
+fun shouldMutePhone(mode: ProjectionMode): Boolean = mode != ProjectionMode.DASHBOARD
 
 /**
  * Build 71, issue 3 — the Wi-Fi gate before a car connection. Connecting

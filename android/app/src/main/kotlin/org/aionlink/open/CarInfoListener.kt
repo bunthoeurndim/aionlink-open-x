@@ -181,51 +181,71 @@ class CarInfoListener : NotificationListenerService() {
         }
 
         /**
-         * Walk the queue with Next/Prev until the tapped row is current. Each step
-         * is verified against the session's live active row: after issuing a skip
-         * the walk WAITS for the active row to change (polling up to ~800 ms —
-         * YT Music updates its session asynchronously, and the old fixed
-         * 150 ms settle was shorter than that update, so steps were issued
-         * against a stale row and the walk ran out) and only then counts the
-         * step; a step that never lands ends the walk honestly. The start row
-         * comes from the session when it says, else from the page's hint
-         * ([resolveQueueStart]); the target is re-located by queue id every
-         * step (a live queue can shift under us). Runs on the bridge thread
-         * (not the UI thread), so the waits cannot ANR the app.
+         * Walk the queue with Next/Prev until the tapped row is current.
+         * Build 76: the walk TRACKS ITS OWN POSITION. Before, every
+         * iteration re-derived the start row from the session or the
+         * page's hint; when the session would not say its row (YT Music
+         * often reports neither an active queue id nor a recognisable
+         * media id), the start was the stale hint every time, the
+         * row-change verification was defeated, and the final check
+         * failed even when the phone had reached the target — the first
+         * step landed, the walk aborted, and the tap ended in a toast.
+         * Now: position starts from the session/hint once; a reported
+         * row is adopted as truth; a session that never reports rows is
+         * walked blind by counting steps with a settle delay; a session
+         * that does report but does not move ends the walk honestly.
+         * The target is re-located by queue id every step (a live queue
+         * can shift under us). Runs on the bridge thread, so the waits
+         * cannot ANR the app. Outcome logged for diagnostics.
          */
         private fun stepQueueTo(c: MediaController, targetIndex: Int, currentHint: Int): Boolean {
             var items = c.queue ?: return false
             if (targetIndex !in items.indices) return false
             val targetQueueId = items[targetIndex].queueId
+            var position = resolveQueueStart(currentQueueIndex(c), currentHint) ?: run {
+                FallbackLog.add("queue walk: no start row (hint=$currentHint)")
+                return false
+            }
+            val sessionReportsRow = currentQueueIndex(c) != null
             var steps = 0
             while (steps < MAX_QUEUE_STEPS) {
                 items = c.queue ?: return false
                 val target = items.indexOfFirst { it.queueId == targetQueueId }
                 if (target < 0) return false
-                val start = resolveQueueStart(currentQueueIndex(c), currentHint) ?: return false
-                if (start == target) return true
-                val plan = queueStepPlan(c.playbackState?.actions ?: 0L, start, target) ?: return false
-                if (plan.first == QueueStep.NEXT) c.transportControls.skipToNext()
-                else c.transportControls.skipToPrevious()
-                // Wait for the step to land: the active row must move off
-                // `start` (toward the target) before the next step is issued.
-                if (!waitForRowChange(c, start)) return false
+                if (position == target) {
+                    FallbackLog.add("queue walk: reached row $target in $steps steps (reports=$sessionReportsRow)")
+                    return true
+                }
+                val plan = queueStepPlan(c.playbackState?.actions ?: 0L, position, target) ?: return false
+                val dir = if (plan.first == QueueStep.NEXT) 1 else -1
+                if (dir > 0) c.transportControls.skipToNext() else c.transportControls.skipToPrevious()
+                // Wait for the step to land. A reported row is truth; no
+                // report from a reporting session means the step failed;
+                // a silent session is trusted after a settle delay.
+                val before = position
+                var landed: Int? = null
+                repeat(8) {
+                    if (landed == null) {
+                        try { Thread.sleep(100) } catch (_: InterruptedException) { return false }
+                        val now = currentQueueIndex(c)
+                        if (now != null && now != before) landed = now
+                    }
+                }
+                position = when {
+                    landed != null -> landed!!
+                    sessionReportsRow -> {
+                        FallbackLog.add("queue walk: step from $before never landed (target $target)")
+                        return false
+                    }
+                    else -> before + dir
+                }
                 steps++
             }
             items = c.queue ?: return false
             val target = items.indexOfFirst { it.queueId == targetQueueId }
-            if (target < 0) return false
-            return resolveQueueStart(currentQueueIndex(c), currentHint) == target
-        }
-
-        /** Poll (100 ms, up to ~800 ms) until the session's active row leaves [from]. */
-        private fun waitForRowChange(c: MediaController, from: Int): Boolean {
-            repeat(8) {
-                try { Thread.sleep(100) } catch (_: InterruptedException) { return false }
-                val now = currentQueueIndex(c)
-                if (now != null && now != from) return true
-            }
-            return false
+            val ok = target >= 0 && (position == target || currentQueueIndex(c) == target)
+            FallbackLog.add("queue walk: ended position=$position target=$target ok=$ok")
+            return ok
         }
 
         /**

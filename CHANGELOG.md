@@ -1,5 +1,21 @@
 # Changes
 
+## 0.42.0.76-research — 2026-12-16
+
+Ten fixes from Naomi's build-75 test report and her 2026-12-16 photo/notes:
+
+- Dashboard sound is Bluetooth now (her choice): the dashboard never asks for the screen-share dialog on reconnect — that ask was only for capture audio. Mirror still asks (it needs the grant for video + sound); Lite never did. Pair the phone's Bluetooth media to the car for dashboard sound.
+- AionLink's back/home pill is removed — the car's own ADiGO pill already does back/close. The dashboard moves clear of the ADiGO pill on the car screen: rail icons start below it, sub-screens and the Home search pill drop under it. Phone/web preview unchanged.
+- Shop and building names on the Home map: POI labels (shops, restaurants, places) added to both map styles, zoom-gated — major places from z13, everything named from z15, Latin + Khmer names like the place labels.
+- Two-finger zoom works: the car always sent both fingers, but the dashboard injection forwarded only the first. All pointers now reach the dashboard as real multi-touch (live pinch on the Home map and GNav); mirror replays a pinch as a two-stroke gesture when the last finger lifts.
+- Blue dot no longer gets lost while driving: follow used to pause silently on any map drag/rotate and never resume. The pause is now visible (centre button dims) and follow resumes by itself 15 s after the last map touch. A stale GPS fix greys the dot instead of freezing it blue.
+- Kids videos get a third chance: extractor, then WEB, then the ANDROID client. Every fallback outcome is logged to the diagnostics export, so the next test shows which client refused and how. Honest limit: the ANDROID client could not be verified from the sandbox (HTTP 400 on every video from this egress); her phone decides.
+- Suggestions load more: the load-more seed walks back through the list for a video whose details load (a made-for-kids last item used to kill it silently), and dead seeds are remembered for the chain.
+- Phone-queue tap: the Next/Prev walk tracks its own position instead of re-deriving it from a session that won't say its row — the first step used to land and the walk still aborted with a toast.
+- Phone muted completely in Mirror and Lite: media, notification, ring and system streams to zero (alarm and calls untouched), restored on disconnect, crash-safe. The dashboard never mutes — Bluetooth sound follows the phone volume.
+- Mode locked while connected: the other projection modes are disabled until disconnect.
+- Diagnostics identify themselves: GPS fix state (toggle, providers, fix age), local-music last error + current track, dashboard display mode, and the fallback log join the export.
+
 ## 0.42.0.75-research — 2026-12-06
 
 Display mode for the car dashboard — Light / Dark / System, in Settings (replacing the dead Day skin toggle):

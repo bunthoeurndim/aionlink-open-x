@@ -86,6 +86,11 @@ class DashboardBridge(
          * show exactly which source the pill picked and why. */
         @Volatile var pillDiagnostics: String = ""
         private val pillLogEntries = ArrayDeque<String>()
+        /** Build 76: last location answer + display mode the page
+         * reported, for the diagnostics export (blue-dot / blue-layer
+         * reports must identify themselves next time). */
+        @Volatile var locationDiagnostics: String = "no dashboard poll yet"
+        @Volatile var displayModeDiagnostics: String = "not reported"
     }
 
     private val appContext = context.applicationContext
@@ -247,10 +252,13 @@ class DashboardBridge(
             kotlin.math.abs(fix.lat - 11.55) < 0.5 && kotlin.math.abs(fix.lng - 104.92) < 0.5 -> "Phnom Penh"
             else -> "On the road"
         }
+        val ageMs = fixAgeMs(fix?.timeMs, System.currentTimeMillis())
+        locationDiagnostics = "hasFix=${fix != null}; fixAgeMs=$ageMs; " +
+            "provider=${if (fix == null) "none" else if (fix.fromGps) "gps" else "network"}; speedKmh=$speedKmh"
         return locationJson(
             fix?.lat ?: 0.0, fix?.lng ?: 0.0, speedKmh, place,
             hasFix = fix != null,
-            fixAgeMs = fixAgeMs(fix?.timeMs, System.currentTimeMillis()),
+            fixAgeMs = ageMs,
         )
     }
 
@@ -722,6 +730,13 @@ class DashboardBridge(
      * the diagnostics export was taken. The diagnostics export
      * carries them.
      */
+    /** Build 76: the page reports its display mode (light/dark/system
+     * + effective theme) so a diagnostics export names it. */
+    @JavascriptInterface
+    fun reportDisplayMode(mode: String) {
+        displayModeDiagnostics = mode.take(40)
+    }
+
     @JavascriptInterface
     fun pillLog(json: String) {
         synchronized(pillLogEntries) {

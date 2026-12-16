@@ -1771,6 +1771,150 @@
       "type": "line"
     },
     {
+      "id": "poi",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "poi",
+      "minzoom": 15,
+      "filter": [
+        "all",
+        [
+          "has",
+          "name"
+        ],
+        [
+          ">",
+          [
+            "get",
+            "rank"
+          ],
+          3
+        ]
+      ],
+      "layout": {
+        "text-anchor": "center",
+        "text-field": [
+          "case",
+          [
+            "has",
+            "name:nonlatin"
+          ],
+          [
+            "concat",
+            [
+              "get",
+              "name:latin"
+            ],
+            "\n",
+            [
+              "get",
+              "name:nonlatin"
+            ]
+          ],
+          [
+            "coalesce",
+            [
+              "get",
+              "name_en"
+            ],
+            [
+              "get",
+              "name"
+            ]
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-justify": "center",
+        "text-max-width": 9,
+        "text-padding": 2,
+        "text-size": 12,
+        "symbol-sort-key": [
+          "get",
+          "rank"
+        ]
+      },
+      "paint": {
+        "text-color": "#d8dbd2",
+        "text-halo-blur": 1,
+        "text-halo-color": "rgba(0,0,0,0.7)",
+        "text-halo-width": 1
+      }
+    },
+    {
+      "id": "poi-major",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "poi",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "has",
+          "name"
+        ],
+        [
+          "<=",
+          [
+            "get",
+            "rank"
+          ],
+          3
+        ]
+      ],
+      "layout": {
+        "text-anchor": "center",
+        "text-field": [
+          "case",
+          [
+            "has",
+            "name:nonlatin"
+          ],
+          [
+            "concat",
+            [
+              "get",
+              "name:latin"
+            ],
+            "\n",
+            [
+              "get",
+              "name:nonlatin"
+            ]
+          ],
+          [
+            "coalesce",
+            [
+              "get",
+              "name_en"
+            ],
+            [
+              "get",
+              "name"
+            ]
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-justify": "center",
+        "text-max-width": 9,
+        "text-padding": 2,
+        "text-size": 13,
+        "symbol-sort-key": [
+          "get",
+          "rank"
+        ]
+      },
+      "paint": {
+        "text-color": "#d8dbd2",
+        "text-halo-blur": 1,
+        "text-halo-color": "rgba(0,0,0,0.7)",
+        "text-halo-width": 1
+      }
+    },
+    {
       "filter": [
         "all",
         [
@@ -2693,10 +2837,10 @@
   "metadata": {
     "accent_route_green": "#2fbf9a",
     "base": "OpenFreeMap dark style, fetched 2026-11-28 from https://tiles.openfreemap.org/styles/dark",
-    "customized_for": "drive-dashboard \u2014 Night Map Home (GAC Aion i60 car dashboard)",
+    "customized_for": "drive-dashboard — Night Map Home (GAC Aion i60 car dashboard)",
     "note": "The navigation route line is NOT a layer in this style. Ferrostar draws the route at runtime in the app accent colour (CSS var --grn, default Route Green #2fbf9a), so changing the app colour in Settings re-themes the route without touching this file. This style only colours the base map: background, water, land, roads, buildings and labels."
   },
-  "name": "Night Map \u2014 custom dark",
+  "name": "Night Map — custom dark",
   "sources": {
     "ne2_shaded": {
       "maxzoom": 6,

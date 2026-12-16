@@ -1,6 +1,5 @@
 package org.aionlink.open
 
-import android.accessibilityservice.AccessibilityService
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
@@ -30,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.aionlink.projection.UibcEvent
 
 /**
  * Car mode: AionLink's own dashboard drawn on a private virtual display and encoded to H.264, with no screen capture.
@@ -159,14 +159,53 @@ class CarModeDisplay(
     }
 
     /** UIBC touch in the encoded frame, which is the virtual display itself. Main thread only. */
-    fun touch(action: Int, x: Float, y: Float) {
+    /**
+     * Build 76 — every finger the car sends, as one multi-pointer
+     * MotionEvent, so pinch zoom reaches the Home map and GNav. Before,
+     * only the first pointer was synthesized and two-finger zoom did
+     * nothing. A lifting finger the car omits from a pointer-up event is
+     * appended at its last position, as Android expects it listed.
+     */
+    private var lastPointerIds: List<Int> = emptyList()
+    private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
+
+    fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
         val root = presentation?.window?.decorView ?: return
+        if (pointers.isEmpty()) return
         val now = SystemClock.uptimeMillis()
-        if (action and 0xFF == MotionEvent.ACTION_DOWN) downTime = now
-        val event = MotionEvent.obtain(downTime, now, action and 0xFF, x, y, 0)
-        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        val masked = action and 0xFF
+        if (masked == MotionEvent.ACTION_DOWN) downTime = now
+        var pts = pointers
+        if (masked == TOUCH_POINTER_UP) {
+            val missing = lastPointerIds.filter { id -> pointers.none { it.id == id } }
+            if (missing.isNotEmpty()) {
+                pts = pointers + missing.map { id ->
+                    val c = lastPointerCoords[id] ?: (0f to 0f)
+                    UibcEvent.Pointer(id, c.first.toInt(), c.second.toInt())
+                }
+            }
+        }
+        val eventAction = touchEventAction(action, pts.map { it.id }, lastPointerIds)
+        val props = pts.map { p ->
+            MotionEvent.PointerProperties().apply {
+                id = p.id.coerceIn(0, 31)
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        val coords = pts.map { p ->
+            MotionEvent.PointerCoords().apply {
+                x = p.x.toFloat(); y = p.y.toFloat(); pressure = 1f; size = 1f
+            }
+        }.toTypedArray()
+        val event = MotionEvent.obtain(downTime, now, eventAction, pts.size, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
         root.dispatchTouchEvent(event)
         event.recycle()
+        lastPointerIds = if (masked == TOUCH_UP || masked == TOUCH_CANCEL) emptyList()
+            else pts.map { it.id }.filter { id ->
+                !(masked == TOUCH_POINTER_UP && id == pts[(eventAction shr 8) and 0xFF].id)
+            }
+        pts.forEach { lastPointerCoords[it.id] = it.x.toFloat() to it.y.toFloat() }
+        if (masked == TOUCH_UP || masked == TOUCH_CANCEL) lastPointerCoords.clear()
     }
 
     /**
@@ -286,7 +325,6 @@ class CarDashboardView(
      * must not shrink the view back to the rail-side rect. */
     private var lastYtPlacement: StageOverlay.Placement? = null
     private var ytFullscreen = false
-    private var pillWasVisibleBeforeFullscreen = false
     /** Build 65 — the way back from GNav: a small "‹ Back" pill at the
      * bottom-left of the GNav rect, shown only while GNav is up. Google's
      * own page has no back button, and its sign-in page had none either —
@@ -400,79 +438,6 @@ class CarDashboardView(
             visibility = View.GONE
         }
     }
-    /**
-     * Build 66 — the car's back/home buttons, IN the dashboard view.
-     * The old system-overlay pill (TouchInjectionService.showCarButtons(),
-     * a TYPE_ACCESSIBILITY_OVERLAY window added through the phone's
-     * WindowManager) could never be placed on the car's virtual display:
-     * its END|BOTTOM gravity landed it at the left edge, mid-screen, in
-     * Naomi's build-65 car photo — and its "⌂" text glyph rendered as a
-     * plain X there. This pill is a normal child of CarDashboardView, so
-     * it is laid out by the same pass as the WebView itself: right edge,
-     * above the map controls (the literal bottom-right corner is the
-     * speed card's spot — right:30px bottom:30px in the page — and the
-     * map controls stack above it to ~448px from the bottom, so 320dp
-     * up is the first free spot in the bottom-right area), small, with
-     * vector icons (never text glyphs) and a × to hide it for the
-     * session. Back goes through the accessibility service's global
-     * back when it is running, else the dashboard's own back handling;
-     * Home opens the car launcher, else the dashboard Home. A press
-     * dims its button briefly, as the old pill did.
-     */
-    private val carButtonsPill: LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }
-        setPadding(dp(4), dp(4), dp(4), dp(4))
-        layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.END or Gravity.BOTTOM,
-        ).apply { rightMargin = dp(16); bottomMargin = dp(320) }
-        fun iconButton(icon: Int, onClick: () -> Unit) = ImageView(context).apply {
-            setImageResource(icon)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-            setOnClickListener { onClick() }
-            setOnTouchListener { view, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> view.alpha = 0.55f
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.alpha = 1f
-                }
-                false
-            }
-        }
-        val divider = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(1), dp(28)).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                marginStart = dp(2); marginEnd = dp(2)
-            }
-            setBackgroundColor(0x55FFFFFF.toInt())
-        }
-        val divider2 = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(1), dp(28)).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                marginStart = dp(2); marginEnd = dp(2)
-            }
-            setBackgroundColor(0x55FFFFFF.toInt())
-        }
-        addView(iconButton(R.drawable.ic_car_back) {
-            val service = TouchInjectionService.instance
-            if (service == null || !service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) {
-                handleBackKey()
-            }
-        })
-        addView(divider)
-        addView(iconButton(R.drawable.ic_car_home) {
-            val service = TouchInjectionService.instance
-            if (service == null) {
-                webView.evaluateJavascript("NightMapTest.railTap('home')", null)
-            } else {
-                service.openCarLauncher()
-            }
-        })
-        addView(divider2)
-        addView(iconButton(R.drawable.ic_car_close) { visibility = View.GONE })
-    }
     private var lastPlaying = false
     private var lastNotificationsVersion = 0
 
@@ -494,11 +459,11 @@ class CarDashboardView(
      * from the last page rect — the YouTube rect is the standalone
      * full-stage rect right of the rail (x = rail width, y = 0), so the
      * stage is x + w wide and h tall, at the same fit scale and origin.
-     * The rail (the dashboard WebView underneath) and the back/home pill
-     * are covered, so nothing but the video shows; the PlayerView fits
-     * the video inside without cropping, so a 16:9 video on the 2:1 car
-     * stage still has slim side bars, exactly like the official app.
-     * Exit restores the page's rect (and the pill). A no-op while
+     * The rail (the dashboard WebView underneath) is covered, so nothing
+     * but the video shows; the PlayerView fits the video inside without
+     * cropping, so a 16:9 video on the 2:1 car stage still has slim side
+     * bars, exactly like the official app. Exit restores the page's
+     * rect. A no-op while
      * YouTube is hidden — the flag is what matters then, so a re-show
      * while fullscreen restores the fullscreen rect (see onShowYouTube).
      */
@@ -507,11 +472,8 @@ class CarDashboardView(
         if (!youTubeOverlay.isVisible) return
         val last = lastYtPlacement ?: return
         if (full) {
-            pillWasVisibleBeforeFullscreen = carButtonsPill.visibility == View.VISIBLE
-            carButtonsPill.visibility = View.GONE
             youTubeOverlay.show(0.0, 0.0, last.x + last.w, last.h, last.scale, last.stageX, last.stageY)
         } else {
-            if (pillWasVisibleBeforeFullscreen) carButtonsPill.visibility = View.VISIBLE
             youTubeOverlay.show(last.x, last.y, last.w, last.h, last.scale, last.stageX, last.stageY)
         }
     }
@@ -542,7 +504,6 @@ class CarDashboardView(
         addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
-        addView(carButtonsPill)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".
@@ -613,7 +574,6 @@ class CarDashboardView(
         youTubeOverlay.release()
         gnavOverlay.release()
         gnavBackButton.visibility = View.GONE
-        carButtonsPill.visibility = View.GONE
         gnavUrl = null
         youTubeView.release()
         gnavView.stopLoading()
