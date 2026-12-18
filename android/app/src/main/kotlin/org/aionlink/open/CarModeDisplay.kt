@@ -202,6 +202,49 @@ class CarModeDisplay(
         onNote("Mini-app closed; dashboard back on the car screen")
     }
 
+    /**
+     * Android's thermal status (API 29): MODERATE lowers the bitrate to 70 %; SEVERE or worse to 50 % and, with
+     * external content, draws one of every two frames (15 fps at 30). Restores both when the phone cools down.
+     * When [keepFullFpsWhenHot] is on, SEVERE still halves the bitrate but keeps every frame.
+     */
+    private fun watchThermal() {
+        val power = context.getSystemService(PowerManager::class.java) ?: return
+        val listener = PowerManager.OnThermalStatusChangedListener { status -> applyThermal(status) }
+        thermalListener = listener
+        power.addThermalStatusListener(context.mainExecutor, listener)
+    }
+
+    private fun applyThermal(status: Int) {
+        val step = when {
+            status >= PowerManager.THERMAL_STATUS_SEVERE -> 2
+            status >= PowerManager.THERMAL_STATUS_MODERATE -> 1
+            else -> 0
+        }
+        if (step == thermalStep || !running) return
+        thermalStep = step
+        val target = when (step) { 2 -> bitrate / 2; 1 -> bitrate * 7 / 10; else -> bitrate }
+        try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target) }) }
+        catch (_: IllegalStateException) { return }
+        val halfFrames = step == 2 && !keepFullFpsWhenHot
+        relay?.frameDivisor = if (halfFrames) 2 else 1
+        onNote("Thermal: state $status; video ${target / 1000} kbps" + if (halfFrames && relay != null) ", half frames" else "")
+    }
+
+    fun requestKeyframe() {
+        codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    }
+
+    /** UIBC touch in the encoded frame, which is the virtual display itself. Main thread only. */
+    /**
+     * Build 76 — every finger the car sends, as one multi-pointer
+     * MotionEvent, so pinch zoom reaches the Home map and GNav. Before,
+     * only the first pointer was synthesized and two-finger zoom did
+     * nothing. A lifting finger the car omits from a pointer-up event is
+     * appended at its last position, as Android expects it listed.
+     */
+    private var lastPointerIds: List<Int> = emptyList()
+    private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
+
     fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
         // Build 81: while a mini-app is up, car touches are replayed
         // as accessibility gestures on the car display (the pill is
