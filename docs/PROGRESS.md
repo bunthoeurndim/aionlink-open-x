@@ -3823,6 +3823,20 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.82-research — 2026-12-18
+
+Mini-app corregida: la 81 fue rechazada por Android (una app normal no
+puede lanzar otra app en una pantalla creada por ella; pantalla de
+confianza requerida). Ahora el servicio Shizuku crea la pantalla
+TRUSTED (flags de scrcpy new-display) sobre la superficie del preview o
+del encoder del coche y lanza Maps; en el coche el dashboard se
+desconecta de la superficie mientras la mini-app está arriba. Sin
+Shizuku listo, el tile explica el motivo y no bloquea el dashboard.
+Tests: JVM 236/236, hosts sin errores nuevos. La prueba es el preview
+en el teléfono del propietario.
+
+- Versión 81 → 82 (`0.42.0.82-research`); CHANGELOG.md con entrada 0.42.0.82; esta sección.
+
 ## 0.42.0.81-research — 2026-12-18
 
 Mini-app: la app real de Google Maps lanzada sobre la pantalla virtual de

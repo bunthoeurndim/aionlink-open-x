@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.82-research — 2026-12-18
+
+Mini-app fix: Google Maps via Shizuku (build 81 was refused by Android).
+
+- Build 81's Maps tile showed the dashboard with a stuck layer: Android does not let a normal app launch another app on a screen it created. Now the Shizuku service creates a trusted screen and launches Maps onto it — the same way scrcpy's new-display mode works.
+- Test in preview first: Preview the dashboard → Apps & Web → Google Maps app. Shizuku must be installed, started, and granted (turn on the Shizuku sound toggle once). If it is not ready, the tile now says why and leaves the dashboard touchable.
+- In the car the same tile opens Maps on the car screen; the dashboard detaches while Maps is up and returns with the ‹ Dashboard pill. Touch needs Car touch accessibility on, and lands when you lift your finger.
+
 ## 0.42.0.81-research — 2026-12-18
 
 Mini-app test: the real Google Maps app on the dashboard screen.

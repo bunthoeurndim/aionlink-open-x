@@ -88,14 +88,9 @@ class CarModeDisplay(
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
             if (externalContent) { relay = SurfaceRelay(input, width, height); return }
-            // Build 81: PUBLIC (was OWN_CONTENT_ONLY) so a mini-app —
-            // a real installed app like Google Maps — can be launched
-            // onto the car screen. The dashboard presentation hides
-            // while a mini-app is up (presentation windows sit above
-            // activities, so it would cover the app otherwise).
             val virtual = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                 "AionLink-car", width, height, DENSITY, input,
-                MiniApp.displayFlags()
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
             ) ?: error("No virtual display")
             display = virtual
             presentation = if (!externalContent) object : Presentation(context, virtual.display) {
@@ -132,26 +127,44 @@ class CarModeDisplay(
         if (externalContent) { presentation?.dismiss(); presentation = null }
     }
 
-    /** Build 81: a mini-app (real installed app) is on the car screen. */
+    /** Build 82: a mini-app (real installed app) is on the car screen,
+     * on its own trusted display created by the Shizuku service on the
+     * same encoder surface. The dashboard display is detached from the
+     * surface while the mini-app is up so frames never interleave. */
     @Volatile var miniAppActive = false
         private set
+    @Volatile private var miniAppDisplayId = -1
+    private var miniAppHost: MiniAppHost? = null
     private var miniAppPill: Presentation? = null
 
-    /**
-     * Launch [pkg] on the car display and hide the dashboard behind a
-     * small back pill. Main thread. False = app missing/refused; the
-     * dashboard stays exactly as it was.
-     */
     fun openMiniApp(pkg: String): Boolean {
         val virtual = display ?: return false
-        if (externalContent) return false
-        if (!MiniApp.launch(context, virtual.display.displayId, pkg)) {
-            onNote("Mini-app $pkg could not open on the car screen")
-            return false
-        }
+        val encoderSurface = surface ?: return false
+        if (externalContent || miniAppActive) return false
+        MiniApp.blockedReason(context)?.let { onNote(it); return false }
+        // Detach the dashboard first: one producer on the surface.
         presentation?.hide()
+        virtual.surface = null
         miniAppActive = true
-        val pill = object : Presentation(context, virtual.display) {
+        val host = MiniAppHost(context, encoderSurface, pkg) { displayId, error ->
+            if (error != null || displayId < 0) {
+                onNote(error ?: "Mini-app could not open")
+                closeMiniApp()
+            } else {
+                miniAppDisplayId = displayId
+                showMiniAppPill(displayId)
+                onNote("Mini-app $pkg opened on the car screen (display $displayId)")
+            }
+        }
+        miniAppHost = host
+        host.start()
+        return true
+    }
+
+    private fun showMiniAppPill(displayId: Int) {
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val target = dm.getDisplay(displayId) ?: return
+        val pill = object : Presentation(context, target) {
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
                 val button = TextView(context).apply {
@@ -175,68 +188,27 @@ class CarModeDisplay(
         }
         miniAppPill = pill
         pill.show()
-        onNote("Mini-app $pkg opened on the car screen")
-        return true
     }
 
-    /** Back to the dashboard; the mini-app stays alive behind it. */
+    /** Back to the dashboard; the mini-app display is released. */
     fun closeMiniApp() {
         if (!miniAppActive) return
         miniAppActive = false
+        miniAppDisplayId = -1
         miniAppPill?.dismiss(); miniAppPill = null
+        miniAppHost?.close(); miniAppHost = null
+        display?.surface = surface
         presentation?.show()
         onNote("Mini-app closed; dashboard back on the car screen")
     }
-
-    /**
-     * Android's thermal status (API 29): MODERATE lowers the bitrate to 70 %; SEVERE or worse to 50 % and, with
-     * external content, draws one of every two frames (15 fps at 30). Restores both when the phone cools down.
-     * When [keepFullFpsWhenHot] is on, SEVERE still halves the bitrate but keeps every frame.
-     */
-    private fun watchThermal() {
-        val power = context.getSystemService(PowerManager::class.java) ?: return
-        val listener = PowerManager.OnThermalStatusChangedListener { status -> applyThermal(status) }
-        thermalListener = listener
-        power.addThermalStatusListener(context.mainExecutor, listener)
-    }
-
-    private fun applyThermal(status: Int) {
-        val step = when {
-            status >= PowerManager.THERMAL_STATUS_SEVERE -> 2
-            status >= PowerManager.THERMAL_STATUS_MODERATE -> 1
-            else -> 0
-        }
-        if (step == thermalStep || !running) return
-        thermalStep = step
-        val target = when (step) { 2 -> bitrate / 2; 1 -> bitrate * 7 / 10; else -> bitrate }
-        try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target) }) }
-        catch (_: IllegalStateException) { return }
-        val halfFrames = step == 2 && !keepFullFpsWhenHot
-        relay?.frameDivisor = if (halfFrames) 2 else 1
-        onNote("Thermal: state $status; video ${target / 1000} kbps" + if (halfFrames && relay != null) ", half frames" else "")
-    }
-
-    fun requestKeyframe() {
-        codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
-    }
-
-    /** UIBC touch in the encoded frame, which is the virtual display itself. Main thread only. */
-    /**
-     * Build 76 — every finger the car sends, as one multi-pointer
-     * MotionEvent, so pinch zoom reaches the Home map and GNav. Before,
-     * only the first pointer was synthesized and two-finger zoom did
-     * nothing. A lifting finger the car omits from a pointer-up event is
-     * appended at its last position, as Android expects it listed.
-     */
-    private var lastPointerIds: List<Int> = emptyList()
-    private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
     fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
         // Build 81: while a mini-app is up, car touches are replayed
         // as accessibility gestures on the car display (the pill is
         // on that display too, so it stays tappable).
         if (miniAppActive) {
-            val displayId = display?.display?.displayId ?: return
+            val displayId = miniAppDisplayId
+            if (displayId < 0) return
             val service = TouchInjectionService.instance
             if (service == null) {
                 onNote("Mini-app touch needs Car touch accessibility on")
@@ -338,7 +310,9 @@ class CarModeDisplay(
         thermalListener = null
         relay?.close(); relay = null
         miniAppActive = false
+        miniAppDisplayId = -1
         miniAppPill?.dismiss(); miniAppPill = null
+        miniAppHost?.close(); miniAppHost = null
         presentation?.dismiss(); presentation = null
         dashboard = null
         // The dashboard's release() already stops the server via onStop; this is

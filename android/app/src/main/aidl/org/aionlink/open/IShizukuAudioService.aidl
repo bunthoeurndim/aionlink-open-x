@@ -1,6 +1,7 @@
 package org.aionlink.open;
 
 import android.os.ParcelFileDescriptor;
+import android.view.Surface;
 
 /**
  * Build 80: the Shizuku user service. It runs in a shell-privileged
@@ -12,4 +13,12 @@ interface IShizukuAudioService {
     /** uids empty = all media/game/unknown sound. Returns 0 or a negative error code. */
     int start(in int[] uids, in ParcelFileDescriptor writeEnd);
     void stop();
+    /**
+     * Build 82: create a TRUSTED virtual display on the given surface
+     * and launch pkg onto it (mini-app). Only the shell-privileged
+     * service may do this; a normal app is refused by Android.
+     * Returns the display id, or a negative error code.
+     */
+    int createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg);
+    void releaseMiniAppDisplay();
 }

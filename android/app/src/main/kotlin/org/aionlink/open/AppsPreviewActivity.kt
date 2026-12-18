@@ -6,8 +6,6 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -57,7 +55,8 @@ class AppsPreviewActivity : ComponentActivity() {
     private var miniAppSurface: SurfaceView? = null
     private var miniAppBack: TextView? = null
     private var miniAppStatus: TextView? = null
-    private var miniAppDisplay: VirtualDisplay? = null
+    private var miniAppHost: MiniAppHost? = null
+    private var miniAppDisplayId = -1
     private var miniAppPkg: String? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -232,28 +231,33 @@ class AppsPreviewActivity : ComponentActivity() {
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     val pkg = miniAppPkg ?: return
-                    val display = getSystemService(DisplayManager::class.java).createVirtualDisplay(
-                        "AionLink-miniapp", 1920, 960, CarModeDisplay.DENSITY,
-                        holder.surface, MiniApp.displayFlags())
-                    miniAppDisplay = display
-                    if (display == null || !MiniApp.launch(this@AppsPreviewActivity, display.display.displayId, pkg)) {
-                        miniAppStatus?.text = "Google Maps refused this screen — tell Muse"
-                        miniAppStatus?.visibility = View.VISIBLE
-                    } else {
-                        miniAppStatus?.text =
-                            if (TouchInjectionService.instance == null)
-                                "Maps is up, but touch needs Car touch accessibility ON"
-                            else "Mini-app test: tap, drag and pinch work on lift (gesture replay)"
-                        miniAppStatus?.visibility = View.VISIBLE
+                    miniAppStatus?.text = "Opening Google Maps…"
+                    miniAppStatus?.visibility = View.VISIBLE
+                    val host = MiniAppHost(this@AppsPreviewActivity, holder.surface, pkg) { displayId, error ->
+                        if (error != null || displayId < 0) {
+                            miniAppStatus?.text = error ?: "Maps could not open"
+                            miniAppStatus?.visibility = View.VISIBLE
+                        } else {
+                            miniAppDisplayId = displayId
+                            miniAppStatus?.text =
+                                if (TouchInjectionService.instance == null)
+                                    "Maps is up, but touch needs Car touch accessibility ON"
+                                else "Mini-app test: tap, drag and pinch work on lift (gesture replay)"
+                            miniAppStatus?.visibility = View.VISIBLE
+                        }
                     }
+                    miniAppHost = host
+                    host.start()
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    miniAppDisplay?.release(); miniAppDisplay = null
+                    miniAppHost?.close(); miniAppHost = null
+                    miniAppDisplayId = -1
                 }
             })
             setOnTouchListener { view, event ->
-                val displayId = miniAppDisplay?.display?.displayId ?: return@setOnTouchListener true
+                val displayId = miniAppDisplayId
+                if (displayId < 0) return@setOnTouchListener true
                 val service = TouchInjectionService.instance ?: return@setOnTouchListener true
                 val scaleX = 1920f / view.width.coerceAtLeast(1)
                 val scaleY = 960f / view.height.coerceAtLeast(1)
@@ -358,6 +362,14 @@ class AppsPreviewActivity : ComponentActivity() {
      * when its surface is created. False only when Maps is not installed. */
     private fun openMiniApp(pkg: String): Boolean {
         if (packageManager.getLaunchIntentForPackage(pkg) == null) return false
+        // Build 82: without Shizuku ready, say why and do NOT cover the
+        // dashboard (build 81's stuck layer). The status pill shows the
+        // reason; the dashboard stays touchable underneath.
+        MiniApp.blockedReason(this)?.let { reason ->
+            miniAppStatus?.text = reason
+            miniAppStatus?.visibility = View.VISIBLE
+            return true
+        }
         miniAppPkg = pkg
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         miniAppSurface?.visibility = View.VISIBLE
@@ -370,7 +382,8 @@ class AppsPreviewActivity : ComponentActivity() {
         miniAppSurface?.visibility = View.GONE
         miniAppBack?.visibility = View.GONE
         miniAppStatus?.visibility = View.GONE
-        miniAppDisplay?.release(); miniAppDisplay = null
+        miniAppHost?.close(); miniAppHost = null
+        miniAppDisplayId = -1
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
@@ -398,7 +411,7 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        miniAppDisplay?.release(); miniAppDisplay = null
+        miniAppHost?.close(); miniAppHost = null
         bridge?.stop()
         youTubeOverlay?.release()
         gnavOverlay?.release()

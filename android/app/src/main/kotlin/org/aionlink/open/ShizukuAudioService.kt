@@ -5,7 +5,12 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.app.ActivityOptions
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.os.ParcelFileDescriptor
+import android.view.Surface
 import java.io.FileOutputStream
 
 /**
@@ -28,6 +33,7 @@ import java.io.FileOutputStream
 class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.Stub() {
 
     @Volatile private var running = false
+    private var miniDisplay: VirtualDisplay? = null
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
@@ -96,6 +102,47 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             stop()
             -5
         }
+    }
+
+    /**
+     * Build 82: mini-app display. Flags include the hidden TRUSTED bit
+     * (1<<10) — the shell uid may set it, a normal app may not, and
+     * without it Android refuses to launch another app on the display
+     * (that refusal is what build 81 hit). Same flag set scrcpy's
+     * new-display mode uses. Error codes: -11 display refused,
+     * -12 launch refused, -13 other.
+     */
+    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?): Int {
+        releaseMiniAppDisplay()
+        val ctx = context ?: return -1
+        if (surface == null || pkg.isNullOrBlank()) return -13
+        return try {
+            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */ or
+                1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
+                4096 /* ALWAYS_UNLOCKED */ or 16384 /* OWN_FOCUS */
+            val display = ctx.getSystemService(DisplayManager::class.java)
+                .createVirtualDisplay("AionLink-miniapp", width, height, dpi, surface, flags)
+                ?: return -11
+            miniDisplay = display
+            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                ?: run { releaseMiniAppDisplay(); return -12 }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.display.displayId)
+            ctx.startActivity(intent, options.toBundle())
+            display.display.displayId
+        } catch (error: SecurityException) {
+            releaseMiniAppDisplay(); -12
+        } catch (error: Exception) {
+            releaseMiniAppDisplay(); -13
+        }
+    }
+
+    override fun releaseMiniAppDisplay() {
+        try { miniDisplay?.release() } catch (_: Exception) { }
+        miniDisplay = null
     }
 
     override fun stop() {
