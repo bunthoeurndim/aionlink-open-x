@@ -3823,6 +3823,15 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.86-research — 2026-12-19
+
+Mini-app funciona (85, preview del propietario). La 86 centra la
+pantalla 1920x960 en el teléfono y transmite el toque en vivo con
+continueStroke (antes aterrizaba al levantar el dedo). Tests JVM
+236/236, hosts sin errores nuevos.
+
+- Versión 85 → 86 (`0.42.0.86-research`); CHANGELOG.md con entrada 0.42.0.86; esta sección.
+
 ## 0.42.0.85-research — 2026-12-19
 
 Mini-app: la 84 creó la pantalla como shell pero el lanzamiento puso

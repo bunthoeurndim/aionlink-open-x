@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.86-research — 2026-12-19
+
+Mini-app works — now fit the screen and live touch.
+
+- Build 85 proved it: real Google Maps inside the dashboard preview. This build centers the car-shaped mini-app screen on the phone (no black strip on the right).
+- Touch is live now: drag and pinch follow your finger instead of landing when you lift it.
+- Same preview test, then the same tile in the car.
+
 ## 0.42.0.85-research — 2026-12-19
 
 Mini-app: fix the launch argument order for Android 17.

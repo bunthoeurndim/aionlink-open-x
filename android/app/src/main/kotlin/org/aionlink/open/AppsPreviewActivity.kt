@@ -226,8 +226,21 @@ class AppsPreviewActivity : ComponentActivity() {
         // gestures on that display — the same path car touches take.
         val miniSurface = SurfaceView(this).apply {
             visibility = View.GONE
+            // Build 86: fit the car-shaped 1920x960 screen centered on
+            // the phone (build 85 sat left with black on the right).
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER)
+            holder.setFixedSize(MiniApp.WIDTH, MiniApp.HEIGHT)
+            viewTreeObserver.addOnGlobalLayoutListener {
+                val parent = parent as? View ?: return@addOnGlobalLayoutListener
+                if (parent.width == 0 || parent.height == 0) return@addOnGlobalLayoutListener
+                val fitW = minOf(parent.width, parent.height * 2)
+                val fitH = fitW / 2
+                if (layoutParams.width != fitW || layoutParams.height != fitH) {
+                    layoutParams = FrameLayout.LayoutParams(fitW, fitH, Gravity.CENTER)
+                }
+            }
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     val pkg = miniAppPkg ?: return
@@ -242,7 +255,7 @@ class AppsPreviewActivity : ComponentActivity() {
                             miniAppStatus?.text =
                                 if (TouchInjectionService.instance == null)
                                     "Maps is up, but touch needs Car touch accessibility ON"
-                                else "Mini-app test: tap, drag and pinch work on lift (gesture replay)"
+                                else "Mini-app: live touch — tap, drag, pinch"
                             miniAppStatus?.visibility = View.VISIBLE
                         }
                     }

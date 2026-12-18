@@ -72,7 +72,74 @@ class TouchInjectionService : AccessibilityService() {
      */
     fun touchMultiDisplay(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
-        return touchMultiOnDisplay(displayId, action, pointers)
+        return touchLiveOnDisplay(displayId, action, pointers)
+    }
+
+    private class LiveStroke(var desc: GestureDescription.StrokeDescription, var lastX: Float, var lastY: Float)
+    private val liveStrokes = mutableMapOf<Int, LiveStroke>()
+
+    /**
+     * Build 86: live touch for the mini-app screen. Each move is
+     * dispatched immediately as a continuing stroke segment, so the
+     * map follows the finger instead of landing on lift (build 85
+     * replay felt slow). Tap, drag and pinch all stream.
+     */
+    private fun touchLiveOnDisplay(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
+        val masked = action and 0xFF
+        val segments = mutableListOf<GestureDescription.StrokeDescription>()
+        fun segment(id: Int, x: Float, y: Float, willContinue: Boolean) {
+            val live = liveStrokes[id] ?: return
+            val path = Path().apply { moveTo(live.lastX, live.lastY); lineTo(x, y) }
+            val next = live.desc.continueStroke(path, 0L, 16L, willContinue)
+            live.desc = next; live.lastX = x; live.lastY = y
+            segments += next
+        }
+        when (masked) {
+            ACTION_DOWN -> {
+                liveStrokes.clear()
+                pointers.forEach { (id, x, y) ->
+                    val desc = GestureDescription.StrokeDescription(
+                        Path().apply { moveTo(x, y) }, 0L, 16L, true)
+                    liveStrokes[id] = LiveStroke(desc, x, y)
+                    segments += desc
+                }
+            }
+            TOUCH_POINTER_DOWN -> {
+                pointers.forEach { (id, x, y) ->
+                    if (id !in liveStrokes) {
+                        val desc = GestureDescription.StrokeDescription(
+                            Path().apply { moveTo(x, y) }, 0L, 16L, true)
+                        liveStrokes[id] = LiveStroke(desc, x, y)
+                        segments += desc
+                    } else segment(id, x, y, true)
+                }
+            }
+            ACTION_MOVE -> pointers.forEach { (id, x, y) -> segment(id, x, y, true) }
+            TOUCH_POINTER_UP -> {
+                val listed = pointers.map { it.first }.toSet()
+                val lifting = liveStrokes.keys.filter { it !in listed }
+                    .ifEmpty { listOfNotNull(pointers.lastOrNull()?.first) }.toSet()
+                pointers.forEach { (id, x, y) -> segment(id, x, y, id !in lifting) }
+                lifting.forEach { id ->
+                    if (pointers.none { it.first == id }) {
+                        liveStrokes[id]?.let { segment(id, it.lastX, it.lastY, false) }
+                    }
+                    liveStrokes.remove(id)
+                }
+            }
+            ACTION_UP, ACTION_CANCEL -> {
+                pointers.forEach { (id, x, y) -> segment(id, x, y, false) }
+                liveStrokes.keys.filter { id -> pointers.none { it.first == id } }
+                    .forEach { id -> liveStrokes[id]?.let { segment(id, it.lastX, it.lastY, false) } }
+                liveStrokes.clear()
+            }
+            else -> return true
+        }
+        if (segments.isEmpty()) return true
+        val builder = GestureDescription.Builder()
+        if (Build.VERSION.SDK_INT >= 34) builder.setDisplayId(displayId)
+        segments.forEach { builder.addStroke(it) }
+        return dispatchGesture(builder.build(), null, null)
     }
 
     private fun touchMultiOnDisplay(displayId: Int?, action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
