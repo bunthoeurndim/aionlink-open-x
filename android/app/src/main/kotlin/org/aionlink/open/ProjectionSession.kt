@@ -343,7 +343,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // volume, so the car was silent too. That, not just the missing
             // capture, was the "connected but no sound" on reconnect. Mirror
             // keeps muting whenever its stream starts, as before.
-            if (shouldMutePhone(quality.mode())) mutePhoneForSession()
+            if (shouldMutePhone(quality.mode(), withAudio && !audioFromBridge)) mutePhoneForSession()
             val send: (ByteArray) -> Unit = play.rtpTcp?.let { tcpSender(it) } ?: run {
                 val socket = DatagramSocket(null).apply { reuseAddress = true }
                 try { socket.bind(InetSocketAddress(local, WfdSource.RTP_SERVER_PORT)) }
@@ -368,8 +368,6 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
                 withAudio -> "AAC"
                 play.audioCodec == null -> "RECEPTOR_SIN_AUDIO"
-                // Build 76: dashboard sound is Bluetooth, grant or no grant.
-                carMode -> "POR_BLUETOOTH_DEL_COCHE"
                 !audioPermitted -> "SIN_PERMISO_AUDIO"
                 granted == null -> "POR_BLUETOOTH_DEL_COCHE"
                 else -> "LPCM_NO_IMPLEMENTADO"
@@ -425,11 +423,15 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
                 }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value }).also { audioCapture = it; it.start() }
             } catch (error: Exception) { mutableStream.value = mutableStream.value.copy(audio = "START_${error.javaClass.simpleName}") }
-            // Build 76: no pending late-grant audio. That path existed for
-            // the dashboard's capture sound; dashboard sound is Bluetooth
-            // now and mirror PLAY without a grant never starts a stream, so
-            // onCaptureGranted() has nothing to join. pendingAudioStreamer
-            // stays null and the call is a no-op.
+            // Build 66/77: the grant can land after PLAY (the owner
+            // answers the one-tap request while the stream is already
+            // running, or the app was in the background when the car
+            // connected). Remember the streamer so onCaptureGranted()
+            // can start capture audio into it; the video is already
+            // flowing, the sound joins when the grant arrives. Only
+            // when the stream could use capture audio at all.
+            if (carMode && granted == null && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
+                pendingAudioStreamer = streamer
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }

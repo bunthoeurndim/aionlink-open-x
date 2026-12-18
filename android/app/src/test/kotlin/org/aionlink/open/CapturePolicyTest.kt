@@ -23,10 +23,11 @@ class CapturePolicyTest {
     }
 
     @Test
-    fun dashboardNeverNeedsAGrant() {
-        // Build 76: dashboard sound is Bluetooth, by the owner's choice —
-        // no share dialog on dashboard reconnects, permission or not.
-        assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true))
+    fun dashboardNeedsAGrantForCaptureSound() {
+        // Build 77: the owner reversed the build-76 Bluetooth choice --
+        // dashboard sound is AionLink capture again, so it asks for a
+        // grant whenever the audio permission allows capture to flow.
+        assertTrue(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true))
         assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = false))
         assertFalse(captureNeeded(ProjectionMode.DASHBOARD, hasGrant = true, audioPermitted = true))
     }
@@ -41,15 +42,19 @@ class CapturePolicyTest {
 
     @Test
     fun mirrorAndLiteMuteThePhoneCompletely() {
-        assertTrue(shouldMutePhone(ProjectionMode.MIRROR))
-        assertTrue(shouldMutePhone(ProjectionMode.LITE))
+        assertTrue(shouldMutePhone(ProjectionMode.MIRROR, captureAudioFlowing = true))
+        assertTrue(shouldMutePhone(ProjectionMode.MIRROR, captureAudioFlowing = false))
+        assertTrue(shouldMutePhone(ProjectionMode.LITE, captureAudioFlowing = false))
     }
 
     @Test
-    fun dashboardNeverMutes() {
-        // Build 76: dashboard sound is Bluetooth, which follows the
-        // phone's media volume — muting would silence the car too.
-        assertFalse(shouldMutePhone(ProjectionMode.DASHBOARD))
+    fun dashboardMutesWhenCaptureSoundFlows() {
+        // Build 77: with the share granted, dashboard sound is capture
+        // audio, so the phone mutes completely and the car plays.
+        assertTrue(shouldMutePhone(ProjectionMode.DASHBOARD, captureAudioFlowing = true))
+        // Declined share: Bluetooth fallback follows the phone volume,
+        // so muting would silence the car too (build-66 lesson).
+        assertFalse(shouldMutePhone(ProjectionMode.DASHBOARD, captureAudioFlowing = false))
     }
 
     // -- streamerAudioRequested (build 68) ----------------------------------

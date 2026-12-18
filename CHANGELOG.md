@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.77-research — 2026-12-18
+
+Owner's reversal of the build-76 sound choice, same evening it was tested:
+
+- Dashboard asks for screen share again, on every connection, and its sound comes through AionLink capture instead of Bluetooth. Android still cancels the permission when a session ends, so the dialog returns on each reconnect — that trade is now chosen knowingly, in return for the phone staying silent.
+- Mirror asks fresh on every connection too: a grant prepared earlier and never used no longer lets it connect silently — the held grant is released when a new connection starts, so the system dialog always appears.
+- Phone muted completely in Dashboard and Mirror (media, notification, ring, system; alarm and calls untouched), restored on disconnect. The one exception: if the dashboard share is declined, sound falls back to Bluetooth and the phone is not muted, because Bluetooth follows the phone volume and muting would silence the car.
+- A grant answered late still joins a running dashboard stream mid-session, as before build 76.
+- Everything else from build 76 stays: pill removed, ADiGO clearance, POI labels, pinch zoom, blue-dot follow, kids-video fallback, load-more, queue walk, mode lock, diagnostics.
+
 ## 0.42.0.76-research — 2026-12-16
 
 Ten fixes from Naomi's build-75 test report and her 2026-12-16 photo/notes:

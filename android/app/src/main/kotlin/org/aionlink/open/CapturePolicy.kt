@@ -14,11 +14,13 @@ package org.aionlink.open
 fun captureNeeded(mode: ProjectionMode, hasGrant: Boolean, audioPermitted: Boolean): Boolean = when {
     hasGrant -> false
     mode == ProjectionMode.MIRROR -> true
-    // Build 76: dashboard sound is Bluetooth, by the owner's choice — the
-    // dashboard never asks for a share grant. (Before, its AionLink audio
-    // was playback capture, which needed a fresh grant on every reconnect;
-    // the repeated dialog was the complaint.) Mirror keeps capture audio.
-    mode == ProjectionMode.DASHBOARD -> false
+    // Build 77: the owner reversed the build-76 Bluetooth choice -- the
+    // dashboard asks for a share grant again, so its sound is AionLink
+    // playback capture and the phone can mute completely. The grant is
+    // still per-connection (Android kills it at session end), so the
+    // dialog returns on every reconnect, knowingly. Without the
+    // RECORD_AUDIO permission asking would be pointless.
+    mode == ProjectionMode.DASHBOARD -> audioPermitted
     // LITE: the sound comes from the Open Headunit bridge, no capture.
     else -> false
 }
@@ -42,13 +44,17 @@ fun streamerAudioRequested(audioCodecIsAac: Boolean, audioPermitted: Boolean, au
     audioCodecIsAac && (audioFromBridge || audioPermitted)
 
 /**
- * Build 76: mirror and Lite mute the phone completely (every stream but
- * alarm and voice call — see ProjectionSession.mutePhoneForSession);
- * the dashboard never mutes, because its sound is Bluetooth and
- * Bluetooth follows the phone's media volume — muting it would silence
- * the car too (the build-66 "connected but no sound" lesson).
+ * Build 77: the phone mutes completely (every stream but alarm and
+ * voice call -- see ProjectionSession.mutePhoneForSession) in mirror
+ * and Lite whenever the stream starts, and in the dashboard when
+ * AionLink capture audio will actually flow. A dashboard session
+ * whose share was declined falls back to Bluetooth, which follows
+ * the phone's media volume -- muting it would silence the car too
+ * (the build-66 "connected but no sound" lesson), so that one case
+ * stays unmuted.
  */
-fun shouldMutePhone(mode: ProjectionMode): Boolean = mode != ProjectionMode.DASHBOARD
+fun shouldMutePhone(mode: ProjectionMode, captureAudioFlowing: Boolean): Boolean =
+    mode != ProjectionMode.DASHBOARD || captureAudioFlowing
 
 /**
  * Build 71, issue 3 — the Wi-Fi gate before a car connection. Connecting

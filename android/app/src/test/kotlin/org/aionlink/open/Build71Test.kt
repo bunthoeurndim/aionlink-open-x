@@ -37,13 +37,13 @@ class Build71Test {
 
     @Test
     fun shareGateFiresWhenAGrantIsMissing() {
-        // Mirror, no grant: the gate must hold the connection until the
-        // share choice is finished — this is the build-71 ordering bug,
-        // modelled: before the gate, the car-found alert started the
-        // connection immediately and the car was already connected
-        // before she picked a share mode. (Build 76: the dashboard no
-        // longer asks at all — Bluetooth sound — so it never gates.)
-        assertFalse(shareGateNeeded(
+        // Mirror and dashboard, no grant: the gate must hold the
+        // connection until the share choice is finished -- this is
+        // the build-71 ordering bug, modelled: before the gate, the
+        // car-found alert started the connection immediately and the
+        // car was already connected before she picked a share mode.
+        // (Build 77: the dashboard asks again -- capture sound.)
+        assertTrue(shareGateNeeded(
             ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = true,
             gateReleased = false, declinedThisAttempt = false))
         assertTrue(shareGateNeeded(
@@ -84,8 +84,8 @@ class Build71Test {
 
     @Test
     fun shareGateNeverFiresForDashboardWithoutAudioPermission() {
-        // Build 76: dashboard sound is Bluetooth; the dashboard never
-        // asks for a grant, with or without RECORD_AUDIO.
+        // Without RECORD_AUDIO capture can never flow, so asking for
+        // a grant would be pointless -- the dashboard does not gate.
         assertFalse(shareGateNeeded(
             ProjectionMode.DASHBOARD, hasGrant = false, audioPermitted = false,
             gateReleased = false, declinedThisAttempt = false))

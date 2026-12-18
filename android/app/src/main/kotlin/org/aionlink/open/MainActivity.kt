@@ -602,6 +602,17 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             // or after 120 s — never a loop of prompts.
             val audioPermitted = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
+            // Build 77: ask fresh on every connection. A grant prepared
+            // earlier (and never used) used to let mirror connect with
+            // no dialog at all, which read as "no permission request".
+            // Release it at the start of a new attempt so the gate
+            // below asks again; a released/declined gate this attempt
+            // is left alone (one prompt per connection, never a loop).
+            if (!shareGateReleased && !captureDeclinedThisAttempt &&
+                projection.quality.mode() != ProjectionMode.LITE && ProjectionService.captureReady) {
+                ProjectionService.releaseGrant()
+                event("Released the held screen-share grant so this connection asks fresh")
+            }
             if (shareGateNeeded(projection.quality.mode(), ProjectionService.captureReady,
                     audioPermitted, shareGateReleased, captureDeclinedThisAttempt)) {
                 shareGatedPeerId = peerId
@@ -1568,7 +1579,7 @@ class MainActivity : ComponentActivity() {
                 // hint must not appear there (Mirror and Dashboard keep it).
                 if (!externalHeadunit) {
                     Text("Car mode: the car shows the web dashboard — clock, GPS speed, music with controls, live navigation, maps and apps. You can turn off the phone screen after connecting. " +
-                        "Sound comes through the car's Bluetooth; if you also tap “Prepare capture”, sending it via AionLink is attempted.")
+                        "Sound comes through AionLink: each connection asks once to share the whole screen, and the phone stays muted while the car plays.")
                 }
                 OutlinedButton(onClick = {
                     context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1646,7 +1657,7 @@ class MainActivity : ComponentActivity() {
                 })
             }
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
-                "While muted, phone apps play no sound either. Lite is already silent, so this does not apply to it. " +
+                "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
             if (Build.VERSION.SDK_INT >= 34) {
                 OutlinedButton(onClick = { showCaptureGuide = true }, enabled = !probeRunning, modifier = Modifier.fillMaxWidth()) { Text("Share an app (experimental)") }

@@ -3823,6 +3823,30 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.77-research — 2026-12-18
+
+La propietaria revierte la elección de sonido de la build 76 la misma tarde de probarla: «Add screen share request for mirror and dashboard and mute the phone completely». Plan presentado y aprobado.
+
+### 1. Dashboard pide compartir pantalla otra vez; sonido por captura
+
+`captureNeeded(DASHBOARD)` vuelve a `audioPermitted` (como antes de la 76): la puerta share-then-connect pide el grant antes de conectar y el sonido del dashboard es captura de reproducción de AionLink, no Bluetooth. En `ProjectionSession.play`, `withAudio` ya no exige `!carMode`, la etiqueta `POR_BLUETOOTH_DEL_COCHE` solo queda para el caso sin grant, y se restaura `pendingAudioStreamer`: un grant respondido tarde se une a la sesión en curso (`onCaptureGranted` seguía implementado; la 76 solo había quitado la asignación). El diálogo vuelve en cada reconexión — Android cancela el permiso al terminar la sesión — y ese intercambio queda elegido a sabiendas.
+
+### 2. Mirror pide fresco en cada conexión
+
+La observación de la propietaria («mirror no pide») era un grant preparado y nunca usado: `captureReady` era verdadero y la conexión lo consumía en silencio. Nuevo `ProjectionService.releaseGrant()` síncrono (para la proyección, limpia estado, el servicio sigue vivo) invocado al inicio de un intento nuevo en `prepareConnection` cuando el modo no es Lite y la puerta no está liberada ni declinada en este intento. Así el diálogo del sistema aparece en cada conexión de Mirror y Dashboard; una puerta liberada/declinada no se re-dispara (un aviso por conexión, nunca un bucle). El botón «Prepare capture» pierde su sentido con esta regla — queda como estaba, sin tocar.
+
+### 3. Teléfono silenciado por completo en Dashboard y Mirror
+
+`shouldMutePhone(mode, captureAudioFlowing)`: Mirror y Lite silencian siempre al arrancar el stream; Dashboard silencia cuando el audio de captura va a fluir. La única excepción: share declinado en Dashboard → el sonido cae a Bluetooth, que sigue el volumen del teléfono, y silenciar apagaría también el coche (lección build 66); ese caso queda sin silenciar. El silencio sigue siendo media/notificación/timbre/sistema a cero, alarma y llamadas intactas, restaurado al desconectar. Textos de ajustes actualizados a la nueva verdad.
+
+### Verificación local (2026-12-18)
+
+- JVM: expectativas actualizadas (`CapturePolicyTest.dashboardNeedsAGrantForCaptureSound`, `dashboardMutesWhenCaptureSoundFlows`, puerta de la build 71 otra vez para Dashboard) — resultado en la entrega.
+- jsdom: regresiones de página sin cambios de página en esta build.
+- Versión 76 → 77 (`0.42.0.77-research`); CHANGELOG.md con entrada 0.42.0.77; esta sección.
+
+Límites conocidos (prueba de Naomi en el coche): el diálogo en cada reconexión es el intercambio elegido; la reconexión automática también pedirá (la puerta se libera a los 120 s si nadie responde); si declina el share en Dashboard, el teléfono no se silencia a propósito.
+
 ## 0.42.0.76-research — 2026-12-16
 
 Diez arreglos del informe de prueba de la build 75 (2026-12-12) y de la foto/notas de Naomi del 2026-12-16. Plan presentado y aprobado por ella (elección: sonido Bluetooth en Dashboard).

@@ -53,6 +53,18 @@ class ProjectionService : Service() {
             val intent = Intent(context, ProjectionService::class.java)
             context.stopService(intent)
         }
+
+        /** Build 77: drop a held, unused grant synchronously so the next
+         * connection asks for screen share fresh, as the owner asked --
+         * a grant prepared earlier must not let mirror or dashboard
+         * connect silently. The service itself stays up; the next
+         * grant reuses it through start(). */
+        fun releaseGrant() {
+            projection?.stop()
+            projection = null
+            consumed = false
+            mutableObservation.value = mutableObservation.value.copy(stage = "STOPPED")
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
