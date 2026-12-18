@@ -1545,6 +1545,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
             </div>
           </div>
           <div class="app-grid" id="appGrid">
+            <button class="app-tile" type="button" data-app="gmaps">
+              <span class="a-ic" style="background:#34a853" id="appIcGmaps"></span>
+              <span class="a-t">Google Maps app</span>
+              <span class="a-s">The real Maps app, on this screen — mini-app test</span>
+            </button>
             <button class="app-tile" type="button" data-app="maps">
               <span class="a-ic" style="background:var(--grn)" id="appIcMaps"></span>
               <span class="a-t">Web Maps</span>
@@ -2652,6 +2657,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
+    openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
        so they are always readable while a track is loaded — unlike the
@@ -5658,7 +5664,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(appsCurrent){ $('wvNote').hidden=true; if(wvNoteTimer){ clearTimeout(wvNoteTimer); wvNoteTimer=null; } }
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-app]'), function(t){
-    t.addEventListener('click', function(){ appsOpen(t.getAttribute('data-app')); });
+    t.addEventListener('click', function(){
+      var key=t.getAttribute('data-app');
+      if(key==='gmaps'){
+        if(!PhoneBridge.openMiniApp('com.google.android.apps.maps')) toast('Google Maps could not open on this screen');
+        return;
+      }
+      appsOpen(key);
+    });
   });
   $('wvBack').addEventListener('click', appsShowGrid);
   $('wvUrlForm').addEventListener('submit', function(ev){

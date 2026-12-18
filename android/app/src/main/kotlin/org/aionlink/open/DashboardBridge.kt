@@ -87,6 +87,9 @@ class DashboardBridge(
      * (heard text, error). The host pushes it into the page as
      * window.__voiceResult; the car WebView has no recogniser. */
     private val onVoiceText: (String, String) -> Unit = { _, _ -> },
+    /** Build 81: open a real installed app on this display (mini-app).
+     * Returns false when the app is missing or refuses the display. */
+    private val onOpenMiniApp: (String) -> Boolean = { false },
 ) {
     companion object {
         /** Build 73: the Home pill's last decisions (one line each, latest
@@ -318,6 +321,13 @@ class DashboardBridge(
      * [onVoiceText]. False when the permission or a recognition
      * service is missing -- the page then says so honestly.
      */
+        /** Build 81: mini-app — launch an installed app on this screen. */
+    @JavascriptInterface
+    fun openMiniApp(pkg: String): Boolean {
+        if (pkg.isBlank() || pkg.length > 200) return false
+        return try { onOpenMiniApp(pkg) } catch (_: Exception) { false }
+    }
+
     @JavascriptInterface
     fun startVoice(): Boolean {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)

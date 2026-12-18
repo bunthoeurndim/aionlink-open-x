@@ -88,15 +88,21 @@ class CarModeDisplay(
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
             if (externalContent) { relay = SurfaceRelay(input, width, height); return }
+            // Build 81: PUBLIC (was OWN_CONTENT_ONLY) so a mini-app —
+            // a real installed app like Google Maps — can be launched
+            // onto the car screen. The dashboard presentation hides
+            // while a mini-app is up (presentation windows sit above
+            // activities, so it would cover the app otherwise).
             val virtual = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                 "AionLink-car", width, height, DENSITY, input,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+                MiniApp.displayFlags()
             ) ?: error("No virtual display")
             display = virtual
             presentation = if (!externalContent) object : Presentation(context, virtual.display) {
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
-                    setContentView(CarDashboardView(getContext(), onNote, audioRoute).also { dashboard = it })
+                    setContentView(CarDashboardView(getContext(), onNote, audioRoute,
+                        onOpenMiniApp = { pkg -> openMiniApp(pkg) }).also { dashboard = it })
                 }
                 override fun onStop() { dashboard?.release(); super.onStop() }
             }.also { it.show() }
@@ -124,6 +130,62 @@ class CarModeDisplay(
     /** External content only: drop the placeholder once the other app's activity is on the display. Main thread. */
     fun removePlaceholder() {
         if (externalContent) { presentation?.dismiss(); presentation = null }
+    }
+
+    /** Build 81: a mini-app (real installed app) is on the car screen. */
+    @Volatile var miniAppActive = false
+        private set
+    private var miniAppPill: Presentation? = null
+
+    /**
+     * Launch [pkg] on the car display and hide the dashboard behind a
+     * small back pill. Main thread. False = app missing/refused; the
+     * dashboard stays exactly as it was.
+     */
+    fun openMiniApp(pkg: String): Boolean {
+        val virtual = display ?: return false
+        if (externalContent) return false
+        if (!MiniApp.launch(context, virtual.display.displayId, pkg)) {
+            onNote("Mini-app $pkg could not open on the car screen")
+            return false
+        }
+        presentation?.hide()
+        miniAppActive = true
+        val pill = object : Presentation(context, virtual.display) {
+            override fun onCreate(savedInstanceState: Bundle?) {
+                super.onCreate(savedInstanceState)
+                val button = TextView(context).apply {
+                    text = "‹ Dashboard"
+                    textSize = 20f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(44, 24, 44, 24)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 56f; setColor(0xCC17181C.toInt())
+                    }
+                    isClickable = true
+                    setOnClickListener { closeMiniApp() }
+                }
+                setContentView(button)
+                window?.setLayout(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                window?.setGravity(Gravity.BOTTOM or Gravity.START)
+                window?.attributes = window?.attributes?.apply { x = 32; y = 32 }
+            }
+        }
+        miniAppPill = pill
+        pill.show()
+        onNote("Mini-app $pkg opened on the car screen")
+        return true
+    }
+
+    /** Back to the dashboard; the mini-app stays alive behind it. */
+    fun closeMiniApp() {
+        if (!miniAppActive) return
+        miniAppActive = false
+        miniAppPill?.dismiss(); miniAppPill = null
+        presentation?.show()
+        onNote("Mini-app closed; dashboard back on the car screen")
     }
 
     /**
@@ -170,6 +232,20 @@ class CarModeDisplay(
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
     fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
+        // Build 81: while a mini-app is up, car touches are replayed
+        // as accessibility gestures on the car display (the pill is
+        // on that display too, so it stays tappable).
+        if (miniAppActive) {
+            val displayId = display?.display?.displayId ?: return
+            val service = TouchInjectionService.instance
+            if (service == null) {
+                onNote("Mini-app touch needs Car touch accessibility on")
+                return
+            }
+            service.touchMultiDisplay(displayId, action,
+                pointers.map { Triple(it.id, it.x.toFloat(), it.y.toFloat()) })
+            return
+        }
         val root = presentation?.window?.decorView ?: return
         if (pointers.isEmpty()) return
         val now = SystemClock.uptimeMillis()
@@ -216,7 +292,7 @@ class CarModeDisplay(
      */
     fun key(keyCode: Int) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-            main.post { dashboard?.handleBackKey() }
+            main.post { if (miniAppActive) closeMiniApp() else dashboard?.handleBackKey() }
         }
     }
 
@@ -261,6 +337,8 @@ class CarModeDisplay(
         }
         thermalListener = null
         relay?.close(); relay = null
+        miniAppActive = false
+        miniAppPill?.dismiss(); miniAppPill = null
         presentation?.dismiss(); presentation = null
         dashboard = null
         // The dashboard's release() already stops the server via onStop; this is
@@ -282,6 +360,7 @@ class CarDashboardView(
     context: Context,
     private val onAppsNote: (String) -> Unit = {},
     private val audioRoute: () -> String = { "Car speakers via Bluetooth" },
+    private val onOpenMiniApp: (String) -> Boolean = { false },
 ) : FrameLayout(context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** Main-thread handler for the bridge callbacks (onShowYouTube/onHideYouTube can
@@ -383,6 +462,17 @@ class CarDashboardView(
             }
         },
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
+        onOpenMiniApp = { pkg ->
+            // Bridge calls arrive on a WebView thread; launching and
+            // hiding the presentation must happen on main. The page
+            // only needs a yes/no for its toast, so answer after the
+            // main-thread attempt with a short wait.
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var ok = false
+            main.post { ok = try { onOpenMiniApp(pkg) } catch (_: Exception) { false }; latch.countDown() }
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            ok
+        },
         onVoiceText = { text, error ->
             main.post {
                 webView.evaluateJavascript(

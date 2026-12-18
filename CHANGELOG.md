@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.81-research — 2026-12-18
+
+Mini-app test: the real Google Maps app on the dashboard screen.
+
+- Apps & Web gains a "Google Maps app" tile. It launches the installed Google Maps onto AionLink's own screen (the car display, or the preview's copy of it) — a real app inside the dashboard, like a super-app page. A small "‹ Dashboard" pill returns.
+- Test it without the car: "Preview the dashboard on this phone" → Apps & Web → Google Maps app. Touch (tap, drag, pinch) is replayed through the Car touch accessibility service, the same path car touches take, so Car touch must be on.
+- Honest limits: some apps refuse a second screen or show black; typing inside Maps uses whatever keyboard Android puts on that screen, not the car keyboard. If Maps refuses, the preview says so on screen.
+
 ## 0.42.0.80-research — 2026-12-18
 
 Optional Shizuku sound route, designed with the owner the same evening:

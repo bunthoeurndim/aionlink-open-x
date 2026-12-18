@@ -3823,6 +3823,22 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.81-research — 2026-12-18
+
+Mini-app: la app real de Google Maps lanzada sobre la pantalla virtual de
+AionLink (coche o preview en el teléfono). La pantalla virtual pasa de
+OWN_CONTENT_ONLY a PUBLIC|PRESENTATION|SUPPORTS_TOUCH; el dashboard se
+oculta mientras la mini-app está arriba (las ventanas Presentation van
+sobre las activities) y una píldora "‹ Dashboard" vuelve. El toque del
+coche/preview se reproduce como gestos de accesibilidad dirigidos a esa
+pantalla (GestureDescription.setDisplayId, API 34+), igual que el mirror.
+Puente openMiniApp(pkg) + tile "Google Maps app" en Apps & Web. Tests:
+JVM 236/236, jsdom 2/2 (tile llama al puente con el paquete de Maps),
+hosts sin errores nuevos. Si Maps acepta la pantalla y el toque aterriza
+solo lo prueba el teléfono del propietario, primero en preview.
+
+- Versión 80 → 81 (`0.42.0.81-research`); CHANGELOG.md con entrada 0.42.0.81; esta sección.
+
 ## 0.42.0.80-research — 2026-12-18
 
 Ruta de sonido opcional vía Shizuku, diseñada con el propietario: interruptor

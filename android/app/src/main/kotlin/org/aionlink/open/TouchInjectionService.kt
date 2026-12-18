@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import org.aionlink.projection.UibcEvent
@@ -60,7 +61,21 @@ class TouchInjectionService : AccessibilityService() {
      * so a pinch lands as a pinch. Returns false when the gesture cannot
      * be sent. Called on the main thread.
      */
-    fun touchMulti(action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
+    fun touchMulti(action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean =
+        touchMultiOnDisplay(null, action, pointers)
+
+    /**
+     * Build 81: the same gesture replay, aimed at a virtual display
+     * (mini-app screen) instead of the phone screen. Needs API 34+
+     * (GestureDescription.Builder.setDisplayId); older Android returns
+     * false and the mini-app stays view-only.
+     */
+    fun touchMultiDisplay(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return false
+        return touchMultiOnDisplay(displayId, action, pointers)
+    }
+
+    private fun touchMultiOnDisplay(displayId: Int?, action: Int, pointers: List<Triple<Int, Float, Float>>): Boolean {
         val now = SystemClock.uptimeMillis()
         when (action and 0xFF) {
             ACTION_DOWN -> {
@@ -99,6 +114,7 @@ class TouchInjectionService : AccessibilityService() {
                 strokes.clear()
                 if (done.isEmpty()) return true
                 val builder = GestureDescription.Builder()
+                if (displayId != null && Build.VERSION.SDK_INT >= 34) builder.setDisplayId(displayId)
                 done.forEach { s ->
                     val start = (s.startedAt - gestureStartedAt).coerceAtLeast(0L)
                     val end = if (s.endedAt > 0L) s.endedAt else now

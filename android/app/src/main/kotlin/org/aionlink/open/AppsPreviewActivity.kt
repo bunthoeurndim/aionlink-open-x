@@ -6,7 +6,12 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -47,6 +52,13 @@ class AppsPreviewActivity : ComponentActivity() {
      * GNav is up. Google's own page has no back button, and its sign-in
      * page had none either. Tapping it tells the page to go Home. */
     private var gnavBackButton: TextView? = null
+    /** Build 81: mini-app test surface — a virtual display at car size
+     * shown full-screen in the preview, with a real app launched on it. */
+    private var miniAppSurface: SurfaceView? = null
+    private var miniAppBack: TextView? = null
+    private var miniAppStatus: TextView? = null
+    private var miniAppDisplay: VirtualDisplay? = null
+    private var miniAppPkg: String? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -59,6 +71,7 @@ class AppsPreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
                 // Build 65: a native view up — back goes Home IN THE PAGE
                 // (railTap), so the page hides the view through the bridge
                 // and its own state stays in sync. The old code hid the
@@ -121,6 +134,13 @@ class AppsPreviewActivity : ComponentActivity() {
         val dashBridge = DashboardBridge(
             this,
             isPreviewMode = true,
+            onOpenMiniApp = { pkg ->
+                val latch = java.util.concurrent.CountDownLatch(1)
+                var ok = false
+                runOnUiThread { ok = openMiniApp(pkg); latch.countDown() }
+                latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                ok
+            },
             onVoiceText = { text, error ->
                 runOnUiThread {
                     val q = { v: String -> "\"" + v.replace("\\", "\\\\")
@@ -201,6 +221,78 @@ class AppsPreviewActivity : ComponentActivity() {
                 visibility = View.GONE
             }
         }.also { root.addView(it) }
+        // Build 81: mini-app overlay (hidden until the page's Google
+        // Maps tile asks). The SurfaceView shows the virtual display;
+        // touches are scaled to car size and replayed as accessibility
+        // gestures on that display — the same path car touches take.
+        val miniSurface = SurfaceView(this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    val pkg = miniAppPkg ?: return
+                    val display = getSystemService(DisplayManager::class.java).createVirtualDisplay(
+                        "AionLink-miniapp", 1920, 960, CarModeDisplay.DENSITY,
+                        holder.surface, MiniApp.displayFlags())
+                    miniAppDisplay = display
+                    if (display == null || !MiniApp.launch(this@AppsPreviewActivity, display.display.displayId, pkg)) {
+                        miniAppStatus?.text = "Google Maps refused this screen — tell Muse"
+                        miniAppStatus?.visibility = View.VISIBLE
+                    } else {
+                        miniAppStatus?.text =
+                            if (TouchInjectionService.instance == null)
+                                "Maps is up, but touch needs Car touch accessibility ON"
+                            else "Mini-app test: tap, drag and pinch work on lift (gesture replay)"
+                        miniAppStatus?.visibility = View.VISIBLE
+                    }
+                }
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    miniAppDisplay?.release(); miniAppDisplay = null
+                }
+            })
+            setOnTouchListener { view, event ->
+                val displayId = miniAppDisplay?.display?.displayId ?: return@setOnTouchListener true
+                val service = TouchInjectionService.instance ?: return@setOnTouchListener true
+                val scaleX = 1920f / view.width.coerceAtLeast(1)
+                val scaleY = 960f / view.height.coerceAtLeast(1)
+                val pointers = (0 until event.pointerCount).map { i ->
+                    Triple(event.getPointerId(i), event.getX(i) * scaleX, event.getY(i) * scaleY)
+                }
+                service.touchMultiDisplay(displayId, event.action, pointers)
+                true
+            }
+        }
+        miniAppSurface = miniSurface
+        root.addView(miniSurface)
+        miniAppStatus = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            ).apply { topMargin = dp(14) }
+            visibility = View.GONE
+        }.also { root.addView(it) }
+        miniAppBack = TextView(this).apply {
+            text = "‹ Dashboard"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(0xCC17181C.toInt()) }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START,
+            ).apply { leftMargin = dp(16); bottomMargin = dp(16) }
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { closeMiniApp() }
+        }.also { root.addView(it) }
         AppsWebView.loadDashboard(web)
         setContentView(root)
     }
@@ -262,6 +354,26 @@ class AppsPreviewActivity : ComponentActivity() {
         }
     }
 
+    /** Build 81: show the mini-app surface; the display + launch happen
+     * when its surface is created. False only when Maps is not installed. */
+    private fun openMiniApp(pkg: String): Boolean {
+        if (packageManager.getLaunchIntentForPackage(pkg) == null) return false
+        miniAppPkg = pkg
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        miniAppSurface?.visibility = View.VISIBLE
+        miniAppBack?.visibility = View.VISIBLE
+        return true
+    }
+
+    private fun closeMiniApp() {
+        miniAppPkg = null
+        miniAppSurface?.visibility = View.GONE
+        miniAppBack?.visibility = View.GONE
+        miniAppStatus?.visibility = View.GONE
+        miniAppDisplay?.release(); miniAppDisplay = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
     override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }
 
     override fun onStart() {
@@ -286,6 +398,7 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        miniAppDisplay?.release(); miniAppDisplay = null
         bridge?.stop()
         youTubeOverlay?.release()
         gnavOverlay?.release()
