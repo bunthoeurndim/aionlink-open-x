@@ -141,7 +141,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    so a map inside the scaled stage pans/zooms with the wrong maths (at
    phone scale a full swipe moved the map ~1/5 of the swipe); in this
    untransformed layer the drag maths is exact. */
-.map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; overflow:hidden; }
+.map-fixed{ position:fixed; inset:0; z-index:0; background:var(--bg); overflow:hidden; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #ferrostarMap{ position:absolute; inset:0; display:block; width:100%; height:100%; z-index:1; }
 #ferrostarMap canvas{ width:100%; height:100%; border:0; display:block; }
@@ -171,7 +171,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 .rail-wrap{ position:absolute; left:26px; top:26px; bottom:26px; width:108px; z-index:40; transition:width .22s ease; }
 .rail{ position:absolute; inset:0; padding:16px 12px 52px;
   display:flex; flex-direction:column; align-items:center; gap:6px;
-  background:rgba(22,22,24,.94); border:1px solid var(--line); border-radius:30px;
+  background:var(--ovl); border:1px solid var(--line); border-radius:30px;
   backdrop-filter:blur(6px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--scroll) transparent; }
 .rail::-webkit-scrollbar{ width:5px; }
 .rail::-webkit-scrollbar-thumb{ background:var(--fade-strong); border-radius:3px; }
@@ -313,7 +313,7 @@ body.rail-labels .eta-chip{ left:1292px; }
 .limit-sign{ width:64px; height:64px; border-radius:50%; background:#f4f5f3; color:#141416;
   border:7px solid #d63a3a; display:flex; align-items:center; justify-content:center;
   font-size:27px; font-weight:800; line-height:1; }
-.limit-sign.none{ background:#2a2b2e; color:#8b8f8a; border-color:#55565a; }
+.limit-sign.none{ background:var(--card-2); color:#8b8f8a; border-color:#55565a; }
 .limit-lbl{ font-size:12px; font-weight:800; letter-spacing:.09em; color:var(--dim); }
 
 /* Map controls — zoom, centre on current location, basemap mode.
@@ -564,7 +564,7 @@ body.rail-labels .gnav-bottom{ left:324px; }
    right of the rail, above the Home chrome, below the rail itself. */
 .sub-screen{ position:absolute; top:26px; bottom:26px; right:26px; left:160px; z-index:35;
   display:flex; flex-direction:column; overflow:hidden;
-  background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
+  background:var(--bg); border:1px solid var(--line); border-radius:30px;
   box-shadow:0 18px 44px rgba(0,0,0,.55); }
 body.rail-labels .sub-screen{ left:324px; }
 /* Build 76 — ADiGO pill clearance (car screen only, body.in-car): the
@@ -631,7 +631,7 @@ html[lang="km"] .media-vol .vol-pct{ font-size:16px; }
    icons mode, 330px labels mode); the rail itself (z-40) stays on
    top of the screen (z-35). */
 #mediaScreen{ top:0; bottom:0; right:0; left:0; border:none; border-radius:0;
-  background:#101012; box-shadow:none; }
+  background:var(--bg); box-shadow:none; }
 #mediaScreen .sub-bar{ padding:26px 34px 18px 166px; }
 #mediaScreen .media-body{ padding:28px 48px 42px 166px; }
 body.rail-labels #mediaScreen .sub-bar{ padding-left:330px; }
@@ -643,7 +643,7 @@ body.rail-labels #mediaScreen .media-body{ padding-left:330px; }
 .ms-src{ flex:none; display:flex; gap:10px; padding:18px 48px 0 166px; }
 body.rail-labels .ms-src{ padding-left:330px; }
 .ms-src button{ flex:1; padding:14px 0; border-radius:999px; border:1px solid var(--line);
-  background:#17181c; color:#c9ccd4; font-size:23px; font-weight:700; }
+  background:var(--card); color:#c9ccd4; font-size:23px; font-weight:700; }
 .ms-src button.on{ background:var(--grn); color:var(--on-accent); border-color:transparent; }
 /* Build 72 — Local empty states (no bridge support / no permission /
    no files): the whole body hides and this message shows instead,
@@ -658,7 +658,7 @@ body.rail-labels .ms-local-empty{ padding-left:330px; }
    background over the whole stage, content padded past the rail,
    so the map never shows through it or around it. */
 #phoneScreen{ top:0; bottom:0; right:0; left:0; border:none; border-radius:0;
-  background:#101012; box-shadow:none; }
+  background:var(--bg); box-shadow:none; }
 #phoneScreen .sub-bar{ padding:26px 34px 18px 166px; }
 #phoneScreen .phone-body{ padding:24px 48px 42px 166px; }
 body.rail-labels #phoneScreen .sub-bar{ padding-left:330px; }
@@ -782,7 +782,7 @@ span.q-art{ display:flex; align-items:center; justify-content:center; color:var(
 .phone-note{ flex:none; font-size:17px; font-weight:600; color:var(--dim); line-height:1.45; }
 /* In-app call screen: covers the Phone screen while a call placed
    from here runs — avatar, name/number, status/timer, End. */
-.call-live{ position:absolute; inset:0; z-index:6; background:#101012;
+.call-live{ position:absolute; inset:0; z-index:6; background:var(--bg);
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   gap:12px; text-align:center; padding:40px; }
 .cl-avatar{ width:168px; height:168px; border-radius:50%; margin-bottom:12px;
@@ -828,7 +828,7 @@ span.q-art{ display:flex; align-items:center; justify-content:center; color:var(
    mode), like the prototype's screens. Previewing a forecast day
    swaps BOTH photos (screen background + card) with a fade; tapping
    the big card returns to the current condition. */
-.wx-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:#101012; }
+.wx-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:var(--bg); }
 .wx-bg{ position:absolute; inset:0; z-index:0; }
 .wx-bg img{ width:100%; height:100%; object-fit:cover; display:block; transition:opacity .45s ease; }
 .wx-bg.fading img{ opacity:.2; }
@@ -906,7 +906,7 @@ body.rail-labels .wx-inner{ padding-left:330px; }
    (166px icons mode, 330px labels mode), rail (z-40) on top.
    Headers follow the prototype: big title, muted subtitle, and a
    source tag on the right naming where the data comes from. */
-.full-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:#101012;
+.full-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:var(--bg);
   display:flex; flex-direction:column; }
 .fs-inner{ flex:1; min-height:0; display:flex; flex-direction:column; padding:46px 48px 42px 166px; }
 body.rail-labels .fs-inner{ padding-left:330px; }
@@ -1148,6 +1148,22 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 .mo-row.dragging{ background:#2e2f34; border-color:var(--grn); box-shadow:0 16px 34px rgba(0,0,0,.55); position:relative; z-index:3; }
 .mo-row.pinned{ opacity:.6; }
 .mo-tag{ flex:none; font-size:12px; font-weight:800; letter-spacing:.07em; color:var(--dim); }
+/* Build 78: car-screen keyboard. The virtual display has no IME and
+   typing on the phone while driving is dangerous, so the dashboard
+   carries its own Gboard-style keyboard with big keys. */
+#carKeyboard{ position:absolute; left:50%; transform:translateX(-50%); bottom:22px; z-index:95;
+  width:1260px; max-width:96%; background:var(--ovl); border:1px solid var(--line);
+  border-radius:30px; padding:16px; box-shadow:0 24px 60px rgba(0,0,0,.5); pointer-events:auto; }
+#carKeyboard[hidden]{ display:none; }
+.kb-row{ display:flex; gap:10px; margin-bottom:10px; }
+.kb-row:last-child{ margin-bottom:0; }
+.kb-key{ flex:1; height:82px; border-radius:16px; background:var(--card); color:var(--txt);
+  font-size:33px; font-weight:600; border:1px solid var(--line-soft); }
+.kb-key:active{ background:var(--fade-strong); transform:scale(.97); }
+.kb-key.wide{ flex:1.7; font-size:27px; }
+.kb-key.space{ flex:4.5; font-size:25px; color:var(--mut); }
+.kb-key.go{ flex:2.1; background:var(--grn); color:var(--on-accent); font-size:29px; font-weight:800; }
+.kb-key.on{ background:var(--grn); color:var(--on-accent); }
 </style>
 </head>
 <body>
@@ -1176,6 +1192,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
 <div class="stage-wrap" id="stageWrap">
   <div class="stage" id="stage">
+    <div id="carKeyboard" hidden aria-label="Keyboard"></div>
     <!-- Notification alert banner (build 63): a new notification from the
          phone shows here, over whatever screen is open — app, sender,
          message, Open + Dismiss. Filled by the banner code near
@@ -2634,6 +2651,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
+    startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
        so they are always readable while a track is loaded — unlike the
@@ -5669,14 +5687,20 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      The per-category cache is dropped when the GPS fix has moved
      more than ~500 m since it was filled, so distances never go
      stale behind the driver's back. */
+  /* Build 78: categories are Nominatim name queries inside a bounded
+     box around the GPS fix. Overpass (the old source) refuses or
+     times out from this app -- verified 2026-12-18 from the sandbox:
+     GET 406/502, POST timeouts on all three mirrors -- while the
+     same Nominatim service the name search already uses answers
+     category queries in about a second. */
   var NEAR_CATS=[
-    { id:'all', name:'All', filters:['["amenity"~"fuel|cafe|restaurant|fast_food|parking|pharmacy|atm|bank"]', '["atm"="yes"]'] },
-    { id:'food', name:'Food', filters:['["amenity"~"cafe|restaurant|fast_food"]'] },
-    { id:'fuel', name:'Fuel', filters:['["amenity"="fuel"]'] },
-    { id:'parking', name:'Parking', filters:['["amenity"="parking"]'] },
-    { id:'pharmacy', name:'Pharmacy', filters:['["amenity"="pharmacy"]'] },
-    { id:'atm', name:'ATM', filters:['["amenity"="atm"]', '["atm"="yes"]'] },
-    { id:'coffee', name:'Coffee', filters:['["amenity"="cafe"]'] }
+    { id:'all', name:'All', queries:['cafe','restaurant','fuel station','pharmacy','atm','parking'] },
+    { id:'food', name:'Food', queries:['restaurant','cafe','fast food'] },
+    { id:'fuel', name:'Fuel', queries:['fuel station'] },
+    { id:'parking', name:'Parking', queries:['parking'] },
+    { id:'pharmacy', name:'Pharmacy', queries:['pharmacy'] },
+    { id:'atm', name:'ATM', queries:['atm','bank'] },
+    { id:'coffee', name:'Coffee', queries:['cafe'] }
   ];
   var NEAR_KIND={ fuel:'Fuel', cafe:'Coffee', restaurant:'Restaurant', fast_food:'Fast food',
     parking:'Parking', pharmacy:'Pharmacy', atm:'ATM', bank:'Bank' };
@@ -5881,45 +5905,51 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     nearOrigin=origin;
     var cq=NEAR_CATS.filter(function(c){ return c.id===cat; })[0] || NEAR_CATS[0];
     nearLoading=true; nearFailed=false; renderNearList();
-    var parts=[];
-    cq.filters.forEach(function(f){
-      parts.push('node(around:'+NEAR_RADIUS+','+origin.lat+','+origin.lng+')'+f);
-      parts.push('way(around:'+NEAR_RADIUS+','+origin.lat+','+origin.lng+')'+f);
+    var dLat=0.04, dLng=0.045;
+    var viewbox=(origin.lng-dLng)+','+(origin.lat+dLat)+','+(origin.lng+dLng)+','+(origin.lat-dLat);
+    var jobs=cq.queries.map(function(q){
+      var url='https://nominatim.openstreetmap.org/search?format=json&limit=15&bounded=1&viewbox='+
+        viewbox+'&q='+encodeURIComponent(q);
+      return fetch(url).then(function(r){
+        if(!r.ok) throw new Error('nominatim '+r.status);
+        return r.json();
+      }).then(function(rows){ return rows||[]; }, function(){ return null; });
     });
-    var q='[out:json][timeout:25];('+parts.join(';')+';);out center 80;';
-    nearOverpass(q, 0)
-      .then(function(d){
-        nearLoading=false;
-        var out=[], seen={};
-        (d.elements||[]).forEach(function(el){
-          var t=el.tags||{};
-          var name=t.name||t['name:en']||'';
+    Promise.all(jobs).then(function(lists){
+      nearLoading=false;
+      if(lists.every(function(l){ return l===null; })){
+        nearFailed=true;
+        if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
+        return;
+      }
+      var out=[], seen={};
+      lists.forEach(function(rows){
+        (rows||[]).forEach(function(r){
+          var elat=parseFloat(r.lat), elng=parseFloat(r.lon);
+          if(isNaN(elat) || isNaN(elng)) return;
+          var parts=String(r.display_name||'').split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+          var name=parts[0]||'';
           if(!name) return;
-          var elat=el.lat!=null? el.lat : (el.center&&el.center.lat);
-          var elng=el.lon!=null? el.lon : (el.center&&el.center.lon);
-          if(elat==null || elng==null) return;
+          var dist=haversineKm(origin.lat, origin.lng, elat, elng);
+          if(dist>4.5) return;
           var key=name+'@'+elat.toFixed(4)+','+elng.toFixed(4);
           if(seen[key]) return;
           seen[key]=1;
-          var kind=nearKindOf(null, null, t);
-          var sub=kind+((t['addr:street']||t['addr:housenumber'])? ' · '+[t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') : '');
-          if(t.opening_hours) sub+=' · '+t.opening_hours;
-          out.push({ name:name, sub:sub, kind:kind, lat:elat, lng:elng, dist:haversineKm(origin.lat, origin.lng, elat, elng) });
+          var kind=nearKindOf(r['class'], r.type, null);
+          var sub=kind+(parts.length>1? ' \u00b7 '+parts.slice(1,3).join(', ') : '');
+          out.push({ name:name, sub:sub, kind:kind, lat:elat, lng:elng, dist:dist });
         });
-        out.sort(function(a, b){ return a.dist-b.dist; });
-        out=out.slice(0, NEAR_LIMIT);
-        out.forEach(function(p, i){ p._idx=i; });
-        nearCache[cat]=out;
-        if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
-        if(!$('nearbyScreen').hidden && nearCat!==cat && !nearCache[nearCat]) fetchNearby(nearCat);
-        fetchNearTimes(out, origin, function(){
-          if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
-        });
-      })
-      .catch(function(){
-        nearLoading=false; nearFailed=true;
+      });
+      out.sort(function(a, b){ return a.dist-b.dist; });
+      out=out.slice(0, NEAR_LIMIT);
+      out.forEach(function(p, i){ p._idx=i; });
+      nearCache[cat]=out;
+      if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
+      if(!$('nearbyScreen').hidden && nearCat!==cat && !nearCache[nearCat]) fetchNearby(nearCat);
+      fetchNearTimes(out, origin, function(){
         if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
       });
+    });
   }
   /* Name search: Nominatim, biased to a ~±0.25° box around the
      GPS fix (a preference, not a hard bound), results past 40 km
@@ -7065,12 +7095,38 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   Array.prototype.forEach.call(document.querySelectorAll('[data-voice]'), function(chip){
     chip.addEventListener('click', function(){ voiceCommand(chip.getAttribute('data-voice')); });
   });
+  /* Build 78: the car WebView has no speech recognition of its own
+     (webkitSpeechRecognition is Chrome-only), so the phone listens:
+     the bridge runs Android's SpeechRecognizer and calls back into
+     window.__voiceResult. The browser recogniser stays as the
+     fallback for the web preview. */
+  var voiceTimer=null;
+  function voiceReset(){
+    voiceListening=false;
+    $('orbBtn').classList.remove('listening');
+    if(voiceTimer){ clearTimeout(voiceTimer); voiceTimer=null; }
+  }
+  window.__voiceResult=function(text, error){
+    voiceReset();
+    if(text){ voiceCommand(text); return; }
+    $('voiceQ').textContent='Tap and say where to go';
+    toast(error? 'Voice could not hear that — tap and try again' : 'Voice heard nothing — tap and try again');
+  };
   $('orbBtn').addEventListener('click', function(){
     if(voiceListening) return;
+    if(PhoneBridge.startVoice()){
+      voiceListening=true;
+      $('orbBtn').classList.add('listening');
+      $('voiceQ').textContent='Listening…';
+      voiceTimer=setTimeout(function(){
+        if(voiceListening){ voiceReset(); $('voiceQ').textContent='Tap and say where to go'; }
+      }, 15000);
+      return;
+    }
     var SR=window.SpeechRecognition || window.webkitSpeechRecognition;
     if(!SR){
       $('voiceQ').textContent='Tap and say where to go';
-      toast('Voice listening is not available in this WebView — tap an example phrase instead');
+      toast('Voice listening is not available here — tap an example phrase instead');
       return;
     }
     var rec;
@@ -7083,9 +7139,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var txt=ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
       voiceCommand(txt);
     };
-    rec.onend=function(){ voiceListening=false; $('orbBtn').classList.remove('listening'); };
-    rec.onerror=function(){ voiceListening=false; $('orbBtn').classList.remove('listening'); $('voiceQ').textContent='Tap and say where to go'; };
-    try { rec.start(); } catch(e){ voiceListening=false; $('orbBtn').classList.remove('listening'); }
+    rec.onend=function(){ voiceReset(); };
+    rec.onerror=function(){ voiceReset(); $('voiceQ').textContent='Tap and say where to go'; };
+    try { rec.start(); } catch(e){ voiceReset(); }
   });
 
   /* ---------- Calendar screen ----------
@@ -7255,6 +7311,109 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   });
 
   /* ---------- Test hooks (verification only) ---------- */
+  /* ---------- Car-screen keyboard (build 78) ----------
+     The virtual display has no IME, and typing on the phone while
+     driving is dangerous (owner's call), so text inputs on the car
+     screen open this built-in keyboard: big keys, English and
+     Khmer layouts, numbers row. Typing writes into the input and
+     fires its input event, so every existing search handler runs
+     unchanged; Done fires Enter and the form submit. In the phone
+     preview the real Gboard exists, so inputs are left alone. */
+  var KB_LAYOUTS={
+    en:{ name:'EN', rows:[
+      ['1','2','3','4','5','6','7','8','9','0'],
+      ['q','w','e','r','t','y','u','i','o','p'],
+      ['a','s','d','f','g','h','j','k','l'],
+      ['SHIFT','z','x','c','v','b','n','m','BACK'] ],
+      shift:[
+      ['!','@','#','$','%','^','&','*','(',')'],
+      ['Q','W','E','R','T','Y','U','I','O','P'],
+      ['A','S','D','F','G','H','J','K','L'],
+      ['SHIFT','Z','X','C','V','B','N','M','BACK'] ] },
+    km:{ name:'ខ្មែរ', rows:[
+      ['១','២','៣','៤','៥','៦','៧','៨','៩','០'],
+      ['ញ','ី','ឹ','រ','ត','យ','ុ','ិ','ឪ','ផ','ភ'],
+      ['ា','ស','ដ','ថ','ង','ហ','្','ក','ល','ើ'],
+      ['SHIFT','ឋ','ខ','ច','វ','ប','ន','ម','BACK'] ],
+      shift:[
+      ['!','@','#','$','%','^','&','*','(',')'],
+      ['ណ','ែ','ឺ','រ','ត','យ','ូ','ី','ឪ','ផ','ភ'],
+      ['ាំ','ស','ដ','ថ','ង','ហ','្','ក','ល','ែ'],
+      ['SHIFT','ឋ','ខ','ច','វ','ប','ន','ម','BACK'] ] }
+  };
+  var kbTarget=null, kbLang='en', kbShift=false;
+  function kbInCar(){ return document.body.classList.contains('in-car'); }
+  function kbRender(){
+    var box=$('carKeyboard'); if(!box) return;
+    var layout=KB_LAYOUTS[kbLang];
+    var rows=kbShift? layout.shift : layout.rows;
+    var html='';
+    rows.forEach(function(row){
+      html+='<div class="kb-row">';
+      row.forEach(function(k){
+        if(k==='SHIFT') html+='<button type="button" class="kb-key wide'+(kbShift?' on':'')+'" data-kb="SHIFT" aria-label="Shift">⇧</button>';
+        else if(k==='BACK') html+='<button type="button" class="kb-key wide" data-kb="BACK" aria-label="Delete">⌫</button>';
+        else html+='<button type="button" class="kb-key" data-kb="'+esc(k)+'">'+esc(k)+'</button>';
+      });
+      html+='</div>';
+    });
+    html+='<div class="kb-row">'
+      +'<button type="button" class="kb-key wide" data-kb="LANG">'+(kbLang==='en'?'ខ្មែរ':'EN')+'</button>'
+      +'<button type="button" class="kb-key wide" data-kb="CLEAR">Clear</button>'
+      +'<button type="button" class="kb-key space" data-kb="SPACE">space</button>'
+      +'<button type="button" class="kb-key wide" data-kb="CLOSE" aria-label="Close keyboard">⌄</button>'
+      +'<button type="button" class="kb-key go" data-kb="DONE">Search</button>'
+      +'</div>';
+    box.innerHTML=html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-kb]'), function(b){
+      b.addEventListener('click', function(ev){ ev.stopPropagation(); kbPress(b.getAttribute('data-kb')); });
+    });
+  }
+  function kbWrite(value){
+    if(!kbTarget) return;
+    kbTarget.value=value;
+    kbTarget.dispatchEvent(new Event('input', { bubbles:true }));
+  }
+  function kbPress(k){
+    if(!kbTarget) return;
+    if(k==='SHIFT'){ kbShift=!kbShift; kbRender(); return; }
+    if(k==='LANG'){ kbLang=(kbLang==='en'?'km':'en'); kbShift=false; kbRender(); return; }
+    if(k==='BACK'){ kbWrite(kbTarget.value.slice(0,-1)); return; }
+    if(k==='CLEAR'){ kbWrite(''); return; }
+    if(k==='SPACE'){ kbWrite(kbTarget.value+' '); return; }
+    if(k==='CLOSE'){ closeCarKeyboard(); return; }
+    if(k==='DONE'){
+      var input=kbTarget;
+      closeCarKeyboard();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true }));
+      if(input.form) input.form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }));
+      return;
+    }
+    kbWrite(kbTarget.value+k);
+    if(kbShift && kbLang==='en'){ kbShift=false; kbRender(); }
+  }
+  function openCarKeyboard(input){
+    kbTarget=input; kbShift=false;
+    var box=$('carKeyboard'); if(!box) return;
+    box.hidden=false;
+    kbRender();
+  }
+  function closeCarKeyboard(){
+    kbTarget=null;
+    var box=$('carKeyboard'); if(box) box.hidden=true;
+  }
+  ['searchInput','gnavInput','gnavFrom','gnavTo','wvUrl','nearSearch','rbSearch'].forEach(function(id){
+    var input=$(id); if(!input) return;
+    input.addEventListener('click', function(ev){
+      if(!kbInCar()) return;
+      ev.preventDefault(); ev.stopPropagation();
+      openCarKeyboard(input);
+    });
+    input.addEventListener('focus', function(){
+      if(kbInCar()) openCarKeyboard(input);
+    });
+  });
+
   window.NightMapTest={ wxKeyFor:wxKeyFor, WMO:WMO, setRailMode:setRailMode, setAccent:setAccent,
     clearRoute:clearRoute, isMapReady:function(){ return mapReady; },
     getMenuOrder:function(){ return menuOrder.slice(); },
@@ -7262,6 +7421,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     sessionSaved:function(){ try { return JSON.parse(localStorage.getItem('nightmap.session.v1')||'null'); } catch(e){ return null; } },
     saveSessionNow:saveSession,
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
+    openCarKeyboard:function(id){ openCarKeyboard($(id)); },
+    carKeyboardOpen:function(){ var b=$('carKeyboard'); return !!b && !b.hidden; },
+    kbPress:kbPress,
     followMode:function(){ return followMode; }, setFollowMode:function(v){ followMode=!!v; syncFollowButton(); }, followTick:followTick,
     pauseFollow:pauseFollow, followResumeDue:followResumeDue,
     setLastMapTouchAt:function(v){ lastMapTouchAt=v; },

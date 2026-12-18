@@ -17,7 +17,11 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.Settings
@@ -79,6 +83,10 @@ class DashboardBridge(
      * [localPermission] and sees the grant; the result needs no
      * callback here. */
     private val onRequestLocalMusicPermission: () -> Unit = {},
+    /** Build 78: voice result from the phone's SpeechRecognizer --
+     * (heard text, error). The host pushes it into the page as
+     * window.__voiceResult; the car WebView has no recogniser. */
+    private val onVoiceText: (String, String) -> Unit = { _, _ -> },
 ) {
     companion object {
         /** Build 73: the Home pill's last decisions (one line each, latest
@@ -299,6 +307,61 @@ class DashboardBridge(
      * reads the same value through [DashboardLanguage].
      */
     @JavascriptInterface fun getLanguage(): String = DashboardLanguage.get(appContext)
+
+    @Volatile private var voiceRecognizer: SpeechRecognizer? = null
+
+    /**
+     * Build 78: listen with the phone's SpeechRecognizer. The car
+     * WebView offers no webkitSpeechRecognition, so the Voice screen
+     * could never hear anything. Runs on the main thread (the
+     * recogniser requires it), one utterance, result through
+     * [onVoiceText]. False when the permission or a recognition
+     * service is missing -- the page then says so honestly.
+     */
+    @JavascriptInterface
+    fun startVoice(): Boolean {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) return false
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) return false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                voiceRecognizer?.destroy()
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+                voiceRecognizer = recognizer
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: android.os.Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) {
+                        onVoiceText("", "speech error $error")
+                        recognizer.destroy()
+                        if (voiceRecognizer === recognizer) voiceRecognizer = null
+                    }
+                    override fun onResults(results: android.os.Bundle?) {
+                        val text = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty()
+                        onVoiceText(text, "")
+                        recognizer.destroy()
+                        if (voiceRecognizer === recognizer) voiceRecognizer = null
+                    }
+                    override fun onPartialResults(partialResults: android.os.Bundle?) {}
+                    override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                })
+                val lang = if (DashboardLanguage.get(appContext) == "km") "km-KH" else "en-US"
+                recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                })
+            } catch (e: Exception) {
+                onVoiceText("", "speech unavailable: ${e.javaClass.simpleName}")
+            }
+        }
+        return true
+    }
     @JavascriptInterface fun setLanguage(lang: String) {
         DashboardLanguage.set(appContext, lang)
         onLanguageChanged()

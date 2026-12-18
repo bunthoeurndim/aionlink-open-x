@@ -121,6 +121,14 @@ class AppsPreviewActivity : ComponentActivity() {
         val dashBridge = DashboardBridge(
             this,
             isPreviewMode = true,
+            onVoiceText = { text, error ->
+                runOnUiThread {
+                    val q = { v: String -> "\"" + v.replace("\\", "\\\\")
+                        .replace("\"", "\\\"").replace("\n", "\\n") + "\"" }
+                    webView?.evaluateJavascript(
+                        "window.__voiceResult && __voiceResult(${q(text)}, ${q(error)})", null)
+                }
+            },
             onExitPreview = { finish() },
             onOpenBrowser = { url ->
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }

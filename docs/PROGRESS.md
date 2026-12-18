@@ -3823,6 +3823,38 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.78-research — 2026-12-18
+
+Cinco arreglos del informe de prueba de la build 76 (2026-12-18), cada uno comprobado antes de construir. Plan presentado y aprobado (teclado en la pantalla del coche, no en el teléfono: «open keyboard on phone is dangerous»).
+
+### 1. Nombres de lugares desde más lejos
+
+Las teselas OpenFreeMap de Phnom Penh sí traen la capa `poi` con nombre y rank (verificado decodificando una tesela z14 real: 967 POI, 397 con nombre). El problema era el zoom: `poi` exigía z15 y rank>3, así que a zoom de conducción casi nada se veía. Ahora `poi-major` desde z12 y `poi` desde z14, texto 14/13 px, en ambos estilos.
+
+### 2. Nearby Places por Nominatim
+
+Overpass rechaza o agota el tiempo desde esta app (verificado 2026-12-18: GET 406/502, POST timeout en los tres espejos). Las categorías ahora consultan Nominatim con `bounded=1` y viewbox de ~±4 km alrededor del fix GPS — el mismo servicio que la búsqueda por nombre, verificado respondiendo en ~1 s por categoría (cafe/fuel/pharmacy/atm/parking/restaurant). «All» mezcla seis consultas; resultados deduplicados, ordenados por distancia, máximo 15, tiempos OSRM como antes. Si todas las consultas fallan, el estado de error honesto se mantiene.
+
+### 3. Voz por el teléfono
+
+El WebView del coche no tiene `webkitSpeechRecognition` (solo Chrome), así que la pantalla Voice nunca pudo oír. Nuevo `DashboardBridge.startVoice()`: `SpeechRecognizer` de Android en el hilo principal, una frase, idioma según el dashboard (en-US / km-KH), resultado por `onVoiceText` → `window.__voiceResult` en la página (hosts: CarModeDisplay y AppsPreviewActivity). Sin permiso RECORD_AUDIO o sin servicio de reconocimiento devuelve false y la página lo dice. El reconocedor del navegador queda como respaldo en la vista web.
+
+### 4. Modo claro claro en todas partes
+
+Auditoría de CSS: `.rail`, `.sub-screen`, `.full-screen`, `#mediaScreen`, `#phoneScreen`, `.wx-screen`, `.call-live` y `.map-fixed` tenían fondos oscuros fijos mientras `--txt` se volvía oscuro en la piel clara — texto oscuro sobre negro. Ahora usan `var(--ovl)`/`var(--bg)`; `.ms-src button` y `.limit-sign.none` usan `var(--card)`/`var(--card-2)`. Quedan oscuros a propósito: hoja de GNav sobre el mapa claro de Google, tarjetas de foto del clima, toast y placeholders de carátula.
+
+### 5. Teclado en la pantalla del coche
+
+La pantalla virtual no tiene IME y teclear en el teléfono conduciendo es peligroso (decisión de la propietaria), así que el dashboard lleva su propio teclado estilo Gboard: teclas grandes, filas de números, layouts inglés y jemer (con ្ para subíndices), shift, borrar, limpiar, espacio y botón Search. Se abre al tocar cualquier campo de texto en el coche (`searchInput`, `gnavInput`, `gnavFrom`, `gnavTo`, `wvUrl`, `nearSearch`, `rbSearch`); escribir actualiza el campo y dispara su evento `input`, Search dispara Enter + submit del formulario, así que todos los handlers existentes funcionan sin cambios. En la vista previa del teléfono no se secuestra nada: ahí sí hay Gboard real.
+
+### Verificación local (2026-12-18)
+
+- Datos: tesela POI decodificada y consultas Nominatim por categoría ejecutadas desde el sandbox antes de construir.
+- JVM y jsdom: resultados en la entrega (arnés nuevo de teclado/nearby/luz).
+- Versión 77 → 78 (`0.42.0.78-research`); CHANGELOG.md con entrada 0.42.0.78; esta sección.
+
+Límites conocidos (prueba de Naomi en el coche): el reconocimiento de voz depende del servicio de Google del teléfono y del ruido de cabina; el layout jemer es básico (sin todas las combinaciones de subíndice de Gboard); Nearby depende de Nominatim y de la cobertura OSM local.
+
 ## 0.42.0.77-research — 2026-12-18
 
 La propietaria revierte la elección de sonido de la build 76 la misma tarde de probarla: «Add screen share request for mirror and dashboard and mute the phone completely». Plan presentado y aprobado.

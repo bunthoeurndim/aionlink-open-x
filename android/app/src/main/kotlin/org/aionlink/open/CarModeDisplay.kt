@@ -345,6 +345,11 @@ class CarDashboardView(
         isClickable = true
         setOnClickListener { handleBackKey() }
     }
+    /** Quote a string as a JS string literal for evaluateJavascript. */
+    private fun jsQuote(s: String): String =
+        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r") + "\""
+
     private val bridge: DashboardBridge = DashboardBridge(
         context, audioRoute,
         onOpenBrowser = { url ->
@@ -378,6 +383,12 @@ class CarDashboardView(
             }
         },
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
+        onVoiceText = { text, error ->
+            main.post {
+                webView.evaluateJavascript(
+                    "window.__voiceResult && __voiceResult(${jsQuote(text)}, ${jsQuote(error)})", null)
+            }
+        },
         onGnavNavigate = { url -> main.post { navigateGnav(url) } },
         onLanguageChanged = { main.post { youTubeView.refreshLanguage() } },
         onRequestLocalMusicPermission = {

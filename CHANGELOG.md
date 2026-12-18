@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.78-research — 2026-12-18
+
+Five fixes from the build-76 car test, each checked before building:
+
+- Place names on the Home map from further out: major places from zoom 12, shop/building names from zoom 14 (was 13/15, so at driving zoom almost nothing showed). The names were in the map data all along — verified in a real Phnom Penh tile.
+- Nearby Places works again: the old places service (Overpass) refuses or times out from this app, so categories now query Nominatim inside a box around the GPS fix — the same service the name search uses, verified answering in about a second.
+- Voice control works: the car screen's browser has no speech recognition, so the phone listens instead (Android SpeechRecognizer, English or Khmer by dashboard language) and the command runs on the car screen. Tap the mic, speak, done.
+- Light mode is light everywhere: the side menu, sub-screens, Media, Phone, Weather and call screens stayed black with dark text; they now follow the light skin like the rest.
+- A keyboard on the car screen: tap any search box (Home, GNav, Nearby, Radio, web address) and a Gboard-style keyboard with big keys slides up on the car display — English and Khmer layouts, numbers row. No typing on the phone while driving.
+
 ## 0.42.0.77-research — 2026-12-18
 
 Owner's reversal of the build-76 sound choice, same evening it was tested:
