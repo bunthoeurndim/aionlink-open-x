@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.79-research — 2026-12-18
+
+One-line fix, found from the build-78 car test the same evening:
+
+- Dashboard sound really comes through AionLink now. Build 77 restored the share ask and the grant, but the capture itself still only started in Mirror mode — so a granted Dashboard session played through Bluetooth and the phone never muted. Capture now starts in Dashboard too, and the phone mutes completely while it flows.
+
 ## 0.42.0.78-research — 2026-12-18
 
 Five fixes from the build-76 car test, each checked before building:

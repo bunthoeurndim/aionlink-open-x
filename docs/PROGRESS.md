@@ -3823,6 +3823,21 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.79-research — 2026-12-18
+
+Corrección de una línea, encontrada en la prueba en el coche de la build 78 la
+misma noche: el propietario concedió compartir pantalla en Dashboard, pero el
+sonido salió por Bluetooth y el teléfono no se silenció. Causa verificada en el
+código: `ProjectionSession` calculaba `withAudio` con `!carMode`, resto de la
+build 76, así que la captura de audio nunca arrancaba en Dashboard aunque la
+build 77 hubiera restaurado la petición y la concesión. Corrección: quitar la
+restricción `!carMode`; la captura arranca en Dashboard y Mirror cuando hay
+concesión y permiso de micrófono, y `shouldMutePhone` silencia el teléfono
+mientras fluye. Sin concesión en Dashboard se mantiene el respaldo Bluetooth
+sin silencio (lección build 66).
+
+- Versión 78 → 79 (`0.42.0.79-research`); CHANGELOG.md con entrada 0.42.0.79; esta sección.
+
 ## 0.42.0.78-research — 2026-12-18
 
 Cinco arreglos del informe de prueba de la build 76 (2026-12-18), cada uno comprobado antes de construir. Plan presentado y aprobado (teclado en la pantalla del coche, no en el teléfono: «open keyboard on phone is dangerous»).

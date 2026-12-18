@@ -330,12 +330,13 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // Open Headunit hands its decoded sound to AionLink through the bridge: no capture or permission needed,
             // and the phone speaker stays silent. Other sources use playback capture when it was prepared.
             val audioFromBridge = externalHeadunit && play.audioCodec == WfdFormats.AAC_48K_STEREO
-            // Build 76: dashboard sound is Bluetooth — playback capture runs
-            // only in mirror, even if a stale grant from a mirror session is
-            // lying around. The streamer stays audio-capable exactly as in
-            // the proven grant-less dashboard path (silent AAC PID, no
-            // frames); only the capture and the phone mute go away.
-            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (!carMode && audioPermitted && granted != null))
+            // Build 79: capture sound runs in Dashboard too, not only
+            // Mirror. Build 77 restored the dashboard share ask and the
+            // grant, but this line still restricted capture to mirror, so
+            // a granted dashboard session played through Bluetooth and
+            // never muted the phone. The grant is asked fresh on every
+            // connection (build 77), so a held grant here is never stale.
+            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (audioPermitted && granted != null))
             // Build 66: the phone is muted only when AionLink capture audio will
             // actually flow. The old code muted whenever the stream started, so
             // a grant-less dashboard session muted the phone while the car fell
