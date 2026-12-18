@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.85-research — 2026-12-19
+
+Mini-app: fix the launch argument order for Android 17.
+
+- Build 84 created the screen as shell, but the launch put its arguments in the wrong slots for Android 17's newer hidden signature. Now each slot is filled by type, so it matches whatever signature the phone has.
+- Same preview test: Preview the dashboard → Apps & Web → Google Maps app (Shizuku running + granted, Car touch on).
+
 ## 0.42.0.84-research — 2026-12-19
 
 Mini-app: create the screen as shell too.

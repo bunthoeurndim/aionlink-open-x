@@ -155,17 +155,24 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val atmClass = Class.forName("android.app.ActivityTaskManager")
             val service = atmClass.getMethod("getService").invoke(null)
             val start = service.javaClass.methods.firstOrNull {
-                it.name == "startActivity" && it.parameterTypes.size in 9..11
+                it.name == "startActivity" && it.parameterTypes.any { t -> t == Intent::class.java }
             } ?: throw NoSuchMethodException("startActivity")
+            // Build 85: fill slots BY TYPE. Android 17's signature has an
+            // extra callingFeatureId String; build 84's fixed indexes put
+            // the Intent in a String slot. First String = callingPackage
+            // (shell), Intent = launch intent, Bundle = options, ints =
+            // requestCode -1, flags 0, userId 0.
             val args = arrayOfNulls<Any>(start.parameterTypes.size)
-            // (who, callingPackage, intent, resolvedType, resultTo,
-            //  resultWho, requestCode, flags, profilerInfo, options[, userId])
-            args[1] = "com.android.shell"
-            args[2] = intent
-            args[6] = -1
-            args[7] = 0
-            args[9] = options
-            if (args.size > 10) args[10] = 0
+            var stringSeen = 0
+            var intSeen = 0
+            start.parameterTypes.forEachIndexed { i, type ->
+                when {
+                    type == Intent::class.java -> args[i] = intent
+                    type == android.os.Bundle::class.java -> args[i] = options
+                    type == String::class.java -> { if (stringSeen == 0) args[i] = "com.android.shell"; stringSeen++ }
+                    type == Int::class.javaPrimitiveType -> { args[i] = if (intSeen == 0) -1 else 0; intSeen++ }
+                }
+            }
             val result = start.invoke(service, *args) as? Int ?: -999
             if (result >= 0) return displayId.toString()
             errors.append("atm result $result; ")
