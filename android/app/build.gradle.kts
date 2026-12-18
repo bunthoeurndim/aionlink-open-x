@@ -11,7 +11,7 @@ android {
         // Build tracking: bump both on every delivered build. versionName is 0.42.0.<code>-research
         // so the home screen (which shows up to the first "-") and the diagnostics export both
         // carry the build number; the workflow names the APK file from this versionName.
-        versionCode = 79; versionName = "0.42.0.79-research"
+        versionCode = 80; versionName = "0.42.0.80-research"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Optional fixed signing key (android/keystore.properties, never committed) so every PC produces APKs that update
@@ -30,7 +30,7 @@ android {
         }
         buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("shared") } }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; aidl = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21
         // NewPipeExtractor needs java.nio APIs below API 33: core library desugaring.
@@ -65,6 +65,11 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.7.1")
     implementation("androidx.media3:media3-ui:1.7.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Build 80: optional Shizuku sound route (no share-screen ask; all
+    // sound or chosen apps rerouted to the car). The app works without
+    // Shizuku installed — the toggle stays off with a hint.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))

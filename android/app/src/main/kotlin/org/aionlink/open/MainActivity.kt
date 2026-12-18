@@ -232,7 +232,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         // stream consumed it) the prompt was suppressed and no audio ever
         // started. captureReady is false for a consumed/stale projection,
         // so the system dialog is shown once for the fresh grant.
-        if (!captureNeeded(projection.quality.mode(), ProjectionService.captureReady, audioPermitted)) {
+        if (!captureNeeded(projection.quality.mode(), ProjectionService.captureReady, audioPermitted,
+                effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication())))) {
             captureRequestPending = false
             cancelCaptureNotification()
             return
@@ -609,12 +610,15 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             // below asks again; a released/declined gate this attempt
             // is left alone (one prompt per connection, never a loop).
             if (!shareGateReleased && !captureDeclinedThisAttempt &&
-                projection.quality.mode() != ProjectionMode.LITE && ProjectionService.captureReady) {
+                projection.quality.mode() != ProjectionMode.LITE && ProjectionService.captureReady &&
+                captureNeeded(projection.quality.mode(), false, audioPermitted,
+                    effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication())))) {
                 ProjectionService.releaseGrant()
                 event("Released the held screen-share grant so this connection asks fresh")
             }
             if (shareGateNeeded(projection.quality.mode(), ProjectionService.captureReady,
-                    audioPermitted, shareGateReleased, captureDeclinedThisAttempt)) {
+                    audioPermitted, shareGateReleased, captureDeclinedThisAttempt,
+                    effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication())))) {
                 shareGatedPeerId = peerId
                 shareGatedSkipQuick = skipQuick
                 shareGateFiredThisAttempt = true
@@ -1046,6 +1050,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
+        appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
         appendLine("Auto-reconnect: ${if (reconnecting) "attempt $reconnectAttempts of $maxReconnectAttempts after a drop" else "idle"}")
         appendLine("Quick connect: saved keys=${quickStore.peerCount()}")
@@ -1265,6 +1270,9 @@ class MainActivity : ComponentActivity() {
     val keepFullFps by model.projection.quality.keepFullFpsWhenHot.collectAsStateWithLifecycle()
     val reduceClipping by model.projection.quality.reduceClipping.collectAsStateWithLifecycle()
     val mutePhone by model.projection.quality.mutePhoneWhenConnected.collectAsStateWithLifecycle()
+    val shizukuSound by model.projection.quality.shizukuSound.collectAsStateWithLifecycle()
+    val shizukuMode by model.projection.quality.shizukuSoundMode.collectAsStateWithLifecycle()
+    val shizukuApps by model.projection.quality.shizukuSoundApps.collectAsStateWithLifecycle()
     val phoneMutedNow by model.projection.phoneMuted.collectAsStateWithLifecycle()
     val updateState by model.update.collectAsStateWithLifecycle()
     val headunitPreview by model.headunitPreview.collectAsStateWithLifecycle()
@@ -1342,6 +1350,17 @@ class MainActivity : ComponentActivity() {
         if (model.discovery.hasPermissions()) model.scan(requestedIccoaOnly) else model.denied()
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var shizukuStatus by remember { mutableStateOf(ShizukuAudio.status(context)) }
+    var showSoundAppPicker by remember { mutableStateOf(false) }
+    // Refresh Shizuku state when returning to the app (install/activate/grant happen outside).
+    val shizukuLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(shizukuLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) shizukuStatus = ShizukuAudio.status(context)
+        }
+        shizukuLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { shizukuLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { model.projection.quality.setAutoWatch(true); AutoConnectService.start(context) }
         else model.event("Notifications denied; the car watch cannot alert you")
@@ -1659,6 +1678,56 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
+            Text("Sound via Shizuku (optional)", style = MaterialTheme.typography.titleMedium)
+            Text(when (shizukuStatus) {
+                ShizukuStatus.NOT_INSTALLED -> "Shizuku is not installed. With Shizuku, car sound needs no share-screen ask, and you can send only chosen apps (like YouTube Music) to the car while the rest plays on the phone. Without it, sound works as today."
+                ShizukuStatus.NOT_RUNNING -> "Shizuku is installed but not running. Open Shizuku and start it (after a phone restart it must be started again). Until then, connections use the share-screen ask as today."
+                ShizukuStatus.NO_PERMISSION -> "Shizuku is running. Tap the button below and allow AionLink in Shizuku (one time)."
+                ShizukuStatus.READY -> "Shizuku is ready. When the toggle is on, connecting asks no share-screen for sound (mirror still asks, for the picture)."
+            })
+            OutlinedButton(onClick = {
+                shizukuStatus = ShizukuAudio.status(context)
+                when {
+                    shizukuSound -> model.projection.quality.setShizukuSound(false)
+                    shizukuStatus == ShizukuStatus.READY -> model.projection.quality.setShizukuSound(true)
+                    shizukuStatus == ShizukuStatus.NO_PERMISSION -> ShizukuAudio.requestPermission { granted ->
+                        shizukuStatus = ShizukuAudio.status(context)
+                        if (granted) model.projection.quality.setShizukuSound(true)
+                        model.event(if (granted) "Shizuku permission granted; sound via Shizuku on" else "Shizuku permission denied")
+                    }
+                    else -> model.event("Shizuku is not ready yet; sound stays on share-screen")
+                }
+            }, enabled = shizukuSound || shizukuStatus == ShizukuStatus.READY || shizukuStatus == ShizukuStatus.NO_PERMISSION,
+                modifier = Modifier.fillMaxWidth()) {
+                Text(if (shizukuSound) "Sound via Shizuku: ON (no share-screen ask for sound)"
+                     else "Sound via Shizuku: OFF (share-screen ask, as today)")
+            }
+            if (shizukuSound) {
+                OutlinedButton(onClick = {
+                    model.projection.quality.setShizukuSoundMode(
+                        if (shizukuMode == ShizukuSoundMode.ALL) ShizukuSoundMode.APPS else ShizukuSoundMode.ALL)
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (shizukuMode == ShizukuSoundMode.ALL)
+                        "Shizuku sound: ALL phone sounds to the car, phone silent"
+                    else "Shizuku sound: only chosen apps to the car, rest on phone")
+                }
+                if (shizukuMode == ShizukuSoundMode.APPS) {
+                    OutlinedButton(onClick = { showSoundAppPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Choose apps for car sound (${shizukuApps.size} chosen)")
+                    }
+                    Text("Chosen apps play only in the car. Everything else — notifications, other apps — plays on the phone speaker as normal.")
+                }
+            }
+            if (showSoundAppPicker) {
+                SoundAppPickerDialog(
+                    initiallyChosen = shizukuApps,
+                    onDismiss = { showSoundAppPicker = false },
+                    onSave = { chosen ->
+                        model.projection.quality.setShizukuSoundApps(chosen)
+                        showSoundAppPicker = false
+                        model.event("Shizuku car-sound apps saved: ${chosen.size} chosen")
+                    })
+            }
             if (Build.VERSION.SDK_INT >= 34) {
                 OutlinedButton(onClick = { showCaptureGuide = true }, enabled = !probeRunning, modifier = Modifier.fillMaxWidth()) { Text("Share an app (experimental)") }
             }
@@ -1784,4 +1853,47 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/**
+ * Build 80: pick which apps' sound goes to the car in Shizuku APPS
+ * mode. Launchable apps, chosen ones first, then by name. Saved only
+ * on Save; Cancel keeps the old selection.
+ */
+@Composable
+private fun SoundAppPickerDialog(
+    initiallyChosen: Set<String>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var chosen by remember { mutableStateOf(initiallyChosen) }
+    val apps = remember {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        context.packageManager.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(context.packageManager).toString() }
+            .distinctBy { it.first }
+            .filter { it.first != context.packageName }
+            .sortedWith(compareByDescending<Pair<String, String>> { it.first in initiallyChosen }
+                .thenBy { it.second.lowercase() })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Apps whose sound goes to the car") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Everything not chosen keeps playing on the phone speaker.")
+                apps.forEach { (pkg, label) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Checkbox(checked = pkg in chosen, onCheckedChange = { checked ->
+                            chosen = if (checked) chosen + pkg else chosen - pkg
+                        })
+                        Text(label, Modifier.padding(top = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(chosen) }) { Text("Save (${chosen.size})") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }

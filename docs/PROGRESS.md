@@ -3823,6 +3823,29 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.80-research — 2026-12-18
+
+Ruta de sonido opcional vía Shizuku, diseñada con el propietario: interruptor
+en ajustes (deshabilitado con pista si Shizuku no está instalado o no corre),
+dos modos guardados — ALL (todo el sonido media al coche, teléfono en
+silencio) o APPS (solo las apps elegidas en un selector al coche, el resto
+por el altavoz del teléfono) — y con el interruptor apagado todo sigue como
+antes (share-screen en cada conexión, silencio completo). Implementación:
+servicio de usuario Shizuku (uid shell) que registra un mix loopback de
+AudioPolicy por reflexión (clases ocultas android.media.audiopolicy /
+android.media; reglas RULE_MATCH_ATTRIBUTE_USAGE=0x1 para ALL,
+RULE_MATCH_UID=0x4 por app; ROUTE_FLAG_LOOP_BACK=0x2, verificado en el
+código AOSP) y escribe PCM 48 kHz estéreo a un pipe; la app codifica AAC
+con el mismo AacPump. El loopback redirige, no copia: sin silencio por
+volumen en esta ruta. Mirror sigue pidiendo share para la imagen. Si
+Shizuku no está listo o el arranque falla, la conexión cae a share-screen
+o Bluetooth sin romperse. Dependencias dev.rikka.shizuku api/provider
+13.1.5 (última en Maven Central, verificada); AIDL nuevo. Tests JVM
+236/236 (8 nuevos de política pura); la mitad Android solo la prueba el
+teléfono del propietario con Shizuku instalado.
+
+- Versión 79 → 80 (`0.42.0.80-research`); CHANGELOG.md con entrada 0.42.0.80; esta sección.
+
 ## 0.42.0.79-research — 2026-12-18
 
 Corrección de una línea, encontrada en la prueba en el coche de la build 78 la

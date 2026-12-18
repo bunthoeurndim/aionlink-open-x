@@ -11,9 +11,19 @@ package org.aionlink.open
  * So the app stops the share when the session ends and asks once, at
  * authentication, for the next connection.
  */
-fun captureNeeded(mode: ProjectionMode, hasGrant: Boolean, audioPermitted: Boolean): Boolean = when {
+fun captureNeeded(
+    mode: ProjectionMode,
+    hasGrant: Boolean,
+    audioPermitted: Boolean,
+    route: SoundRoute = SoundRoute.SHARE_SCREEN,
+): Boolean = when {
     hasGrant -> false
+    // Mirror video is the phone screen itself: the grant is needed for
+    // the picture whatever route the sound takes.
     mode == ProjectionMode.MIRROR -> true
+    // Build 80: with Shizuku sound the dashboard needs no share grant
+    // at all — its picture is its own, its sound is the loopback.
+    mode == ProjectionMode.DASHBOARD && !routeNeedsShareForSound(route) -> false
     // Build 77: the owner reversed the build-76 Bluetooth choice -- the
     // dashboard asks for a share grant again, so its sound is AionLink
     // playback capture and the phone can mute completely. The grant is
@@ -96,5 +106,6 @@ fun shareGateNeeded(
     audioPermitted: Boolean,
     gateReleased: Boolean,
     declinedThisAttempt: Boolean,
+    route: SoundRoute = SoundRoute.SHARE_SCREEN,
 ): Boolean =
-    !gateReleased && !declinedThisAttempt && captureNeeded(mode, hasGrant, audioPermitted)
+    !gateReleased && !declinedThisAttempt && captureNeeded(mode, hasGrant, audioPermitted, route)

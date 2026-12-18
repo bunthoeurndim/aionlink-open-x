@@ -1,0 +1,131 @@
+package org.aionlink.open
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import rikka.shizuku.Shizuku
+import java.io.FileInputStream
+
+/**
+ * Build 80: app-side Shizuku sound. Status checks for the settings
+ * toggle, the one-time permission request, and the capture itself:
+ * bind the user service, hand it a pipe, encode AAC from the PCM it
+ * writes (same AacPump the share-screen capture feeds).
+ */
+enum class ShizukuStatus { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, READY }
+
+object ShizukuAudio {
+    const val PACKAGE = "moe.shizuku.privileged.api"
+    const val PERMISSION_REQUEST_CODE = 80
+
+    fun status(context: Context): ShizukuStatus {
+        val installed = try {
+            context.packageManager.getPackageInfo(PACKAGE, 0); true
+        } catch (_: PackageManager.NameNotFoundException) { false }
+        if (!installed) return ShizukuStatus.NOT_INSTALLED
+        if (!Shizuku.pingBinder()) return ShizukuStatus.NOT_RUNNING
+        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
+            ShizukuStatus.READY else ShizukuStatus.NO_PERMISSION
+    }
+
+    fun ready(context: Context): Boolean = status(context) == ShizukuStatus.READY
+
+    /** Ask Shizuku for the one-time grant; [onResult] runs on the main thread. */
+    fun requestPermission(onResult: (Boolean) -> Unit) {
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) { onResult(true); return }
+        val listener = object : Shizuku.OnRequestPermissionResultListener {
+            override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
+                if (requestCode != PERMISSION_REQUEST_CODE) return
+                Shizuku.removeRequestPermissionResultListener(this)
+                onResult(grantResult == PackageManager.PERMISSION_GRANTED)
+            }
+        }
+        Shizuku.addRequestPermissionResultListener(listener)
+        Shizuku.requestPermission(PERMISSION_REQUEST_CODE)
+    }
+}
+
+/**
+ * One Shizuku capture session. [uids] empty = all media sound.
+ * [onStarted] reports success/failure once the service answers;
+ * failure means the caller should fall back to share-screen capture.
+ */
+class ShizukuAudioCapture(
+    private val context: Context,
+    private val uids: IntArray,
+    private val onFrame: (ByteArray, Long) -> Unit,
+    private val onError: (String) -> Unit,
+    private val onLevel: (Int) -> Unit = {},
+    private val reduceClipping: () -> Boolean = { false },
+    private val onStarted: (Boolean) -> Unit,
+) : AutoCloseable {
+
+    @Volatile private var closed = false
+    private var service: IShizukuAudioService? = null
+    private var pump: AacPump? = null
+    private var readEnd: ParcelFileDescriptor? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (closed) return
+            val svc = IShizukuAudioService.Stub.asInterface(binder)
+            service = svc
+            try {
+                val pipe = ParcelFileDescriptor.createPipe()
+                readEnd = pipe[0]
+                val result = svc.start(uids, pipe[1])
+                pipe[1].close()
+                if (result != 0) { onError("SHIZUKU_START_$result"); onStarted(false); close(); return }
+                val input = FileInputStream(pipe[0].fileDescriptor)
+                pump = AacPump({ chunk, size ->
+                    try {
+                        var total = 0
+                        while (total < size) {
+                            val count = input.read(chunk, total, size - total)
+                            if (count < 0) return@AacPump if (total > 0) total else -1
+                            total += count
+                            if (total >= 1024) break
+                        }
+                        total
+                    } catch (_: Exception) { -1 }
+                }, onFrame, onError, onLevel, reduceClipping).also { it.start() }
+                onStarted(true)
+            } catch (error: Exception) {
+                onError("SHIZUKU_${error.javaClass.simpleName}")
+                onStarted(false)
+                close()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            if (!closed) onError("SHIZUKU_DISCONNECTED")
+        }
+    }
+
+    fun start() {
+        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
+            .daemon(false)
+            .processNameSuffix("audio")
+            .debuggable(false)
+            .version(1)
+        Shizuku.bindUserService(args, connection)
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        try { service?.stop() } catch (_: Exception) { }
+        service = null
+        pump?.close(); pump = null
+        try { readEnd?.close() } catch (_: Exception) { }
+        readEnd = null
+        try { Shizuku.unbindUserService(
+            Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
+                .daemon(false).processNameSuffix("audio").debuggable(false).version(1),
+            connection, true) } catch (_: Exception) { }
+    }
+}

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.80-research — 2026-12-18
+
+Optional Shizuku sound route, designed with the owner the same evening:
+
+- New setting "Sound via Shizuku". When Shizuku is installed, running and allowed, turning it on removes the share-screen ask for sound (mirror still asks, for the picture). If Shizuku is missing or stopped, the setting shows a hint and connections keep working exactly as before.
+- Two saved choices while it is on: ALL phone sounds to the car with the phone silent, or only chosen apps (pick from a list, e.g. YouTube Music) to the car while everything else keeps playing on the phone speaker. No echo either way — the sound is rerouted, not copied, so the phone is not volume-muted.
+- If Shizuku sound cannot start mid-connection, the session falls back by itself: share-screen capture if a grant is held, otherwise Bluetooth.
+- Diagnostics export now records the sound-route setting, mode, chosen-app count and Shizuku state.
+
 ## 0.42.0.79-research — 2026-12-18
 
 One-line fix, found from the build-78 car test the same evening:

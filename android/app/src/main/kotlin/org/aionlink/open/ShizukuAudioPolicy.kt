@@ -1,0 +1,52 @@
+package org.aionlink.open
+
+/**
+ * Build 80 — sound route choice. Pure, so the JVM tests cover it.
+ *
+ * Two ways phone sound reaches the car:
+ *  - SHARE_SCREEN (the original): the system share dialog grants playback
+ *    capture of ALL media sound; the phone is muted completely so the
+ *    copy on the speaker does not echo. One tap on every connection.
+ *  - SHIZUKU: a user service running with shell privileges registers an
+ *    audio-policy loopback mix. Matching playback is REROUTED to the
+ *    loopback (not copied), so no share dialog and no phone mute: in
+ *    ALL mode every media/game/unknown stream goes to the car; in APPS
+ *    mode only the chosen apps do and the rest keeps playing on the
+ *    phone speaker.
+ *
+ * The toggle only takes effect while Shizuku is installed, running and
+ * has granted AionLink permission; otherwise the route falls back to
+ * SHARE_SCREEN for that connection (the saved choice is kept, so it
+ * works again once Shizuku is back — e.g. after a phone restart).
+ */
+enum class SoundRoute { SHARE_SCREEN, SHIZUKU_ALL, SHIZUKU_APPS }
+
+enum class ShizukuSoundMode { ALL, APPS }
+
+fun effectiveSoundRoute(useShizuku: Boolean, mode: ShizukuSoundMode, shizukuReady: Boolean): SoundRoute = when {
+    !useShizuku || !shizukuReady -> SoundRoute.SHARE_SCREEN
+    mode == ShizukuSoundMode.ALL -> SoundRoute.SHIZUKU_ALL
+    else -> SoundRoute.SHIZUKU_APPS
+}
+
+/**
+ * Whether this route still needs the share-screen grant for SOUND.
+ * Mirror video always needs the grant for the picture itself; that is
+ * [captureNeeded]'s job, not this function's.
+ */
+fun routeNeedsShareForSound(route: SoundRoute): Boolean = route == SoundRoute.SHARE_SCREEN
+
+/**
+ * Phone volume mute per route. The loopback reroutes matching sound
+ * away from the speaker, so muting would only silence the apps the
+ * owner wants to hear on the phone (APPS) or the ringtone (ALL).
+ * Share-screen capture is a copy, so it keeps the complete mute.
+ */
+fun routeMutesPhone(route: SoundRoute): Boolean = route == SoundRoute.SHARE_SCREEN
+
+/** Saved app-picker selection: package names, one per line. */
+fun encodeSoundApps(packages: Collection<String>): String =
+    packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().joinToString("\n")
+
+fun decodeSoundApps(saved: String?): Set<String> =
+    saved?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()

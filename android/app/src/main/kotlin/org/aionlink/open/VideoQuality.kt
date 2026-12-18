@@ -114,6 +114,41 @@ class VideoQuality(context: Context) {
         mutableMutePhoneWhenConnected.value = value
     }
 
+    /**
+     * Build 80: sound via Shizuku instead of the share-screen ask.
+     * [shizukuSound] is the owner's toggle (kept even while Shizuku is
+     * not running, so it works again after re-activation);
+     * [shizukuSoundMode] ALL = every media sound to the car, APPS =
+     * only [shizukuSoundApps] to the car, the rest on the phone.
+     * All saved; the effective route is effectiveSoundRoute().
+     */
+    private val mutableShizukuSound = MutableStateFlow(preferences.getBoolean("shizuku_sound", false))
+    val shizukuSound = mutableShizukuSound.asStateFlow()
+
+    fun setShizukuSound(value: Boolean) {
+        preferences.edit().putBoolean("shizuku_sound", value).apply()
+        mutableShizukuSound.value = value
+    }
+
+    private val mutableShizukuSoundMode = MutableStateFlow(
+        if (preferences.getString("shizuku_sound_mode", "ALL") == "APPS") ShizukuSoundMode.APPS
+        else ShizukuSoundMode.ALL)
+    val shizukuSoundMode = mutableShizukuSoundMode.asStateFlow()
+
+    fun setShizukuSoundMode(value: ShizukuSoundMode) {
+        preferences.edit().putString("shizuku_sound_mode", value.name).apply()
+        mutableShizukuSoundMode.value = value
+    }
+
+    private val mutableShizukuSoundApps = MutableStateFlow(
+        decodeSoundApps(preferences.getString("shizuku_sound_apps", null)))
+    val shizukuSoundApps = mutableShizukuSoundApps.asStateFlow()
+
+    fun setShizukuSoundApps(packages: Set<String>) {
+        preferences.edit().putString("shizuku_sound_apps", encodeSoundApps(packages)).apply()
+        mutableShizukuSoundApps.value = decodeSoundApps(encodeSoundApps(packages))
+    }
+
     /** Re-read the watch flag (the background service can turn it off from a notification action). */
     fun refreshAutoWatch() {
         mutableAutoWatch.value = preferences.getBoolean("auto_watch", false)

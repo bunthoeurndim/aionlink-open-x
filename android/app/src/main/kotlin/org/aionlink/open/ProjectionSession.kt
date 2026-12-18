@@ -77,6 +77,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     @Volatile private var carDisplay: CarModeDisplay? = null
     @Volatile private var headunitBridge: HeadunitSurfaceBridge? = null
     @Volatile private var audioCapture: AudioCapture? = null
+    @Volatile private var shizukuCapture: ShizukuAudioCapture? = null
     @Volatile private var bridgeAudio: BridgeAudio? = null
     /** Build 66: the stream a late capture grant must feed audio into (see
      * [onCaptureGranted]). Set when PLAY starts a dashboard stream without a
@@ -336,7 +337,15 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // a granted dashboard session played through Bluetooth and
             // never muted the phone. The grant is asked fresh on every
             // connection (build 77), so a held grant here is never stale.
-            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO && (audioFromBridge || (audioPermitted && granted != null))
+            // Build 80: Shizuku sound route — loopback reroutes matching
+            // playback to the car, no share grant, no phone mute. Only
+            // when the toggle is on AND Shizuku is ready right now;
+            // otherwise this connection uses share-screen as before.
+            val route = effectiveSoundRoute(quality.shizukuSound.value, quality.shizukuSoundMode.value, ShizukuAudio.ready(context))
+            val shizukuAudio = route != SoundRoute.SHARE_SCREEN && !audioFromBridge &&
+                play.audioCodec == WfdFormats.AAC_48K_STEREO
+            val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO &&
+                (audioFromBridge || shizukuAudio || (audioPermitted && granted != null))
             // Build 66: the phone is muted only when AionLink capture audio will
             // actually flow. The old code muted whenever the stream started, so
             // a grant-less dashboard session muted the phone while the car fell
@@ -344,7 +353,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // volume, so the car was silent too. That, not just the missing
             // capture, was the "connected but no sound" on reconnect. Mirror
             // keeps muting whenever its stream starts, as before.
-            if (shouldMutePhone(quality.mode(), withAudio && !audioFromBridge)) mutePhoneForSession()
+            // Build 80: the loopback already keeps matching sound off
+            // the speaker, so the Shizuku route never volume-mutes.
+            if (routeMutesPhone(route) && shouldMutePhone(quality.mode(), withAudio && !audioFromBridge)) mutePhoneForSession()
             val send: (ByteArray) -> Unit = play.rtpTcp?.let { tcpSender(it) } ?: run {
                 val socket = DatagramSocket(null).apply { reuseAddress = true }
                 try { socket.bind(InetSocketAddress(local, WfdSource.RTP_SERVER_PORT)) }
@@ -364,9 +375,10 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // advertises AAC (see streamerAudioRequested): the phone was
             // muted and the car heard nothing.
             val streamer = TsRtpStreamer(send, audio = streamerAudioRequested(
-                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted, audioFromBridge))
+                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted || shizukuAudio, audioFromBridge))
             val audioState = when {
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
+                shizukuAudio -> if (route == SoundRoute.SHIZUKU_APPS) "AAC_SHIZUKU_APPS" else "AAC_SHIZUKU_ALL"
                 withAudio -> "AAC"
                 play.audioCodec == null -> "RECEPTOR_SIN_AUDIO"
                 !audioPermitted -> "SIN_PERMISO_AUDIO"
@@ -405,7 +417,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         }, onError = { error -> main.post { stopStream(error) } }, externalContent = externalHeadunit,
                             keepFullFpsWhenHot = quality.keepFullFpsWhenHot.value,
                             onNote = { note -> event(note) },
-                            audioRoute = { if (audioState == "AAC" || audioState == "AAC_PUENTE_OPEN_HEADUNIT") "Via AionLink" else "Car speakers via Bluetooth" }).also { car ->
+                            audioRoute = { if (audioState.startsWith("AAC")) "Via AionLink" else "Car speakers via Bluetooth" }).also { car ->
                             carDisplay = car; car.start()
                             car.externalInputSurface()?.let { surface ->
                                 val sound = if (audioFromBridge) startBridgeAudio(streamer) else null
@@ -419,7 +431,33 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 streamer.onAccessUnit(unit, ptsUs, key); report()
             }, onError = { error -> stopStream(error) }).also { encoder = it; it.start(context.resources.displayMetrics.densityDpi) }
             mutableStream.value = StreamStatus("STARTING", label, audio = audioState)
-            if (withAudio && !audioFromBridge) try {
+            if (shizukuAudio) {
+                // Resolve chosen apps to uids; APPS with none resolved
+                // must never silently become ALL.
+                val uids = if (route == SoundRoute.SHIZUKU_APPS) quality.shizukuSoundApps.value.mapNotNull { pkg ->
+                    try { context.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
+                }.toIntArray() else intArrayOf()
+                if (route == SoundRoute.SHIZUKU_APPS && uids.isEmpty()) {
+                    event("Shizuku sound: no chosen app found; falling back")
+                    startShareCaptureOrBluetooth(streamer, granted)
+                } else try {
+                    ShizukuAudioCapture(context, uids, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
+                        mutableStream.value = mutableStream.value.copy(audio = error); event("Shizuku audio stopped: $error")
+                    }, onLevel = { level -> logAudioLevel(level) },
+                        reduceClipping = { quality.reduceClipping.value },
+                        onStarted = { ok ->
+                            if (ok) event("Shizuku sound started (${route.name}); no share ask, phone not muted")
+                            else {
+                                event("Shizuku sound failed to start; falling back")
+                                shizukuCapture = null
+                                startShareCaptureOrBluetooth(streamer, granted)
+                            }
+                        }).also { shizukuCapture = it; it.start() }
+                } catch (error: Exception) {
+                    mutableStream.value = mutableStream.value.copy(audio = "SHIZUKU_${error.javaClass.simpleName}")
+                    startShareCaptureOrBluetooth(streamer, granted)
+                }
+            } else if (withAudio && !audioFromBridge) try {
                 AudioCapture(granted!!, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
                     mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
                 }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value }).also { audioCapture = it; it.start() }
@@ -431,7 +469,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // can start capture audio into it; the video is already
             // flowing, the sound joins when the grant arrives. Only
             // when the stream could use capture audio at all.
-            if (carMode && granted == null && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
+            if (carMode && granted == null && !shizukuAudio && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
                 pendingAudioStreamer = streamer
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
@@ -474,9 +512,35 @@ class ProjectionSession(private val context: Context, private val savings: Phone
      * Mirror video is NOT restarted here: mirror PLAY without a grant never
      * started a stream, and the car re-sends PLAY when it wants video.
      */
+    /**
+     * Build 80 fallback when the Shizuku route cannot start: share-screen
+     * capture if a grant happens to be held (mirror), else Bluetooth —
+     * with the build-66 mute rule (dashboard unmuted so Bluetooth is
+     * audible, mirror muted as before).
+     */
+    private fun startShareCaptureOrBluetooth(streamer: TsRtpStreamer, granted: android.media.projection.MediaProjection?) {
+        val audioPermitted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted != null && audioPermitted) {
+            mutePhoneForSession()
+            try {
+                AudioCapture(granted, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
+                    mutableStream.value = mutableStream.value.copy(audio = error); event("Audio stopped: $error")
+                }, onLevel = { level -> logAudioLevel(level) }, reduceClipping = { quality.reduceClipping.value })
+                    .also { audioCapture = it; it.start() }
+                mutableStream.value = mutableStream.value.copy(audio = "AAC")
+            } catch (error: Exception) {
+                mutableStream.value = mutableStream.value.copy(audio = "START_${error.javaClass.simpleName}")
+            }
+        } else {
+            if (quality.mode() == ProjectionMode.MIRROR) mutePhoneForSession()
+            mutableStream.value = mutableStream.value.copy(audio = "POR_BLUETOOTH_DEL_COCHE")
+            event("Sound falls back to Bluetooth for this session")
+        }
+    }
+
     fun onCaptureGranted() {
         val streamer = pendingAudioStreamer ?: return
-        if (audioCapture != null || bridgeAudio != null) { pendingAudioStreamer = null; return }
+        if (audioCapture != null || bridgeAudio != null || shizukuCapture != null) { pendingAudioStreamer = null; return }
         val granted = ProjectionService.takeProjection() ?: return
         pendingAudioStreamer = null
         mutePhoneForSession()
@@ -509,6 +573,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         restorePhoneVolume()
         savings.onStreamStopped()
         audioCapture?.close(); audioCapture = null
+        shizukuCapture?.close(); shizukuCapture = null
         bridgeAudio?.close(); bridgeAudio = null
         pendingAudioStreamer = null
         audioLevelsLogged = 0; silentReports = 0
