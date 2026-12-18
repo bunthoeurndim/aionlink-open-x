@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.84-research — 2026-12-19
+
+Mini-app: create the screen as shell too.
+
+- Build 83's exact error: "packageName must match the owner uid" — Android would not create the trusted screen wearing AionLink's name while running as shell. The screen is now created as shell, matching the shell launch from build 83.
+- Same preview test: Preview the dashboard → Apps & Web → Google Maps app (Shizuku running + granted, Car touch on). Screenshot the status line if it still refuses.
+
 ## 0.42.0.83-research — 2026-12-19
 
 Mini-app: launch Maps as shell.

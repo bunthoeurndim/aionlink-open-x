@@ -122,7 +122,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */ or
                 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
                 4096 /* ALWAYS_UNLOCKED */ or 16384 /* OWN_FOCUS */
-            ctx.getSystemService(DisplayManager::class.java)
+            // Build 84: create as shell too — Android 17 refuses when
+            // the context package (the app) does not match the owner
+            // uid (shell): "packageName must match the owner uid".
+            val shell = ctx.createPackageContext("com.android.shell", 0)
+            shell.getSystemService(DisplayManager::class.java)
                 .createVirtualDisplay("AionLink-miniapp", width, height, dpi, surface, flags)
                 ?: return "-11|display refused"
         } catch (error: Exception) {
