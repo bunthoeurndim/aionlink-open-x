@@ -3823,6 +3823,17 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.83-research — 2026-12-19
+
+Mini-app: la 82 creó la pantalla trusted pero el lanzamiento fue
+rechazado (-12) por salir con el paquete de la app. Ahora el servicio
+Shizuku lanza como shell (contexto com.android.shell, como scrcpy) y,
+si falla, vía IActivityTaskManager con callingPackage shell; el error
+exacto vuelve a la línea de estado. Tests JVM 236/236, hosts sin
+errores nuevos. Prueba: preview en el teléfono.
+
+- Versión 82 → 83 (`0.42.0.83-research`); CHANGELOG.md con entrada 0.42.0.83; esta sección.
+
 ## 0.42.0.82-research — 2026-12-18
 
 Mini-app corregida: la 81 fue rechazada por Android (una app normal no

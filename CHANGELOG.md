@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.83-research — 2026-12-19
+
+Mini-app: launch Maps as shell.
+
+- Build 82 created the trusted screen but Android refused the launch (code -12): it was launched wearing AionLink's name. Now the Shizuku service launches as the shell itself, the way scrcpy does, with a second hidden-API route behind it.
+- If both routes refuse, the status line shows Android's exact reason — screenshot it for Muse.
+- Same preview test: Preview the dashboard → Apps & Web → Google Maps app (Shizuku running + granted, Car touch on).
+
 ## 0.42.0.82-research — 2026-12-18
 
 Mini-app fix: Google Maps via Shizuku (build 81 was refused by Android).

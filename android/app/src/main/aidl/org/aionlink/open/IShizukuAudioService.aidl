@@ -17,8 +17,8 @@ interface IShizukuAudioService {
      * Build 82: create a TRUSTED virtual display on the given surface
      * and launch pkg onto it (mini-app). Only the shell-privileged
      * service may do this; a normal app is refused by Android.
-     * Returns the display id, or a negative error code.
+     * Returns "displayId" on success, or "code|reason" on failure.
      */
-    int createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg);
+    String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg);
     void releaseMiniAppDisplay();
 }

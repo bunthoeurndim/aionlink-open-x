@@ -109,35 +109,68 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * (1<<10) — the shell uid may set it, a normal app may not, and
      * without it Android refuses to launch another app on the display
      * (that refusal is what build 81 hit). Same flag set scrcpy's
-     * new-display mode uses. Error codes: -11 display refused,
-     * -12 launch refused, -13 other.
+     * new-display mode uses. Returns display id, or code|reason.
      */
-    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?): Int {
+    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?): String {
         releaseMiniAppDisplay()
-        val ctx = context ?: return -1
-        if (surface == null || pkg.isNullOrBlank()) return -13
-        return try {
+        val ctx = context ?: return "-1|no context"
+        if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
+        val display = try {
             val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                 64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */ or
                 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
                 4096 /* ALWAYS_UNLOCKED */ or 16384 /* OWN_FOCUS */
-            val display = ctx.getSystemService(DisplayManager::class.java)
+            ctx.getSystemService(DisplayManager::class.java)
                 .createVirtualDisplay("AionLink-miniapp", width, height, dpi, surface, flags)
-                ?: return -11
-            miniDisplay = display
-            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-                ?: run { releaseMiniAppDisplay(); return -12 }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.display.displayId)
-            ctx.startActivity(intent, options.toBundle())
-            display.display.displayId
-        } catch (error: SecurityException) {
-            releaseMiniAppDisplay(); -12
+                ?: return "-11|display refused"
         } catch (error: Exception) {
-            releaseMiniAppDisplay(); -13
+            return "-11|${error.javaClass.simpleName}: ${error.message}"
         }
+        miniDisplay = display
+        val displayId = display.display.displayId
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            ?: run { releaseMiniAppDisplay(); return "-12|app not found" }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+
+        // Build 83: launch AS SHELL. Build 82 launched wearing the app's
+        // package name and Android refused (-12). scrcpy launches from a
+        // shell-package context; try that first, then the hidden
+        // activity-task manager with callingPackage=com.android.shell.
+        val errors = StringBuilder()
+        try {
+            val shell = ctx.createPackageContext("com.android.shell", 0)
+            shell.startActivity(intent, options)
+            return displayId.toString()
+        } catch (error: Exception) {
+            errors.append("shellctx ${error.javaClass.simpleName}: ${error.message}; ")
+        }
+        try {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null)
+            val start = service.javaClass.methods.firstOrNull {
+                it.name == "startActivity" && it.parameterTypes.size in 9..11
+            } ?: throw NoSuchMethodException("startActivity")
+            val args = arrayOfNulls<Any>(start.parameterTypes.size)
+            // (who, callingPackage, intent, resolvedType, resultTo,
+            //  resultWho, requestCode, flags, profilerInfo, options[, userId])
+            args[1] = "com.android.shell"
+            args[2] = intent
+            args[6] = -1
+            args[7] = 0
+            args[9] = options
+            if (args.size > 10) args[10] = 0
+            val result = start.invoke(service, *args) as? Int ?: -999
+            if (result >= 0) return displayId.toString()
+            errors.append("atm result $result; ")
+        } catch (error: Exception) {
+            val cause = (error as? java.lang.reflect.InvocationTargetException)?.cause ?: error
+            errors.append("atm ${cause.javaClass.simpleName}: ${cause.message}; ")
+        }
+        releaseMiniAppDisplay()
+        return "-12|$errors"
     }
 
     override fun releaseMiniAppDisplay() {

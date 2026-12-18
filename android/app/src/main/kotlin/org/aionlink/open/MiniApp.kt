@@ -52,13 +52,15 @@ class MiniAppHost(
             val svc = IShizukuAudioService.Stub.asInterface(binder)
             service = svc
             Thread {
-                val result = try {
+                val raw = try {
                     svc.createMiniAppDisplay(surface, MiniApp.WIDTH, MiniApp.HEIGHT, CarModeDisplay.DENSITY, pkg)
-                } catch (_: Exception) { -13 }
+                } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
                 if (closed) return@Thread
+                val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
+                val reason = raw?.substringAfter('|', "")?.takeIf { it.isNotBlank() }
                 main.post {
-                    if (result >= 0) onResult(result, null)
-                    else onResult(-1, "Maps could not open on this screen (code $result) — tell Muse")
+                    if (displayId >= 0) onResult(displayId, null)
+                    else onResult(-1, "Maps could not open (code $displayId) ${reason ?: ""} — screenshot this for Muse")
                 }
             }.start()
         }
