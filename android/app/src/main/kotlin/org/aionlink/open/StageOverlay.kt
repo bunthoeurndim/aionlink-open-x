@@ -108,7 +108,9 @@ class StageOverlay(
         view.scaleY = if (fitted) 1f else s
         lastPlacement = placement
         view.alpha = 1f
+        view.translationX = 0f
         view.isClickable = true
+        view.isEnabled = true
         if (!wasVisible) {
             view.visibility = View.VISIBLE
             onShow()
@@ -126,8 +128,12 @@ class StageOverlay(
     fun hideKeepAlive() {
         if (!isVisible) return
         lastPlacement = null
+        // Build 93: alpha alone left the surface on top eating touches
+        // and showing black; park it fully off-screen instead.
         view.alpha = 0f
+        view.translationX = -20000f
         view.isClickable = false
+        view.isEnabled = false
         onHide()
     }
 

@@ -152,6 +152,7 @@ class MiniAppSurfaceView(
             override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = stopHost()
         })
         setOnTouchListener { view, event ->
+            if (!wanted) return@setOnTouchListener false
             val id = displayId
             if (id < 0) return@setOnTouchListener true
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) downTime = event.downTime
@@ -177,7 +178,9 @@ class MiniAppSurfaceView(
         wanted = true
         visibility = VISIBLE
         alpha = 1f
+        translationX = 0f
         isClickable = true
+        isEnabled = true
         MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
     }
@@ -186,7 +189,9 @@ class MiniAppSurfaceView(
     fun close() {
         wanted = false
         alpha = 0f
+        translationX = -20000f
         isClickable = false
+        isEnabled = false
     }
 
     fun destroy() {

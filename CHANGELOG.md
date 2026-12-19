@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.93-research — 2026-12-19
+
+Hidden mini-apps park off-screen: no touch blocking, no black card.
+
 ## 0.42.0.92-research — 2026-12-19
 
 Mini-app box sized exactly to its area (fitted layout, no oversize
