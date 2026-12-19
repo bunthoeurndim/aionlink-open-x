@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.97-research — 2026-12-19
+
+Picker design A frosted grid; hide system and non-resizable apps.
+
 ## 0.42.0.96-research — 2026-12-19
 
 Real app logos, pin mini-apps to rail, drag to reorder.

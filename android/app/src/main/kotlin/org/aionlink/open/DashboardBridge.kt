@@ -367,6 +367,10 @@ class DashboardBridge(
         pm.queryIntentActivities(main, 0).forEach { ri ->
             val pkg = ri.activityInfo.packageName
             if (pkg == appContext.packageName || !seen.add(pkg)) return@forEach
+            val appInfo = ri.activityInfo.applicationInfo
+            if (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) return@forEach
+            val resizeMode = try { ri.activityInfo.javaClass.getField("resizeMode").getInt(ri.activityInfo) } catch (_: Exception) { -1 }
+            if (resizeMode == 0) return@forEach // RESIZE_MODE_UNRESIZEABLE
             arr.put(org.json.JSONObject().put("pkg", pkg)
                 .put("name", ri.loadLabel(pm).toString()))
         }

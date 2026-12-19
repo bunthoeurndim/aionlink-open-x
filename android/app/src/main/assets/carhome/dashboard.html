@@ -1598,7 +1598,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="a-s">Any site, opened full-screen — best while parked</span>
             </button>
           </div>
-          <div id="miniPick" hidden style="max-height:62%;overflow:auto;padding:6px 2px"></div>
+          <div id="miniPick" hidden style="max-height:62%;overflow:auto;padding:18px;border-radius:28px;background:var(--ovl);border:1px solid var(--line);backdrop-filter:blur(18px)"></div>
           <div class="wv-wrap" id="appsWv" hidden>
             <div class="wv-bar">
               <button class="wv-back" id="wvBack" type="button" aria-label="Back to apps"><span id="wvBackIc"></span></button>
@@ -5864,15 +5864,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   $('miniPickTile').addEventListener('click', function(){
     var panel=$('miniPick'); panel.hidden=!panel.hidden; if(panel.hidden) return;
-    panel.innerHTML='<div class="fs-sub" style="padding:8px 4px">Tap an app to add or remove it as a mini-app</div>';
+    panel.innerHTML='<div class="fs-sub" style="padding:4px 4px 14px;font-size:22px">Choose mini-apps — tap to add, 📌 pin to rail</div><div id="miniPickGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:24px"></div>'; var pickGrid=panel.querySelector('#miniPickGrid');
     var favs=miniFavs();
     PhoneBridge.listApps().sort(function(a,b){ return a.name.localeCompare(b.name); }).forEach(function(app){
       var on=favs.some(function(f){ return f.pkg===app.pkg; });
       var row=document.createElement('button'); row.type='button'; row.className='app-tile';
-      row.style.cssText='width:100%;flex-direction:row;align-items:center;margin:6px 0;padding:16px 22px';
+      row.style.cssText='flex-direction:column;align-items:center;gap:10px;padding:24px 14px;border-radius:24px;background:var(--ovl);border:1px solid var(--line);min-height:210px';
       var fav=favs.filter(function(f){ return f.pkg===app.pkg; })[0];
       row.innerHTML='<span class="a-ic" style="background:#2f9e6e;width:56px;height:56px">▦</span><span class="a-t" style="flex:1;text-align:left"></span><span class="a-s pin">'+(fav&&fav.rail?'📌 In rail':'Pin to rail')+'</span><span class="a-s">'+(on?'✓ Added':'＋ Add')+'</span>';
-      setTileIcon(row.querySelector('.a-ic'), app.pkg, 56);
+      setTileIcon(row.querySelector('.a-ic'), app.pkg, 84);
       row.querySelector('.pin').addEventListener('click', function(ev){
         ev.stopPropagation();
         var list=miniFavs(), it=list.filter(function(f){ return f.pkg===app.pkg; })[0];
@@ -5890,7 +5890,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         PhoneBridge.setMiniApps(list); renderMiniTiles();
         row.querySelector('.a-s').textContent=list.some(function(f){ return f.pkg===app.pkg; })?'✓ Added':'＋ Add';
       });
-      panel.appendChild(row);
+      pickGrid.appendChild(row);
     });
     if(!panel.children.length) panel.innerHTML='<div class="fs-sub">No apps found</div>';
   });
