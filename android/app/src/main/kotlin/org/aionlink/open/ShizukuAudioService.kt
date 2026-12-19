@@ -10,6 +10,9 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.Surface
 import java.io.FileOutputStream
 
@@ -182,6 +185,39 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         releaseMiniAppDisplay()
         return "-12|$errors"
+    }
+
+    /**
+     * Build 87: real input injection on the mini-app display (shell
+     * may inject; accessibility gestures were slow and single-finger
+     * in practice). MotionEvent.setDisplayId + InputManager
+     * .injectInputEvent are hidden APIs, reached by reflection.
+     */
+    override fun injectTouch(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long) {
+        val ctx = context ?: return
+        if (ids == null || xs == null || ys == null || ids.isEmpty()) return
+        try {
+            val props = Array(ids.size) { i ->
+                MotionEvent.PointerProperties().apply {
+                    id = ids[i]; toolType = MotionEvent.TOOL_TYPE_FINGER
+                }
+            }
+            val coords = Array(ids.size) { i ->
+                MotionEvent.PointerCoords().apply { x = xs[i]; y = ys[i]; pressure = 1f; size = 1f }
+            }
+            val event = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action, ids.size,
+                props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try {
+                MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                    .invoke(event, displayId)
+            } catch (_: Exception) { }
+            val inputManager = ctx.getSystemService(android.hardware.input.InputManager::class.java)
+            inputManager.javaClass.getMethod("injectInputEvent",
+                android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
+                .invoke(inputManager, event, 0)
+            event.recycle()
+        } catch (_: Exception) { }
     }
 
     override fun releaseMiniAppDisplay() {

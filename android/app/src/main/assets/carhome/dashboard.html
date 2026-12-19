@@ -2658,6 +2658,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
     openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
+    miniAppShow: function(x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
+    miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
        so they are always readable while a track is loaded — unlike the
@@ -2977,7 +2979,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        && Math.abs(lastGnavRect.scale-r.scale)<0.001
        && Math.abs(lastGnavRect.stageX-r.stageX)<0.5 && Math.abs(lastGnavRect.stageY-r.stageY)<0.5) return true;
     lastGnavRect=r;
-    return !!PhoneBridge.gnavShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+    return !!PhoneBridge.miniAppShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function ytSendRect(force){
     if(currentScreen!=='youtube') return false;
@@ -3055,7 +3057,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     document.body.classList.remove('gnav-open');
     document.body.classList.remove('gnav-native');
     gnavStatus(null);
-    PhoneBridge.gnavHide();
+    PhoneBridge.miniAppHide();
   }
   /* The bottom stack: the "Your location" pill is always
      visible — tapping it re-centres Google's map on the phone's
@@ -5667,7 +5669,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     t.addEventListener('click', function(){
       var key=t.getAttribute('data-app');
       if(key==='gmaps'){
-        if(!PhoneBridge.openMiniApp('com.google.android.apps.maps')) toast('Google Maps could not open on this screen');
+        closeAllScreens(); showGNav();
         return;
       }
       appsOpen(key);

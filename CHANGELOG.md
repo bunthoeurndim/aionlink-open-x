@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.87-research — 2026-12-19
+
+Google Maps mini-app replaces GNav, with the left menu visible.
+
+- The Nav screen and the Google Maps app tile now open the real Google Maps app embedded in the dashboard stage, like YouTube — rail menu stays on the left, in preview and in the car. The GNav web view is retired.
+- Touch is injected through Shizuku as real input: live, multi-finger (pinch works), no gesture replay lag.
+- Preview hides the phone status bar (Wi-Fi/battery icons) over the dashboard.
+- Needs Shizuku running + granted and Car touch on, as before.
+
 ## 0.42.0.86-research — 2026-12-19
 
 Mini-app works — now fit the screen and live touch.

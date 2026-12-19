@@ -39,6 +39,8 @@ class MiniAppHost(
     private val context: Context,
     private val surface: Surface,
     private val pkg: String,
+    private val width: Int = MiniApp.WIDTH,
+    private val height: Int = MiniApp.HEIGHT,
     private val onResult: (Int, String?) -> Unit,
 ) : AutoCloseable {
 
@@ -53,7 +55,7 @@ class MiniAppHost(
             service = svc
             Thread {
                 val raw = try {
-                    svc.createMiniAppDisplay(surface, MiniApp.WIDTH, MiniApp.HEIGHT, CarModeDisplay.DENSITY, pkg)
+                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
                 if (closed) return@Thread
                 val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
@@ -69,6 +71,19 @@ class MiniAppHost(
             service = null
             if (!closed) main.post { onResult(-1, "Shizuku stopped — mini-app closed") }
         }
+    }
+
+    /** Build 87: forward a touch event to the service for injection. */
+    fun touch(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>, downTime: Long) {
+        val svc = service ?: return
+        Thread {
+            try {
+                svc.injectTouch(displayId, action,
+                    pointers.map { it.first }.toIntArray(),
+                    pointers.map { it.second }.toFloatArray(),
+                    pointers.map { it.third }.toFloatArray(), downTime)
+            } catch (_: Exception) { }
+        }.start()
     }
 
     fun start() {
@@ -91,5 +106,79 @@ class MiniAppHost(
                     .daemon(false).processNameSuffix("audio").debuggable(false).version(1),
                 connection, true)
         } catch (_: Exception) { }
+    }
+}
+
+/**
+ * Build 87: the mini-app surface embedded in the dashboard stage
+ * (right of the rail, like YouTube) instead of fullscreen. Owns the
+ * Shizuku host for its surface; touch goes through Shizuku input
+ * injection — live and multi-finger.
+ */
+class MiniAppSurfaceView(
+    context: Context,
+    private val onStatus: (String) -> Unit = {},
+) : android.view.SurfaceView(context) {
+
+    private var host: MiniAppHost? = null
+    @Volatile private var displayId = -1
+    private var displayW = MiniApp.WIDTH
+    private var displayH = MiniApp.HEIGHT
+    private var downTime = 0L
+    private var wanted = false
+
+    init {
+        visibility = GONE
+        holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                if (wanted) startHost(holder.surface)
+            }
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = stopHost()
+        })
+        setOnTouchListener { view, event ->
+            val id = displayId
+            if (id < 0) return@setOnTouchListener true
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) downTime = event.downTime
+            val scaleX = displayW.toFloat() / view.width.coerceAtLeast(1)
+            val scaleY = displayH.toFloat() / view.height.coerceAtLeast(1)
+            val pointers = (0 until event.pointerCount).map { i ->
+                Triple(event.getPointerId(i), event.getX(i) * scaleX, event.getY(i) * scaleY)
+            }
+            host?.touch(id, event.action, pointers, downTime)
+            true
+        }
+    }
+
+    /** Show Maps at [w]x[h] design px; starts the host when the surface is ready. */
+    fun open(w: Int, h: Int) {
+        displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
+        holder.setFixedSize(displayW, displayH)
+        wanted = true
+        visibility = VISIBLE
+        MiniApp.blockedReason(context)?.let { onStatus(it); return }
+        holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
+    }
+
+    fun close() {
+        wanted = false
+        visibility = GONE
+        stopHost()
+    }
+
+    private fun startHost(surface: android.view.Surface) {
+        if (host != null) return
+        onStatus("Opening Google Maps…")
+        val h = MiniAppHost(context, surface, MiniApp.GOOGLE_MAPS, displayW, displayH) { id, error ->
+            if (error != null || id < 0) onStatus(error ?: "Maps could not open")
+            else { displayId = id; onStatus("") }
+        }
+        host = h
+        h.start()
+    }
+
+    private fun stopHost() {
+        host?.close(); host = null
+        displayId = -1
     }
 }

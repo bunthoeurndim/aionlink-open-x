@@ -90,6 +90,10 @@ class DashboardBridge(
     /** Build 81: open a real installed app on this display (mini-app).
      * Returns false when the app is missing or refuses the display. */
     private val onOpenMiniApp: (String) -> Boolean = { false },
+    /** Build 87: mini-app embedded in the stage rect (replaces GNav). */
+    private val onShowMiniApp: (Double, Double, Double, Double, Double, Double, Double) -> Unit =
+        { _, _, _, _, _, _, _ -> },
+    private val onHideMiniApp: () -> Unit = {},
 ) {
     companion object {
         /** Build 73: the Home pill's last decisions (one line each, latest
@@ -322,6 +326,14 @@ class DashboardBridge(
      * service is missing -- the page then says so honestly.
      */
         /** Build 81: mini-app — launch an installed app on this screen. */
+    @JavascriptInterface
+    fun miniAppShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        onShowMiniApp(x, y, w, h, scale, stageX, stageY)
+    }
+
+    @JavascriptInterface
+    fun miniAppHide() { onHideMiniApp() }
+
     @JavascriptInterface
     fun openMiniApp(pkg: String): Boolean {
         if (pkg.isBlank() || pkg.length > 200) return false

@@ -21,4 +21,6 @@ interface IShizukuAudioService {
      */
     String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg);
     void releaseMiniAppDisplay();
+    /** Build 87: inject a real multi-touch event on the mini-app display. */
+    void injectTouch(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
 }

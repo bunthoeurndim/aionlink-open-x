@@ -58,6 +58,9 @@ class AppsPreviewActivity : ComponentActivity() {
     private var miniAppHost: MiniAppHost? = null
     private var miniAppDisplayId = -1
     private var miniAppPkg: String? = null
+    /** Build 87: Maps mini-app embedded in the stage (replaces GNav). */
+    private var miniView: MiniAppSurfaceView? = null
+    private var miniOverlay: StageOverlay? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -173,6 +176,13 @@ class AppsPreviewActivity : ComponentActivity() {
                 }
             },
             onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
+            onShowMiniApp = { x, y, w, h, scale, stageX, stageY ->
+                runOnUiThread {
+                    miniOverlay?.show(x, y, w, h, scale, stageX, stageY)
+                    miniView?.open(w.toInt(), h.toInt())
+                }
+            },
+            onHideMiniApp = { runOnUiThread { miniView?.close(); miniOverlay?.hide() } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
             onRequestLocalMusicPermission = {
@@ -188,6 +198,15 @@ class AppsPreviewActivity : ComponentActivity() {
         webView = web
         root.addView(web)
         root.addView(gnavWebView)
+        val mini = MiniAppSurfaceView(this) { status ->
+            runOnUiThread {
+                if (status.isBlank()) miniAppStatus?.visibility = View.GONE
+                else { miniAppStatus?.text = status; miniAppStatus?.visibility = View.VISIBLE }
+            }
+        }
+        miniView = mini
+        miniOverlay = StageOverlay(mini)
+        root.addView(mini)
         gnavBackButton = TextView(this).apply {
             text = "‹ Back"
             textSize = 20f
@@ -312,6 +331,9 @@ class AppsPreviewActivity : ComponentActivity() {
         }.also { root.addView(it) }
         AppsWebView.loadDashboard(web)
         setContentView(root)
+        // Build 87: no phone status icons over the preview.
+        androidx.core.view.WindowCompat.getInsetsController(window, root)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     }
 
     /** Load a GNav URL, unless the view already shows it (same rule as the car
@@ -425,6 +447,7 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onDestroy() {
         miniAppHost?.close(); miniAppHost = null
+        miniView?.close()
         bridge?.stop()
         youTubeOverlay?.release()
         gnavOverlay?.release()

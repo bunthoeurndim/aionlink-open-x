@@ -415,6 +415,11 @@ class CarDashboardView(
     private val youTubeOverlay = StageOverlay(youTubeView,
         onShow = { youTubeView.show() }, onHide = { youTubeView.hide() })
     private val gnavOverlay = StageOverlay(gnavView)
+    /** Build 87: Google Maps mini-app embedded in the stage (replaces GNav). */
+    private val miniView = MiniAppSurfaceView(context) { status ->
+        if (status.isNotBlank()) onAppsNote(status)
+    }
+    private val miniOverlay = StageOverlay(miniView)
     /** Build 67: the last rect the page passed for YouTube, and whether it
      * is fullscreen. Fullscreen expands the view to the whole stage (see
      * [setYouTubeFullscreen]); while it is up, the page's fit() re-sends
@@ -479,6 +484,13 @@ class CarDashboardView(
             }
         },
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
+        onShowMiniApp = { x, y, w, h, scale, stageX, stageY ->
+            main.post {
+                miniOverlay.show(x, y, w, h, scale, stageX, stageY)
+                miniView.open(w.toInt(), h.toInt())
+            }
+        },
+        onHideMiniApp = { main.post { miniView.close(); miniOverlay.hide() } },
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
             // hiding the presentation must happen on main. The page
@@ -611,7 +623,7 @@ class CarDashboardView(
             youTubeView.exitFullscreen()
             return true
         }
-        if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible) return false
+        if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible && !miniOverlay.isVisible) return false
         webView.evaluateJavascript("NightMapTest.railTap('home')", null)
         return true
     }
@@ -619,6 +631,7 @@ class CarDashboardView(
     init {
         addView(webView)
         addView(gnavView)
+        addView(miniView)
         addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
@@ -691,6 +704,8 @@ class CarDashboardView(
         LocalMusicPlayer.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
+        miniView.close()
+        miniOverlay.release()
         gnavBackButton.visibility = View.GONE
         gnavUrl = null
         youTubeView.release()
