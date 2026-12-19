@@ -385,6 +385,21 @@ class DashboardBridge(
             .edit().putString("miniApps", json).apply()
     }
 
+    /** Build 96: real app logo as data URI (96px PNG). */
+    @JavascriptInterface
+    fun appIcon(pkg: String): String {
+        if (pkg.isBlank() || pkg.length > 200) return ""
+        return try {
+            val d = appContext.packageManager.getApplicationIcon(pkg)
+            val bmp = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            d.setBounds(0, 0, 96, 96); d.draw(canvas)
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        } catch (_: Exception) { "" }
+    }
+
     @JavascriptInterface
     fun miniAppHide() { onHideMiniApp() }
 

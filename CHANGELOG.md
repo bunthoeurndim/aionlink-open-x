@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.96-research — 2026-12-19
+
+Real app logos, pin mini-apps to rail, drag to reorder.
+
 ## 0.42.0.95-research — 2026-12-19
 
 Dynamic mini-apps: scan phone apps, pick favorites in Apps. Music thumbnail on Google home.

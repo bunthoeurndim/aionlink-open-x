@@ -2706,6 +2706,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     listApps: function(){ if (nativeBridge && nativeBridge.listApps){ try { return JSON.parse(nativeBridge.listApps()||'[]'); } catch(e){} } return []; },
     getMiniApps: function(){ if (nativeBridge && nativeBridge.getMiniApps){ try { return JSON.parse(nativeBridge.getMiniApps()||'[]'); } catch(e){} } return []; },
     setMiniApps: function(list){ if (nativeBridge && nativeBridge.setMiniApps){ try { nativeBridge.setMiniApps(JSON.stringify(list)); } catch(e){} } },
+    appIcon: function(pkg){ if (nativeBridge && nativeBridge.appIcon){ try { return nativeBridge.appIcon(pkg)||''; } catch(e){} } return ''; },
     miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
@@ -5806,16 +5807,60 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var r=stageViewRect();
     if(r) PhoneBridge.miniAppShow(pkg, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
+  var iconCache={};
+  function setTileIcon(el, pkg, size){
+    if(!el) return; size=size||76;
+    if(!(pkg in iconCache)) iconCache[pkg]=PhoneBridge.appIcon(pkg);
+    var src=iconCache[pkg]; if(!src) return;
+    el.innerHTML='<img alt="" style="width:'+size+'px;height:'+size+'px;border-radius:20px;object-fit:cover">';
+    el.querySelector('img').src=src; el.style.background='transparent';
+  }
+  setTileIcon($('appIcGmaps'), MAPS_PKG);
+  (function(){ var t=document.querySelector('[data-app="revanced"] .a-ic'); setTileIcon(t, REVANCED_PKG); })();
+  function renderMiniRail(){
+    Array.prototype.forEach.call(document.querySelectorAll('.rail-mini'), function(el){ el.remove(); });
+    var railEl=$('rail'), moreEl=railEl.querySelector('.rail-more');
+    miniFavs().filter(function(f){ return f.rail; }).forEach(function(f){
+      var b=document.createElement('button'); b.type='button'; b.className='rail-mini';
+      b.title=f.name||f.pkg; b.setAttribute('aria-label', f.name||f.pkg);
+      var src=PhoneBridge.appIcon(f.pkg);
+      b.innerHTML=(src?'<span class="r-ic"><img alt="" style="width:52px;height:52px;border-radius:14px;object-fit:cover"></span>':'<span class="r-ic">▦</span>')+'<span class="r-name"></span>';
+      if(src) b.querySelector('img').src=src;
+      b.querySelector('.r-name').textContent=f.name||f.pkg;
+      var dragY=null, moved=false;
+      b.addEventListener('pointerdown', function(e){ dragY=e.clientY; moved=false; b.setPointerCapture(e.pointerId); });
+      b.addEventListener('pointermove', function(e){
+        if(dragY===null) return;
+        var dy=e.clientY-dragY;
+        if(Math.abs(dy)>14){ moved=true; b.style.transform='translateY('+dy+'px)'; b.style.zIndex='5'; }
+      });
+      b.addEventListener('pointerup', function(e){
+        var dy=dragY===null?0:e.clientY-dragY; dragY=null; b.style.transform=''; b.style.zIndex='';
+        if(moved && Math.abs(dy)>40){
+          var list=miniFavs(), pinned=list.filter(function(x){ return x.rail; });
+          var i=pinned.findIndex(function(x){ return x.pkg===f.pkg; });
+          var steps=Math.round(dy/90), j=Math.max(0,Math.min(pinned.length-1,i+steps));
+          var item=pinned.splice(i,1)[0]; pinned.splice(j,0,item);
+          var rest=list.filter(function(x){ return !x.rail; });
+          PhoneBridge.setMiniApps(pinned.concat(rest)); renderMiniTiles();
+        } else if(!moved){ openMiniPkg(f.pkg); }
+      });
+      b.addEventListener('pointercancel', function(){ dragY=null; moved=false; b.style.transform=''; b.style.zIndex=''; });
+      railEl.insertBefore(b, moreEl);
+    });
+  }
   function renderMiniTiles(){
     Array.prototype.forEach.call(document.querySelectorAll('.mini-fav'), function(el){ el.remove(); });
     var grid=$('appGrid'), pick=$('miniPickTile');
     miniFavs().forEach(function(f){
       var b=document.createElement('button'); b.type='button'; b.className='app-tile mini-fav';
       b.innerHTML='<span class="a-ic" style="background:#2f9e6e">▦</span><span class="a-t"></span><span class="a-s">Mini-app · tap to open</span>';
+      setTileIcon(b.querySelector('.a-ic'), f.pkg);
       b.querySelector('.a-t').textContent=f.name||f.pkg;
       b.addEventListener('click', function(){ openMiniPkg(f.pkg); });
       grid.insertBefore(b, pick);
     });
+    renderMiniRail();
   }
   $('miniPickTile').addEventListener('click', function(){
     var panel=$('miniPick'); panel.hidden=!panel.hidden; if(panel.hidden) return;
@@ -5825,7 +5870,18 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var on=favs.some(function(f){ return f.pkg===app.pkg; });
       var row=document.createElement('button'); row.type='button'; row.className='app-tile';
       row.style.cssText='width:100%;flex-direction:row;align-items:center;margin:6px 0;padding:16px 22px';
-      row.innerHTML='<span class="a-t" style="flex:1;text-align:left"></span><span class="a-s">'+(on?'✓ Added':'＋ Add')+'</span>';
+      var fav=favs.filter(function(f){ return f.pkg===app.pkg; })[0];
+      row.innerHTML='<span class="a-ic" style="background:#2f9e6e;width:56px;height:56px">▦</span><span class="a-t" style="flex:1;text-align:left"></span><span class="a-s pin">'+(fav&&fav.rail?'📌 In rail':'Pin to rail')+'</span><span class="a-s">'+(on?'✓ Added':'＋ Add')+'</span>';
+      setTileIcon(row.querySelector('.a-ic'), app.pkg, 56);
+      row.querySelector('.pin').addEventListener('click', function(ev){
+        ev.stopPropagation();
+        var list=miniFavs(), it=list.filter(function(f){ return f.pkg===app.pkg; })[0];
+        if(!it){ it={pkg:app.pkg,name:app.name,rail:true}; list.push(it); }
+        else it.rail=!it.rail;
+        PhoneBridge.setMiniApps(list); renderMiniTiles();
+        ev.target.textContent=it.rail?'📌 In rail':'Pin to rail';
+        row.lastElementChild.textContent='✓ Added';
+      });
       row.querySelector('.a-t').textContent=app.name;
       row.addEventListener('click', function(){
         var list=miniFavs();
