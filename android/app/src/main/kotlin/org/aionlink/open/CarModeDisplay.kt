@@ -243,6 +243,7 @@ class CarModeDisplay(
      * appended at its last position, as Android expects it listed.
      */
     private var lastPointerIds: List<Int> = emptyList()
+    private var miniTouchLatched: Boolean? = null
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
     fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
@@ -264,7 +265,17 @@ class CarModeDisplay(
         val root = presentation?.window?.decorView ?: return
         if (pointers.isEmpty()) return
         // Build 91: route car touch straight to a visible mini-app.
-        val miniTarget = dashboard?.visibleMiniView()
+        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) miniTouchLatched = null
+        val miniTarget = if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
+            // Build 99: only touches INSIDE the mini-app go to it;
+            // rail/strip taps must reach the dashboard page.
+            val p0 = pointers.first()
+            val sx0 = if (v.scaleX != 0f) v.scaleX else 1f
+            val sy0 = if (v.scaleY != 0f) v.scaleY else 1f
+            p0.x >= v.left && p0.x <= v.left + v.width * sx0 &&
+                p0.y >= v.top && p0.y <= v.top + v.height * sy0
+        }
+        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) miniTouchLatched = miniTarget != null
         if (miniTarget != null) {
             val now2 = SystemClock.uptimeMillis()
             if ((action and 0xFF) == MotionEvent.ACTION_DOWN) downTime = now2

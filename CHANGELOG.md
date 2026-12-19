@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.99-research — 2026-12-19
+
+Rail touch in car, mini-app stays awake when phone locked.
+
 ## 0.42.0.98-research — 2026-12-19
 
 Modal mini-app picker, black band fix, close mini-app.
