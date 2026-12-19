@@ -94,6 +94,7 @@ class DashboardBridge(
     private val onShowMiniApp: (String, Double, Double, Double, Double, Double, Double, Double) -> Unit =
         { _, _, _, _, _, _, _, _ -> },
     private val onHideMiniApp: () -> Unit = {},
+    private val onCloseMiniApp: (String) -> Unit = {},
 ) {
     companion object {
         /** Build 73: the Home pill's last decisions (one line each, latest
@@ -406,6 +407,10 @@ class DashboardBridge(
 
     @JavascriptInterface
     fun miniAppHide() { onHideMiniApp() }
+
+    /** Build 98: really close/kill a mini-app (Recents-style). */
+    @JavascriptInterface
+    fun miniAppClose(pkg: String) { if (pkg.isNotBlank()) onCloseMiniApp(pkg) }
 
     @JavascriptInterface
     fun openMiniApp(pkg: String): Boolean {

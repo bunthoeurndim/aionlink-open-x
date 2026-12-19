@@ -1598,7 +1598,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="a-s">Any site, opened full-screen — best while parked</span>
             </button>
           </div>
-          <div id="miniPick" hidden style="max-height:62%;overflow:auto;padding:18px;border-radius:28px;background:var(--ovl);border:1px solid var(--line);backdrop-filter:blur(18px)"></div>
+          <div id="miniPick" hidden style="position:fixed;inset:36px 36px 36px 196px;z-index:80;overflow:auto;padding:24px;border-radius:28px;background:var(--ovl);border:1px solid var(--line);backdrop-filter:blur(22px);box-shadow:0 24px 80px rgba(0,0,0,.5)"></div>
           <div class="wv-wrap" id="appsWv" hidden>
             <div class="wv-bar">
               <button class="wv-back" id="wvBack" type="button" aria-label="Back to apps"><span id="wvBackIc"></span></button>
@@ -2706,6 +2706,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     listApps: function(){ if (nativeBridge && nativeBridge.listApps){ try { return JSON.parse(nativeBridge.listApps()||'[]'); } catch(e){} } return []; },
     getMiniApps: function(){ if (nativeBridge && nativeBridge.getMiniApps){ try { return JSON.parse(nativeBridge.getMiniApps()||'[]'); } catch(e){} } return []; },
     setMiniApps: function(list){ if (nativeBridge && nativeBridge.setMiniApps){ try { nativeBridge.setMiniApps(JSON.stringify(list)); } catch(e){} } },
+    miniAppClose: function(pkg){ if (nativeBridge && nativeBridge.miniAppClose){ try { nativeBridge.miniAppClose(pkg); } catch(e){} } },
     appIcon: function(pkg){ if (nativeBridge && nativeBridge.appIcon){ try { return nativeBridge.appIcon(pkg)||''; } catch(e){} } return ''; },
     miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
@@ -3038,7 +3039,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     }
     var r=stageViewRect();
     if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
-    r.h=Math.max(50, r.h-118);
+    r.h=Math.max(50, Math.min(r.h,960)-118);
     document.body.classList.add('google-home');
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
@@ -3336,7 +3337,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('gnavClose').addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
   /* One sub-screen at a time; Home closes them all. The show*
      functions are declared in their own sections below (hoisted). */
-  function closeAllScreens(){
+  function closeAllScreens(){ var mp=$('miniPick'); if(mp) mp.hidden=true;
     document.body.classList.remove('google-home');
     document.body.classList.remove('mini-full');
     hideGNav();
@@ -5800,9 +5801,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   });
   /* Build 95: dynamic mini-apps */
   function miniFavs(){ return PhoneBridge.getMiniApps(); }
+  var runningMini={};
   function openMiniPkg(pkg){
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){ toast(blocked); return; }
+    runningMini[pkg]=true;
     closeAllScreens(); markRail('apps');
     var r=stageViewRect();
     if(r) PhoneBridge.miniAppShow(pkg, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
@@ -5856,15 +5859,19 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var b=document.createElement('button'); b.type='button'; b.className='app-tile mini-fav';
       b.innerHTML='<span class="a-ic" style="background:#2f9e6e">▦</span><span class="a-t"></span><span class="a-s">Mini-app · tap to open</span>';
       setTileIcon(b.querySelector('.a-ic'), f.pkg);
-      b.querySelector('.a-t').textContent=f.name||f.pkg;
-      b.addEventListener('click', function(){ openMiniPkg(f.pkg); });
+      b.querySelector('.a-t').textContent=(runningMini[f.pkg]?'● ':'')+(f.name||f.pkg);
+      if(runningMini[f.pkg]) b.querySelector('.a-s').textContent='Running · tap to return · long-press to close';
+      var lpTimer=null, lpFired=false;
+      b.addEventListener('pointerdown', function(){ lpFired=false; lpTimer=setTimeout(function(){ lpFired=true; delete runningMini[f.pkg]; PhoneBridge.miniAppClose(f.pkg); toast('Closed '+(f.name||f.pkg)); renderMiniTiles(); }, 650); });
+      ['pointerup','pointercancel','pointerleave'].forEach(function(ev){ b.addEventListener(ev, function(){ if(lpTimer) clearTimeout(lpTimer); }); });
+      b.addEventListener('click', function(){ if(!lpFired) openMiniPkg(f.pkg); });
       grid.insertBefore(b, pick);
     });
     renderMiniRail();
   }
   $('miniPickTile').addEventListener('click', function(){
     var panel=$('miniPick'); panel.hidden=!panel.hidden; if(panel.hidden) return;
-    panel.innerHTML='<div class="fs-sub" style="padding:4px 4px 14px;font-size:22px">Choose mini-apps — tap to add, 📌 pin to rail</div><div id="miniPickGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:24px"></div>'; var pickGrid=panel.querySelector('#miniPickGrid');
+    panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 4px 14px"><span class="fs-sub" style="font-size:24px">Choose mini-apps — tap to add, 📌 pin to rail</span><button type="button" id="miniPickClose" style="font-size:28px;padding:10px 22px;border-radius:16px">✕ Close</button></div><div id="miniPickGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:24px"></div>'; var pickGrid=panel.querySelector('#miniPickGrid'); panel.querySelector('#miniPickClose').addEventListener('click', function(){ panel.hidden=true; });
     var favs=miniFavs();
     PhoneBridge.listApps().sort(function(a,b){ return a.name.localeCompare(b.name); }).forEach(function(app){
       var on=favs.some(function(f){ return f.pkg===app.pkg; });

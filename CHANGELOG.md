@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.98-research — 2026-12-19
+
+Modal mini-app picker, black band fix, close mini-app.
+
 ## 0.42.0.97-research — 2026-12-19
 
 Picker design A frosted grid; hide system and non-resizable apps.

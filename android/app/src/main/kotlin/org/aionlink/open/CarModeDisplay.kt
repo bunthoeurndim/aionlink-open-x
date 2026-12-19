@@ -522,6 +522,7 @@ class CarDashboardView(
             }
         },
         onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
+        onCloseMiniApp = { pkg -> main.post { miniViews.remove(pkg)?.destroy(); miniOverlays.remove(pkg)?.let { it.hideKeepAlive() } } },
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
             // hiding the presentation must happen on main. The page

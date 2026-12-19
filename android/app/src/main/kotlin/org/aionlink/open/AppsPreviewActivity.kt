@@ -195,6 +195,7 @@ class AppsPreviewActivity : ComponentActivity() {
                 }
             },
             onHideMiniApp = { runOnUiThread { miniOverlays.values.forEach { it.hideKeepAlive() } } },
+        onCloseMiniApp = { pkg -> runOnUiThread { miniViews.remove(pkg)?.destroy(); miniOverlays.remove(pkg)?.let { it.hideKeepAlive() } } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
             onRequestLocalMusicPermission = {
