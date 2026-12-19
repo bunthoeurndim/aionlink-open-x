@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.91-research — 2026-12-19
+
+Mini-app events now in diagnostics export. Car: mini-app forced to
+front, car touch routed straight to it.
+
 ## 0.42.0.90-research — 2026-12-19
 
 Settings: Home map OpenStreetMap/Google choice. Google home waits for

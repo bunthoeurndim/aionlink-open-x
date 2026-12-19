@@ -1064,6 +1064,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val touch = projection.touch.value
         appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
         val cable = usb.state.value
+        appendLine(MiniAppLog.snapshot())
         appendLine("USB: stage=${cable.stage}; accessories=${cable.accessories.size}; host-mode devices=${cable.hostDevices}; reported USB power=${cable.usbPower}")
         cable.accessories.forEach { appendLine("Temporary accessory=${it.id}; observed ICCOA identifier=${it.observedIccoa}; permission=${it.permission}") }
         appendLine("USB received=${cable.bytesRead}; frames=${cable.frames}; experimental requests sent=${cable.requestsSent}; known ports=${cable.knownPorts.sorted()}")

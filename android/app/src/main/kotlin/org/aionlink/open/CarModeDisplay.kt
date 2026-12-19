@@ -263,6 +263,28 @@ class CarModeDisplay(
         }
         val root = presentation?.window?.decorView ?: return
         if (pointers.isEmpty()) return
+        // Build 91: route car touch straight to a visible mini-app.
+        val miniTarget = dashboard?.visibleMiniView()
+        if (miniTarget != null) {
+            val now2 = SystemClock.uptimeMillis()
+            if ((action and 0xFF) == MotionEvent.ACTION_DOWN) downTime = now2
+            val props2 = pointers.map { p ->
+                MotionEvent.PointerProperties().apply { id = p.id.coerceIn(0, 31); toolType = MotionEvent.TOOL_TYPE_FINGER }
+            }.toTypedArray()
+            val sx = if (miniTarget.scaleX != 0f) miniTarget.scaleX else 1f
+            val sy = if (miniTarget.scaleY != 0f) miniTarget.scaleY else 1f
+            val coords2 = pointers.map { p ->
+                MotionEvent.PointerCoords().apply {
+                    x = (p.x - miniTarget.left) / sx; y = (p.y - miniTarget.top) / sy
+                    pressure = 1f; size = 1f
+                }
+            }.toTypedArray()
+            val ev2 = MotionEvent.obtain(downTime, now2, touchEventAction(action, pointers.map { it.id }, lastPointerIds),
+                pointers.size, props2, coords2, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+            miniTarget.dispatchTouchEvent(ev2)
+            ev2.recycle()
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val masked = action and 0xFF
         if (masked == MotionEvent.ACTION_DOWN) downTime = now
@@ -493,7 +515,9 @@ class CarDashboardView(
                 }
                 val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view) }
                 miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
+                MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
+                view.bringToFront()
                 view.open(pkg, w.toInt(), h.toInt())
             }
         },
@@ -623,6 +647,9 @@ class CarDashboardView(
      * open, and its next fit() re-send would pop the view back up. True
      * when a native view was open.
      */
+    fun visibleMiniView(): MiniAppSurfaceView? =
+        miniViews.entries.firstOrNull { miniOverlays[it.key]?.isVisible == true }?.value
+
     fun handleBackKey(): Boolean {
         // Build 67: back exits fullscreen first (official-app behaviour) —
         // only a second back leaves the screen for Home.

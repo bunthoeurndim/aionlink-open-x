@@ -120,6 +120,15 @@ class MiniAppHost(
  * Shizuku host for its surface; touch goes through Shizuku input
  * injection — live and multi-finger.
  */
+object MiniAppLog {
+    private val lines = ArrayDeque<String>()
+    @Synchronized fun add(line: String) {
+        lines.addLast(line); while (lines.size > 40) lines.removeFirst()
+    }
+    @Synchronized fun snapshot(): String =
+        if (lines.isEmpty()) "Mini-apps: none opened" else "Mini-apps:\n" + lines.joinToString("\n")
+}
+
 class MiniAppSurfaceView(
     context: Context,
     private val onStatus: (String) -> Unit = {},
@@ -151,6 +160,8 @@ class MiniAppSurfaceView(
             val pointers = (0 until event.pointerCount).map { i ->
                 Triple(event.getPointerId(i), event.getX(i) * scaleX, event.getY(i) * scaleY)
             }
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN)
+                MiniAppLog.add("touch down display=$id view=${view.width}x${view.height}")
             host?.touch(id, event.action, pointers, downTime)
             true
         }
@@ -158,6 +169,7 @@ class MiniAppSurfaceView(
 
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
+        MiniAppLog.add("open $pkg ${w}x$h host=${host != null} display=$displayId")
         if (pkg != this.pkg && host != null) stopHost()
         this.pkg = pkg
         displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
@@ -166,7 +178,7 @@ class MiniAppSurfaceView(
         visibility = VISIBLE
         alpha = 1f
         isClickable = true
-        MiniApp.blockedReason(context)?.let { onStatus(it); return }
+        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
     }
 
@@ -187,6 +199,7 @@ class MiniAppSurfaceView(
         if (host != null) return
         onStatus("Opening app…")
         val h = MiniAppHost(context, surface, pkg, displayW, displayH) { id, error ->
+            MiniAppLog.add("host result id=$id error=$error")
             if (error != null || id < 0) onStatus(error ?: "App could not open")
             else { displayId = id; onStatus("") }
         }
