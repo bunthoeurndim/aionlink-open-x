@@ -122,7 +122,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */ or
+                64 /* SUPPORTS_TOUCH */ or // no ROTATES_WITH_CONTENT: landscape locked (build 94)
                 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
                 4096 /* ALWAYS_UNLOCKED */ or 16384 /* OWN_FOCUS */
             // Build 84: create as shell too — Android 17 refuses when

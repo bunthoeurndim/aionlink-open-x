@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.94-research — 2026-12-19
+
+GNav bottom box hidden, Google home uses OSM template cards, mini-apps landscape-locked.
+
 ## 0.42.0.93-research — 2026-12-19
 
 Hidden mini-apps park off-screen: no touch blocking, no black card.
