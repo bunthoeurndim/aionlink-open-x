@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.89-research — 2026-12-19
+
+Home map choice saved on the phone and restored on Home. Google home:
+map and strip as separate sections, no rail background, no card
+backgrounds, music controls on the strip. ReVanced YouTube takes the
+full stage including over the left menu.
+
 ## 0.42.0.88-research — 2026-12-19
 
 Home map toggle: OpenStreetMap or Google Maps mini-app with small

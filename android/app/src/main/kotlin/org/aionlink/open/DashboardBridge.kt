@@ -342,6 +342,17 @@ class DashboardBridge(
     }
 
     @JavascriptInterface
+    fun getHomeMapMode(): String =
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .getString("homeMapMode", "osm") ?: "osm"
+
+    @JavascriptInterface
+    fun setHomeMapMode(mode: String) {
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .edit().putString("homeMapMode", if (mode == "google") "google" else "osm").apply()
+    }
+
+    @JavascriptInterface
     fun appInstalled(pkg: String): Boolean =
         pkg.isNotBlank() && pkg.length <= 200 && try { appContext.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
 

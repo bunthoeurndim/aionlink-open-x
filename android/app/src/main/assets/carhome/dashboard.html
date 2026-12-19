@@ -130,13 +130,19 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
 .rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen, #appsScreen, #nearbyScreen, #radioScreen, #alertsScreen, #voiceScreen, #calendarScreen, #statusScreen, #settingsScreen{ pointer-events:auto; }
-.top-right, #gHomeStrip{position:absolute;left:176px;right:16px;bottom:14px;height:104px;display:none;gap:14px;pointer-events:auto;z-index:30}
-body.rail-labels #gHomeStrip{left:340px}
+.top-right, #gHomeStrip{position:absolute;left:0;right:0;bottom:0;height:118px;display:none;align-items:center;gap:0;padding:0 36px;background:var(--bg,#0a1424);pointer-events:auto;z-index:30}
 body.google-home #gHomeStrip{display:flex}
+body.google-home .rail{background:transparent;border-color:transparent;backdrop-filter:none;box-shadow:none}
+body.google-home .rail-hint{display:none}
+body.mini-full .rail-wrap{display:none}
 body.google-home #searchPill,body.google-home #maneuverCard,body.google-home .speed-card,body.google-home .map-controls,body.google-home #mediaPill,body.google-home .top-right,body.google-home #etaChip,body.google-home #bridgeStrip{display:none!important}
-.gcard{flex:1;background:var(--card,rgba(10,20,36,.92));border:1px solid rgba(45,212,191,.45);border-radius:18px;color:inherit;padding:14px 18px;text-align:left;font-size:26px;overflow:hidden;white-space:nowrap}
-.gcard small{display:block;font-size:19px;opacity:.75;margin-top:4px;overflow:hidden;text-overflow:ellipsis}
-.gcard.music{flex:2}
+.gcard{flex:1;background:transparent;border:0;color:inherit;padding:10px 22px;text-align:left;font-size:27px;font-weight:650;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:14px}
+.gcard+.gcard{border-left:1px solid var(--line,rgba(255,255,255,.14))}
+.gcard small{display:block;font-size:19px;font-weight:400;opacity:.7;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
+.gcard .gic{font-size:34px;flex:none}
+.gcard.music{flex:2.2}
+.gctl{margin-left:auto;display:flex;gap:10px;flex:none}
+.gctl button{width:52px;height:52px;border-radius:50%;border:0;background:var(--fade-soft,rgba(255,255,255,.08));color:inherit;font-size:20px}
 .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -1311,10 +1317,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       </div>
 
       <div id="gHomeStrip">
-        <button class="gcard" id="gWx" type="button"><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></button>
-        <button class="gcard music" id="gMusic" type="button">♪ <span id="gMusicTxt">Nothing playing</span><small>Tap for music controls</small></button>
-        <div class="gcard"><span id="gClockTxt">--:--</span><small>Home map · Google</small></div>
-        <button class="gcard" id="gMapBack" type="button">OpenStreetMap<small>Tap to switch home map</small></button>
+        <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
+        <div class="gcard music"><span class="gic">♪</span><span style="min-width:0"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></div>
+        <div class="gcard"><span class="gic">🕐</span><span><span id="gClockTxt">--:--</span><small id="gDateTxt">Home map · Google</small></span></div>
+        <button class="gcard" id="gMapBack" type="button"><span class="gic">🗺️</span><span>Google<small>Tap: OpenStreetMap</small></span></button>
       </div>
       <!-- Phone bridge strip — live values from the phone bridge -->
       <div class="bridge-strip" id="bridgeStrip">
@@ -2679,6 +2685,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
     miniAppShow: function(pkg, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(pkg, x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
     miniAppBlocked: function(){ if (nativeBridge && nativeBridge.miniAppBlocked){ try { return nativeBridge.miniAppBlocked() || ''; } catch(e){} } return 'Mini-apps need the phone app'; },
+    getHomeMapMode: function(){ if (nativeBridge && nativeBridge.getHomeMapMode){ try { return nativeBridge.getHomeMapMode() || 'osm'; } catch(e){} } return ''; },
+    setHomeMapMode: function(mode){ if (nativeBridge && nativeBridge.setHomeMapMode){ try { nativeBridge.setHomeMapMode(mode); } catch(e){} } },
     appInstalled: function(pkg){ if (nativeBridge && nativeBridge.appInstalled){ try { return !!nativeBridge.appInstalled(pkg); } catch(e){} } return false; },
     miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
@@ -2996,12 +3004,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   var navUsesMini=true;
   var homeMapMode='osm';
   try { homeMapMode=localStorage.getItem('homeMapMode')==='google' ? 'google' : 'osm'; } catch(e){}
+  var savedMode=PhoneBridge.getHomeMapMode();
+  if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
   function refreshHomeMini(){
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){
       homeMapMode='osm';
       try { localStorage.setItem('homeMapMode','osm'); } catch(e){}
+      PhoneBridge.setHomeMapMode('osm');
       document.body.classList.remove('google-home');
       toast(blocked+' — home map stays OpenStreetMap');
       return;
@@ -3014,19 +3025,25 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function setHomeMapMode(mode){
     homeMapMode=mode;
     try { localStorage.setItem('homeMapMode', mode); } catch(e){}
+    PhoneBridge.setHomeMapMode(mode);
     if(mode==='google') refreshHomeMini();
     else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); }
   }
   $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); });
   $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
-  $('gMusic').addEventListener('click', function(){ onRailTap('media','Media'); });
+  $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
+  $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
+  $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
+  setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
   setInterval(function(){
     if(!document.body.classList.contains('google-home')) return;
     $('gWxTxt').textContent=$('wxTemp').textContent;
     $('gWxSub').textContent=$('wxCond').textContent;
     $('gClockTxt').textContent=$('clockTxt').textContent;
     $('gMusicTxt').textContent=$('pillTitle').textContent;
+    $('gMusicSub').textContent=$('pillSub').textContent;
+    $('gDateTxt').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
   }, 1000);
   function gnavSendRect(force){
     if(!document.body.classList.contains('gnav-open')) return false;
@@ -3289,6 +3306,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      functions are declared in their own sections below (hoisted). */
   function closeAllScreens(){
     document.body.classList.remove('google-home');
+    document.body.classList.remove('mini-full');
     hideGNav();
     endCall();
     $('mediaScreen').hidden=true;
@@ -5741,8 +5759,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         var blocked=PhoneBridge.miniAppBlocked();
         if(blocked){ toast(blocked); return; }
         closeAllScreens(); markRail('apps');
+        document.body.classList.add('mini-full');
         var r=stageViewRect();
-        if(r) PhoneBridge.miniAppShow(REVANCED_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+        if(r) PhoneBridge.miniAppShow(REVANCED_PKG, 0, 0, DESIGN_W, r.h, r.scale, r.stageX, r.stageY);
         return;
       }
       appsOpen(key);
