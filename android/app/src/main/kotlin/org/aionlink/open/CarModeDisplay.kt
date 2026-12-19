@@ -420,6 +420,8 @@ class CarDashboardView(
         if (status.isNotBlank()) onAppsNote(status)
     }
     private val miniOverlay = StageOverlay(miniView)
+    private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
+    private val miniOverlays = mutableMapOf<String, StageOverlay>()
     /** Build 67: the last rect the page passed for YouTube, and whether it
      * is fullscreen. Fullscreen expands the view to the whole stage (see
      * [setYouTubeFullscreen]); while it is up, the page's fit() re-sends
@@ -486,11 +488,16 @@ class CarDashboardView(
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
         onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
             main.post {
-                miniOverlay.show(x, y, w, h, scale, stageX, stageY)
-                miniView.open(pkg, w.toInt(), h.toInt())
+                val view = miniViews.getOrPut(pkg) {
+                    MiniAppSurfaceView(context) { }.also { addView(it) }
+                }
+                val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view) }
+                miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
+                overlay.show(x, y, w, h, scale, stageX, stageY)
+                view.open(pkg, w.toInt(), h.toInt())
             }
         },
-        onHideMiniApp = { main.post { miniView.close(); miniOverlay.hide() } },
+        onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
             // hiding the presentation must happen on main. The page
@@ -704,7 +711,8 @@ class CarDashboardView(
         LocalMusicPlayer.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
-        miniView.close()
+        miniViews.values.forEach { it.destroy() }
+        miniView.destroy()
         miniOverlay.release()
         gnavBackButton.visibility = View.GONE
         gnavUrl = null

@@ -164,11 +164,20 @@ class MiniAppSurfaceView(
         holder.setFixedSize(displayW, displayH)
         wanted = true
         visibility = VISIBLE
+        alpha = 1f
+        isClickable = true
         MiniApp.blockedReason(context)?.let { onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
     }
 
+    /** Hide but keep the app alive for instant return (build 90). */
     fun close() {
+        wanted = false
+        alpha = 0f
+        isClickable = false
+    }
+
+    fun destroy() {
         wanted = false
         visibility = GONE
         stopHost()

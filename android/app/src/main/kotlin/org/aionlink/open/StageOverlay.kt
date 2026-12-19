@@ -103,6 +103,8 @@ class StageOverlay(
         view.scaleX = s
         view.scaleY = s
         lastPlacement = placement
+        view.alpha = 1f
+        view.isClickable = true
         if (!wasVisible) {
             view.visibility = View.VISIBLE
             onShow()
@@ -113,6 +115,15 @@ class StageOverlay(
         if (!isVisible) return
         lastPlacement = null
         view.visibility = View.GONE
+        onHide()
+    }
+
+    /** Hide without destroying the surface (mini-app keep-alive). */
+    fun hideKeepAlive() {
+        if (!isVisible) return
+        lastPlacement = null
+        view.alpha = 0f
+        view.isClickable = false
         onHide()
     }
 

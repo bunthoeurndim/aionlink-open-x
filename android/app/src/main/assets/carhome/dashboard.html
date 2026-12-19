@@ -1848,6 +1848,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               </span>
             </div>
             <div class="set-card">
+              <span><span class="t">Home map</span><span class="s">Google Maps needs Shizuku running; without it Home stays OpenStreetMap</span></span>
+              <span class="seg" role="group" aria-label="Home map">
+                <button class="seg-btn on" id="setHomeOsm" type="button" aria-pressed="true">OpenStreetMap</button>
+                <button class="seg-btn" id="setHomeGoogle" type="button" aria-pressed="false">Google Maps</button>
+              </span>
+            </div>
+            <div class="set-card">
               <span><span class="t">Left menu style</span><span class="s">How the left rail shows screens — icons only saves map space</span></span>
               <span class="seg" role="group" aria-label="Left menu style">
                 <button class="seg-btn on" id="setRailIcons" type="button" aria-pressed="true">Icons only</button>
@@ -3017,7 +3024,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       toast(blocked+' — home map stays OpenStreetMap');
       return;
     }
-    var r=stageViewRect(); if(!r) return;
+    var r=stageViewRect();
+    if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
     r.h=Math.max(50, r.h-118);
     document.body.classList.add('google-home');
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
@@ -3029,7 +3037,16 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(mode==='google') refreshHomeMini();
     else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); }
   }
-  $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); });
+  function syncHomeMapSeg(){
+    $('setHomeOsm').classList.toggle('on', homeMapMode!=='google');
+    $('setHomeGoogle').classList.toggle('on', homeMapMode==='google');
+    $('setHomeOsm').setAttribute('aria-pressed', homeMapMode!=='google');
+    $('setHomeGoogle').setAttribute('aria-pressed', homeMapMode==='google');
+  }
+  $('setHomeOsm').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
+  $('setHomeGoogle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
+  syncHomeMapSeg();
+  $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
   $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
@@ -5759,9 +5776,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         var blocked=PhoneBridge.miniAppBlocked();
         if(blocked){ toast(blocked); return; }
         closeAllScreens(); markRail('apps');
-        document.body.classList.add('mini-full');
         var r=stageViewRect();
-        if(r) PhoneBridge.miniAppShow(REVANCED_PKG, 0, 0, DESIGN_W, r.h, r.scale, r.stageX, r.stageY);
+        if(r) PhoneBridge.miniAppShow(REVANCED_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
         return;
       }
       appsOpen(key);

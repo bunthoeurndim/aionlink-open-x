@@ -61,6 +61,8 @@ class AppsPreviewActivity : ComponentActivity() {
     /** Build 87: Maps mini-app embedded in the stage (replaces GNav). */
     private var miniView: MiniAppSurfaceView? = null
     private var miniOverlay: StageOverlay? = null
+    private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
+    private val miniOverlays = mutableMapOf<String, StageOverlay>()
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -178,11 +180,21 @@ class AppsPreviewActivity : ComponentActivity() {
             onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
             onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
                 runOnUiThread {
-                    miniOverlay?.show(x, y, w, h, scale, stageX, stageY)
-                    miniView?.open(pkg, w.toInt(), h.toInt())
+                    val view = miniViews.getOrPut(pkg) {
+                        MiniAppSurfaceView(this) { status ->
+                            runOnUiThread {
+                                if (status.isBlank()) miniAppStatus?.visibility = View.GONE
+                                else { miniAppStatus?.text = status; miniAppStatus?.visibility = View.VISIBLE }
+                            }
+                        }.also { root.addView(it) }
+                    }
+                    val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view) }
+                    miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
+                    overlay.show(x, y, w, h, scale, stageX, stageY)
+                    view.open(pkg, w.toInt(), h.toInt())
                 }
             },
-            onHideMiniApp = { runOnUiThread { miniView?.close(); miniOverlay?.hide() } },
+            onHideMiniApp = { runOnUiThread { miniOverlays.values.forEach { it.hideKeepAlive() } } },
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
             onRequestLocalMusicPermission = {
@@ -447,7 +459,8 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onDestroy() {
         miniAppHost?.close(); miniAppHost = null
-        miniView?.close()
+        miniViews.values.forEach { it.destroy() }
+        miniView?.destroy()
         bridge?.stop()
         youTubeOverlay?.release()
         gnavOverlay?.release()

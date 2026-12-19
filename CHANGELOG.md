@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.90-research — 2026-12-19
+
+Settings: Home map OpenStreetMap/Google choice. Google home waits for
+a ready screen size (black-box fix). ReVanced back beside the left
+menu. Maps and YouTube mini-apps stay alive hidden, no reload on return.
+
 ## 0.42.0.89-research — 2026-12-19
 
 Home map choice saved on the phone and restored on Home. Google home:
