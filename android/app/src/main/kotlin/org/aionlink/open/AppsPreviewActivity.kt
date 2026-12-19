@@ -188,7 +188,7 @@ class AppsPreviewActivity : ComponentActivity() {
                             }
                         }.also { root.addView(it) }
                     }
-                    val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view) }
+                    val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true) }
                     miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
                     overlay.show(x, y, w, h, scale, stageX, stageY)
                     view.open(pkg, w.toInt(), h.toInt())

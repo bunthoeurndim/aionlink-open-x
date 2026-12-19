@@ -57,6 +57,9 @@ class StageOverlay(
     private val view: View,
     private val onShow: () -> Unit = {},
     private val onHide: () -> Unit = {},
+    /** Build 92: lay out at fitted size, no view scale (mini-app surfaces:
+     *  an oversize scaled SurfaceView ate touches and showed black). */
+    private val fitted: Boolean = false,
 ) {
     /**
      * One placement: the rect in the dashboard's DESIGN coordinates (dp), the fit
@@ -91,17 +94,18 @@ class StageOverlay(
         val density = view.resources.displayMetrics.density
         val s = scale.toFloat().takeIf { it > 0f && it.isFinite() } ?: 1f
         val (mLeft, mTop) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
+        val layoutScale = if (fitted) s else 1f
         view.layoutParams = FrameLayout.LayoutParams(
-            (w * density).toInt().coerceAtLeast(1),
-            (h * density).toInt().coerceAtLeast(1),
+            (w * layoutScale * density).toInt().coerceAtLeast(1),
+            (h * layoutScale * density).toInt().coerceAtLeast(1),
         ).apply {
             leftMargin = mLeft
             topMargin = mTop
         }
         view.pivotX = 0f
         view.pivotY = 0f
-        view.scaleX = s
-        view.scaleY = s
+        view.scaleX = if (fitted) 1f else s
+        view.scaleY = if (fitted) 1f else s
         lastPlacement = placement
         view.alpha = 1f
         view.isClickable = true

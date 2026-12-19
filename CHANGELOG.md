@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.92-research — 2026-12-19
+
+Mini-app box sized exactly to its area (fitted layout, no oversize
+scaled surface): fixes black box and blocked touches around it.
+
 ## 0.42.0.91-research — 2026-12-19
 
 Mini-app events now in diagnostics export. Car: mini-app forced to

@@ -513,7 +513,7 @@ class CarDashboardView(
                 val view = miniViews.getOrPut(pkg) {
                     MiniAppSurfaceView(context) { }.also { addView(it) }
                 }
-                val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view) }
+                val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true) }
                 miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)

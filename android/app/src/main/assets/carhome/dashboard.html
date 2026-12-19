@@ -130,14 +130,15 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
 .rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen, #appsScreen, #nearbyScreen, #radioScreen, #alertsScreen, #voiceScreen, #calendarScreen, #statusScreen, #settingsScreen{ pointer-events:auto; }
-.top-right, #gHomeStrip{position:absolute;left:0;right:0;bottom:0;height:118px;display:none;align-items:center;gap:0;padding:0 36px;background:var(--bg,#0a1424);pointer-events:auto;z-index:30}
+.top-right, #gHomeStrip{position:absolute;left:160px;right:0;bottom:0;height:118px;display:none;align-items:center;gap:14px;padding:14px 22px;background:#0b1220;border-top:1px solid rgba(255,255,255,.10);pointer-events:auto;z-index:30}
+body.rail-labels #gHomeStrip{left:324px}
 body.google-home #gHomeStrip{display:flex}
-body.google-home .rail{background:transparent;border-color:transparent;backdrop-filter:none;box-shadow:none}
+body.google-home .rail{background:#0d1524;border-color:rgba(255,255,255,.08)}
 body.google-home .rail-hint{display:none}
 body.mini-full .rail-wrap{display:none}
 body.google-home #searchPill,body.google-home #maneuverCard,body.google-home .speed-card,body.google-home .map-controls,body.google-home #mediaPill,body.google-home .top-right,body.google-home #etaChip,body.google-home #bridgeStrip{display:none!important}
-.gcard{flex:1;background:transparent;border:0;color:inherit;padding:10px 22px;text-align:left;font-size:27px;font-weight:650;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:14px}
-.gcard+.gcard{border-left:1px solid var(--line,rgba(255,255,255,.14))}
+.gcard{flex:1;background:rgba(255,255,255,.94);border:0;border-radius:22px;color:#10151d;padding:14px 22px;height:90px;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:left;font-size:27px;font-weight:650;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:14px}
+
 .gcard small{display:block;font-size:19px;font-weight:400;opacity:.7;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
 .gcard .gic{font-size:34px;flex:none}
 .gcard.music{flex:2.2}
