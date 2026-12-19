@@ -356,6 +356,35 @@ class DashboardBridge(
     fun appInstalled(pkg: String): Boolean =
         pkg.isNotBlank() && pkg.length <= 200 && try { appContext.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
 
+    /** Build 95: dynamic mini-apps — scan launchable phone apps. */
+    @JavascriptInterface
+    fun listApps(): String {
+        val pm = appContext.packageManager
+        val main = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        val seen = HashSet<String>()
+        val arr = org.json.JSONArray()
+        pm.queryIntentActivities(main, 0).forEach { ri ->
+            val pkg = ri.activityInfo.packageName
+            if (pkg == appContext.packageName || !seen.add(pkg)) return@forEach
+            arr.put(org.json.JSONObject().put("pkg", pkg)
+                .put("name", ri.loadLabel(pm).toString()))
+        }
+        return arr.toString()
+    }
+
+    @JavascriptInterface
+    fun getMiniApps(): String =
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .getString("miniApps", "[]") ?: "[]"
+
+    @JavascriptInterface
+    fun setMiniApps(json: String) {
+        if (json.length > 20000) return
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .edit().putString("miniApps", json).apply()
+    }
+
     @JavascriptInterface
     fun miniAppHide() { onHideMiniApp() }
 

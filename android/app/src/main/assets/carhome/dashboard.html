@@ -1320,7 +1320,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
       <div id="gHomeStrip">
         <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
-        <div class="gcard music"><span class="gic">♪</span><span style="min-width:0"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></div>
+        <div class="gcard music"><span class="gic" id="gArtWrap"><img id="gArt" alt="" hidden style="width:64px;height:64px;border-radius:14px;object-fit:cover"><span id="gArtIdle">♪</span></span><span style="min-width:0"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></div>
         <div class="gcard"><span class="gic">🕐</span><span><span id="gClockTxt">--:--</span><small id="gDateTxt">Home map · Google</small></span></div>
         <button class="gcard" id="gMapBack" type="button"><span class="gic">🗺️</span><span>Google<small>Tap: OpenStreetMap</small></span></button>
       </div>
@@ -1587,12 +1587,18 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="a-t">News</span>
               <span class="a-s">Headlines from your chosen sources</span>
             </button>
+            <button class="app-tile" type="button" id="miniPickTile">
+              <span class="a-ic" style="background:#7c5cff">＋</span>
+              <span class="a-t">Add mini-app</span>
+              <span class="a-s">Pick any app from your phone to run here</span>
+            </button>
             <button class="app-tile" type="button" data-app="browser">
               <span class="a-ic" style="background:#e56ea1" id="appIcBrowser"></span>
               <span class="a-t">Browser</span>
               <span class="a-s">Any site, opened full-screen — best while parked</span>
             </button>
           </div>
+          <div id="miniPick" hidden style="max-height:62%;overflow:auto;padding:6px 2px"></div>
           <div class="wv-wrap" id="appsWv" hidden>
             <div class="wv-bar">
               <button class="wv-back" id="wvBack" type="button" aria-label="Back to apps"><span id="wvBackIc"></span></button>
@@ -2697,6 +2703,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     getHomeMapMode: function(){ if (nativeBridge && nativeBridge.getHomeMapMode){ try { return nativeBridge.getHomeMapMode() || 'osm'; } catch(e){} } return ''; },
     setHomeMapMode: function(mode){ if (nativeBridge && nativeBridge.setHomeMapMode){ try { nativeBridge.setHomeMapMode(mode); } catch(e){} } },
     appInstalled: function(pkg){ if (nativeBridge && nativeBridge.appInstalled){ try { return !!nativeBridge.appInstalled(pkg); } catch(e){} } return false; },
+    listApps: function(){ if (nativeBridge && nativeBridge.listApps){ try { return JSON.parse(nativeBridge.listApps()||'[]'); } catch(e){} } return []; },
+    getMiniApps: function(){ if (nativeBridge && nativeBridge.getMiniApps){ try { return JSON.parse(nativeBridge.getMiniApps()||'[]'); } catch(e){} } return []; },
+    setMiniApps: function(list){ if (nativeBridge && nativeBridge.setMiniApps){ try { nativeBridge.setMiniApps(JSON.stringify(list)); } catch(e){} } },
     miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
@@ -3061,6 +3070,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('gWxSub').textContent=$('wxCond').textContent;
     $('gClockTxt').textContent=$('clockTxt').textContent;
     $('gMusicTxt').textContent=$('pillTitle').textContent;
+    var pa=$('pillArt'), ga=$('gArt');
+    if(pa && !pa.hidden && pa.src){ if(ga.src!==pa.src) ga.src=pa.src; ga.hidden=false; $('gArtIdle').hidden=true; }
+    else { ga.hidden=true; $('gArtIdle').hidden=false; }
     $('gMusicSub').textContent=$('pillSub').textContent;
     $('gDateTxt').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
   }, 1000);
@@ -5785,6 +5797,48 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       appsOpen(key);
     });
   });
+  /* Build 95: dynamic mini-apps */
+  function miniFavs(){ return PhoneBridge.getMiniApps(); }
+  function openMiniPkg(pkg){
+    var blocked=PhoneBridge.miniAppBlocked();
+    if(blocked){ toast(blocked); return; }
+    closeAllScreens(); markRail('apps');
+    var r=stageViewRect();
+    if(r) PhoneBridge.miniAppShow(pkg, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+  }
+  function renderMiniTiles(){
+    Array.prototype.forEach.call(document.querySelectorAll('.mini-fav'), function(el){ el.remove(); });
+    var grid=$('appGrid'), pick=$('miniPickTile');
+    miniFavs().forEach(function(f){
+      var b=document.createElement('button'); b.type='button'; b.className='app-tile mini-fav';
+      b.innerHTML='<span class="a-ic" style="background:#2f9e6e">▦</span><span class="a-t"></span><span class="a-s">Mini-app · tap to open</span>';
+      b.querySelector('.a-t').textContent=f.name||f.pkg;
+      b.addEventListener('click', function(){ openMiniPkg(f.pkg); });
+      grid.insertBefore(b, pick);
+    });
+  }
+  $('miniPickTile').addEventListener('click', function(){
+    var panel=$('miniPick'); panel.hidden=!panel.hidden; if(panel.hidden) return;
+    panel.innerHTML='<div class="fs-sub" style="padding:8px 4px">Tap an app to add or remove it as a mini-app</div>';
+    var favs=miniFavs();
+    PhoneBridge.listApps().sort(function(a,b){ return a.name.localeCompare(b.name); }).forEach(function(app){
+      var on=favs.some(function(f){ return f.pkg===app.pkg; });
+      var row=document.createElement('button'); row.type='button'; row.className='app-tile';
+      row.style.cssText='width:100%;flex-direction:row;align-items:center;margin:6px 0;padding:16px 22px';
+      row.innerHTML='<span class="a-t" style="flex:1;text-align:left"></span><span class="a-s">'+(on?'✓ Added':'＋ Add')+'</span>';
+      row.querySelector('.a-t').textContent=app.name;
+      row.addEventListener('click', function(){
+        var list=miniFavs();
+        if(list.some(function(f){ return f.pkg===app.pkg; })) list=list.filter(function(f){ return f.pkg!==app.pkg; });
+        else list.push({pkg:app.pkg, name:app.name});
+        PhoneBridge.setMiniApps(list); renderMiniTiles();
+        row.querySelector('.a-s').textContent=list.some(function(f){ return f.pkg===app.pkg; })?'✓ Added':'＋ Add';
+      });
+      panel.appendChild(row);
+    });
+    if(!panel.children.length) panel.innerHTML='<div class="fs-sub">No apps found</div>';
+  });
+  renderMiniTiles();
   $('wvBack').addEventListener('click', appsShowGrid);
   $('wvUrlForm').addEventListener('submit', function(ev){
     ev.preventDefault();
