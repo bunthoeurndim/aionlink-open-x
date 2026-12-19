@@ -176,10 +176,10 @@ class AppsPreviewActivity : ComponentActivity() {
                 }
             },
             onHideGnav = { runOnUiThread { gnavOverlay?.hide(); gnavBackButton?.visibility = View.GONE } },
-            onShowMiniApp = { x, y, w, h, scale, stageX, stageY ->
+            onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
                 runOnUiThread {
                     miniOverlay?.show(x, y, w, h, scale, stageX, stageY)
-                    miniView?.open(w.toInt(), h.toInt())
+                    miniView?.open(pkg, w.toInt(), h.toInt())
                 }
             },
             onHideMiniApp = { runOnUiThread { miniView?.close(); miniOverlay?.hide() } },

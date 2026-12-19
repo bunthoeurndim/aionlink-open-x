@@ -484,10 +484,10 @@ class CarDashboardView(
             }
         },
         onHideGnav = { main.post { gnavOverlay.hide(); gnavBackButton.visibility = View.GONE } },
-        onShowMiniApp = { x, y, w, h, scale, stageX, stageY ->
+        onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
             main.post {
                 miniOverlay.show(x, y, w, h, scale, stageX, stageY)
-                miniView.open(w.toInt(), h.toInt())
+                miniView.open(pkg, w.toInt(), h.toInt())
             }
         },
         onHideMiniApp = { main.post { miniView.close(); miniOverlay.hide() } },

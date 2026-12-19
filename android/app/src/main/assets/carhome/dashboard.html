@@ -130,7 +130,14 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
 .rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen, #appsScreen, #nearbyScreen, #radioScreen, #alertsScreen, #voiceScreen, #calendarScreen, #statusScreen, #settingsScreen{ pointer-events:auto; }
-.top-right, .bridge-strip{ pointer-events:none; }
+.top-right, #gHomeStrip{position:absolute;left:176px;right:16px;bottom:14px;height:104px;display:none;gap:14px;pointer-events:auto;z-index:30}
+body.rail-labels #gHomeStrip{left:340px}
+body.google-home #gHomeStrip{display:flex}
+body.google-home #searchPill,body.google-home #maneuverCard,body.google-home .speed-card,body.google-home .map-controls,body.google-home #mediaPill,body.google-home .top-right,body.google-home #etaChip,body.google-home #bridgeStrip{display:none!important}
+.gcard{flex:1;background:var(--card,rgba(10,20,36,.92));border:1px solid rgba(45,212,191,.45);border-radius:18px;color:inherit;padding:14px 18px;text-align:left;font-size:26px;overflow:hidden;white-space:nowrap}
+.gcard small{display:block;font-size:19px;opacity:.75;margin-top:4px;overflow:hidden;text-overflow:ellipsis}
+.gcard.music{flex:2}
+.bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
 /* Map layer — OUTSIDE the CSS-transform-scaled stage, but positioned by
@@ -1229,6 +1236,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
       <!-- Clock + weather pills -->
       <div class="top-right">
+        <button class="pill" id="homeMapToggle" type="button">Google map</button>
         <div class="pill" id="clockPill"><span id="clockTxt">--:--</span></div>
         <button class="pill" id="wxPill" type="button" aria-label="Open weather">
           <span class="wx-ic" id="wxIcon"></span>
@@ -1302,6 +1310,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         </span>
       </div>
 
+      <div id="gHomeStrip">
+        <button class="gcard" id="gWx" type="button"><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></button>
+        <button class="gcard music" id="gMusic" type="button">♪ <span id="gMusicTxt">Nothing playing</span><small>Tap for music controls</small></button>
+        <div class="gcard"><span id="gClockTxt">--:--</span><small>Home map · Google</small></div>
+        <button class="gcard" id="gMapBack" type="button">OpenStreetMap<small>Tap to switch home map</small></button>
+      </div>
       <!-- Phone bridge strip — live values from the phone bridge -->
       <div class="bridge-strip" id="bridgeStrip">
         <span class="bp" id="bpLive">BRIDGE LIVE</span>
@@ -1549,6 +1563,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="a-ic" style="background:#34a853" id="appIcGmaps"></span>
               <span class="a-t">Google Maps app</span>
               <span class="a-s">The real Maps app, on this screen — mini-app test</span>
+            </button>
+            <button class="app-tile" type="button" data-app="revanced">
+              <span class="a-ic" style="background:#ff0033"></span>
+              <span class="a-t">YouTube app (ReVanced)</span>
+              <span class="a-s">The real ReVanced YouTube app, on this screen</span>
             </button>
             <button class="app-tile" type="button" data-app="maps">
               <span class="a-ic" style="background:var(--grn)" id="appIcMaps"></span>
@@ -2658,7 +2677,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
     openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
-    miniAppShow: function(x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
+    miniAppShow: function(pkg, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(pkg, x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
+    miniAppBlocked: function(){ if (nativeBridge && nativeBridge.miniAppBlocked){ try { return nativeBridge.miniAppBlocked() || ''; } catch(e){} } return 'Mini-apps need the phone app'; },
+    appInstalled: function(pkg){ if (nativeBridge && nativeBridge.appInstalled){ try { return !!nativeBridge.appInstalled(pkg); } catch(e){} } return false; },
     miniAppHide: function(){ if (nativeBridge && nativeBridge.miniAppHide){ try { nativeBridge.miniAppHide(); } catch(e){} } },
     openAppSettings: function(){ if (nativeBridge && nativeBridge.openAppSettings){ try { return !!nativeBridge.openAppSettings(); } catch(e){} } return false; },
     /* Local repeat / shuffle are the dashboard's own (ExoPlayer) modes,
@@ -2970,6 +2991,43 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
              h:Math.max(50, sh),
              scale:lastFit.scale, stageX:lastFit.stageLeft||0, stageY:lastFit.stageTop||0 };
   }
+  var MAPS_PKG='com.google.android.apps.maps';
+  var REVANCED_PKG='app.revanced.android.youtube';
+  var navUsesMini=true;
+  var homeMapMode='osm';
+  try { homeMapMode=localStorage.getItem('homeMapMode')==='google' ? 'google' : 'osm'; } catch(e){}
+  function refreshHomeMini(){
+    if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
+    var blocked=PhoneBridge.miniAppBlocked();
+    if(blocked){
+      homeMapMode='osm';
+      try { localStorage.setItem('homeMapMode','osm'); } catch(e){}
+      document.body.classList.remove('google-home');
+      toast(blocked+' — home map stays OpenStreetMap');
+      return;
+    }
+    var r=stageViewRect(); if(!r) return;
+    r.h=Math.max(50, r.h-118);
+    document.body.classList.add('google-home');
+    PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+  }
+  function setHomeMapMode(mode){
+    homeMapMode=mode;
+    try { localStorage.setItem('homeMapMode', mode); } catch(e){}
+    if(mode==='google') refreshHomeMini();
+    else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); }
+  }
+  $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); });
+  $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); });
+  $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
+  $('gMusic').addEventListener('click', function(){ onRailTap('media','Media'); });
+  setInterval(function(){
+    if(!document.body.classList.contains('google-home')) return;
+    $('gWxTxt').textContent=$('wxTemp').textContent;
+    $('gWxSub').textContent=$('wxCond').textContent;
+    $('gClockTxt').textContent=$('clockTxt').textContent;
+    $('gMusicTxt').textContent=$('pillTitle').textContent;
+  }, 1000);
   function gnavSendRect(force){
     if(!document.body.classList.contains('gnav-open')) return false;
     var r=stageViewRect(); if(!r) return false;
@@ -2979,7 +3037,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        && Math.abs(lastGnavRect.scale-r.scale)<0.001
        && Math.abs(lastGnavRect.stageX-r.stageX)<0.5 && Math.abs(lastGnavRect.stageY-r.stageY)<0.5) return true;
     lastGnavRect=r;
-    return !!PhoneBridge.miniAppShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+    return navUsesMini ? !!PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY)
+                       : !!PhoneBridge.gnavShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function ytSendRect(force){
     if(currentScreen!=='youtube') return false;
@@ -2993,6 +3052,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     return !!PhoneBridge.ytShow(r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function sendNativeViewRects(){
+    if(document.body.classList.contains('google-home')) refreshHomeMini();
     gnavSendRect(false);
     ytSendRect(false);
   }
@@ -3036,6 +3096,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        bottom stack, note) while the native view is up — the full Google
        page draws its own UI there. It is NOT set when the native view
        failed to open, so the fallback message stays readable. */
+    navUsesMini=!PhoneBridge.miniAppBlocked();
+    if(!navUsesMini) toast(PhoneBridge.miniAppBlocked()+' — using web GNav');
     var shown=gnavSendRect(true);
     if(shown) document.body.classList.add('gnav-native');
     if(!shown){
@@ -3058,6 +3120,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     document.body.classList.remove('gnav-native');
     gnavStatus(null);
     PhoneBridge.miniAppHide();
+    PhoneBridge.gnavHide();
   }
   /* The bottom stack: the "Your location" pill is always
      visible — tapping it re-centres Google's map on the phone's
@@ -3225,6 +3288,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   /* One sub-screen at a time; Home closes them all. The show*
      functions are declared in their own sections below (hoisted). */
   function closeAllScreens(){
+    document.body.classList.remove('google-home');
     hideGNav();
     endCall();
     $('mediaScreen').hidden=true;
@@ -3274,7 +3338,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        the banner queue (see maybeShowNotifBanner): the switch below runs
        first, so the check sees the new screen. */
     setTimeout(maybeShowNotifBanner, 0);
-    if(id==='home'){ closeAllScreens(); markRail('home'); return; }
+    if(id==='home'){ closeAllScreens(); markRail('home'); refreshHomeMini(); return; }
     if(id==='nav'){ closeAllScreens(); showGNav(); return; }
     if(id==='media'){ closeAllScreens(); showMedia(); markRail('media'); return; }
     if(id==='phone'){ closeAllScreens(); showPhone(); markRail('phone'); return; }
@@ -5670,6 +5734,15 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       var key=t.getAttribute('data-app');
       if(key==='gmaps'){
         closeAllScreens(); showGNav();
+        return;
+      }
+      if(key==='revanced'){
+        if(!PhoneBridge.appInstalled(REVANCED_PKG)){ toast('ReVanced YouTube is not installed on this phone'); return; }
+        var blocked=PhoneBridge.miniAppBlocked();
+        if(blocked){ toast(blocked); return; }
+        closeAllScreens(); markRail('apps');
+        var r=stageViewRect();
+        if(r) PhoneBridge.miniAppShow(REVANCED_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
         return;
       }
       appsOpen(key);

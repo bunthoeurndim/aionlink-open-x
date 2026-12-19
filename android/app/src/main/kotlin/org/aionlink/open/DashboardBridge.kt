@@ -91,8 +91,8 @@ class DashboardBridge(
      * Returns false when the app is missing or refuses the display. */
     private val onOpenMiniApp: (String) -> Boolean = { false },
     /** Build 87: mini-app embedded in the stage rect (replaces GNav). */
-    private val onShowMiniApp: (Double, Double, Double, Double, Double, Double, Double) -> Unit =
-        { _, _, _, _, _, _, _ -> },
+    private val onShowMiniApp: (String, Double, Double, Double, Double, Double, Double, Double) -> Unit =
+        { _, _, _, _, _, _, _, _ -> },
     private val onHideMiniApp: () -> Unit = {},
 ) {
     companion object {
@@ -327,9 +327,23 @@ class DashboardBridge(
      */
         /** Build 81: mini-app — launch an installed app on this screen. */
     @JavascriptInterface
-    fun miniAppShow(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
-        onShowMiniApp(x, y, w, h, scale, stageX, stageY)
+    fun miniAppShow(pkg: String, x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        if (pkg.isBlank() || pkg.length > 200) return
+        onShowMiniApp(pkg, x, y, w, h, scale, stageX, stageY)
     }
+
+    /** "" when mini-apps can open, else the plain-words reason. */
+    @JavascriptInterface
+    fun miniAppBlocked(): String = when (ShizukuAudio.status(appContext)) {
+        ShizukuStatus.READY -> ""
+        ShizukuStatus.NOT_INSTALLED -> "Mini-app needs Shizuku — install it from the Play Store, start it, then try again"
+        ShizukuStatus.NOT_RUNNING -> "Mini-app needs Shizuku running — open Shizuku and start it, then try again"
+        ShizukuStatus.NO_PERMISSION -> "Mini-app needs Shizuku permission — turn on the Shizuku sound toggle in AionLink settings once to grant it"
+    }
+
+    @JavascriptInterface
+    fun appInstalled(pkg: String): Boolean =
+        pkg.isNotBlank() && pkg.length <= 200 && try { appContext.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
 
     @JavascriptInterface
     fun miniAppHide() { onHideMiniApp() }

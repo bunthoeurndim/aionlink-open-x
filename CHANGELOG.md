@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.88-research — 2026-12-19
+
+Home map toggle: OpenStreetMap or Google Maps mini-app with small
+weather/music/clock cards in a strip under the map. Shizuku checked
+first; without it Home stays OpenStreetMap and Nav uses web GNav.
+New Apps tile: YouTube app (ReVanced) mini-app, hint if not installed.
+
 ## 0.42.0.87-research — 2026-12-19
 
 Google Maps mini-app replaces GNav, with the left menu visible.

@@ -18,6 +18,11 @@ import rikka.shizuku.Shizuku
  */
 object MiniApp {
     const val GOOGLE_MAPS = "com.google.android.apps.maps"
+    const val REVANCED_YOUTUBE = "app.revanced.android.youtube"
+
+    fun isInstalled(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0); true
+    } catch (_: Exception) { false }
     const val WIDTH = 1920
     const val HEIGHT = 960
 
@@ -126,6 +131,7 @@ class MiniAppSurfaceView(
     private var displayH = MiniApp.HEIGHT
     private var downTime = 0L
     private var wanted = false
+    private var pkg = MiniApp.GOOGLE_MAPS
 
     init {
         visibility = GONE
@@ -150,8 +156,10 @@ class MiniAppSurfaceView(
         }
     }
 
-    /** Show Maps at [w]x[h] design px; starts the host when the surface is ready. */
-    fun open(w: Int, h: Int) {
+    /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
+    fun open(pkg: String, w: Int, h: Int) {
+        if (pkg != this.pkg && host != null) stopHost()
+        this.pkg = pkg
         displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
         holder.setFixedSize(displayW, displayH)
         wanted = true
@@ -168,9 +176,9 @@ class MiniAppSurfaceView(
 
     private fun startHost(surface: android.view.Surface) {
         if (host != null) return
-        onStatus("Opening Google Maps…")
-        val h = MiniAppHost(context, surface, MiniApp.GOOGLE_MAPS, displayW, displayH) { id, error ->
-            if (error != null || id < 0) onStatus(error ?: "Maps could not open")
+        onStatus("Opening app…")
+        val h = MiniAppHost(context, surface, pkg, displayW, displayH) { id, error ->
+            if (error != null || id < 0) onStatus(error ?: "App could not open")
             else { displayId = id; onStatus("") }
         }
         host = h
