@@ -1,69 +1,28 @@
 # Changes
 
-## 0.42.0.109-research — 2026-12-20
-
-Bank mode is automatic: ON by default (debugging/developer options
-off, so ABA Mobile sees a clean phone while the already-running
-Shizuku stays alive), OFF automatically when the car connects
-(wireless debugging back on, USB stays off), and back ON when the
-car disconnects, after sharing surfaces close. A manual tap is a
-dynamic override that holds until the next car connect/disconnect.
-Bank state is read back from real settings and writes are verified.
-
-## 0.42.0.108-research — 2026-12-20
-
-Shizuku sound A/V sync: audio PTS is shifted 150 ms earlier to
-compensate capture-path age (sink buffer, mix, pipe) that read-time
-stamping ignored, and the sink buffer returns to max(min, 8192)
-instead of double. Build 107 car test: sound worked with no share
-ask, small sync offset reported; connection drops were receiver
-network loss, not an app crash. Sync offset needs car tuning. Mini-app keep-awake no longer pokes
-the power manager every second (that woke the locked phone
-screen); a partial wake lock keeps CPU/process alive while the
-phone screen sleeps and the mini-app keeps running. Keep-alive is
-granted only to car-connected mini-apps (not phone previews) and
-is released on disconnect/close, including close-during-create.
-
-## 0.42.0.107-research — 2026-12-20
-
-Shizuku sound: verify startRecording() actually entered the recording
-state (new -7 failure with diagnostics instead of a bare AUDIO_IN_FIN),
-writer thread records sink read errors, pipe EOF is enriched with the
-service error, and closing a capture no longer races its own EOF into
-a spurious failure. Diagnostics export carries the last Shizuku sound
-error. Static patch, not yet hardware-verified.
-
-## 0.42.0.106-research — 2026-12-20
-
-Shizuku sound sink now presents shell attribution (build 105 identity
-swap was a no-op); distinct Shizuku service tags for sound/mini-app/
-Bank mode; Bank-mode bind unbinds; sound-test failure message is no
-longer overwritten; pipe fd no longer leaked on failed starts.
-Static patch, not yet hardware-verified.
-
 ## 0.42.0.105-research — 2026-12-20
 
-Sound shell identity attribution fix.
+Shizuku sound identity attempt; hide OSM map behind Google/GNav (no OSM strip below Google). Sound test still fails on Samsung Android 17 — known issue, use share-screen sound.
 
 ## 0.42.0.104-research — 2026-12-20
 
-Stealth (renamed) Shizuku support.
+Recognize renamed Shizuku manager (binder-first status); Test Shizuku sound button (5s, frames or exact error, no car needed).
 
 ## 0.42.0.103-research — 2026-12-20
 
-Sound RECORD_AUDIO grant, mini-app size-change recreate.
+Mini-app display recreated when size changes (fixes Google crush, touch offset, GNav black box); RECORD_AUDIO grants before Shizuku sound start.
 
 ## 0.42.0.102-research — 2026-12-20
 
-Locked-phone mini-app wake fix.
+Keep-awake wake arguments corrected (reason/display order), re-wake when display sleeps, 1s loop. Locked-phone test pending.
 
 ## 0.42.0.101-research — 2026-12-20
 
-Bank mode button, Shizuku sound shell context.
+Bank mode button in Advanced options: debugging off for bank apps, tap again to restore wireless debugging (USB stays off) and open Shizuku. README apps-needed table with links.
 
 ## 0.42.0.100-research — 2026-12-20
 
-Fix Shizuku sound start (addMixRule), exact error in diagnostics.
+Shizuku sound: correct addMixRule API (was addRule, never existed), target mix role, static policy registration, exact start error in diagnostics. README features/apps updated.
 
 ## 0.42.0.99-research — 2026-12-19
 
