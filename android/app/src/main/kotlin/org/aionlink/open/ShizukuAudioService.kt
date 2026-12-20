@@ -1,6 +1,9 @@
 package org.aionlink.open
 
+import android.annotation.SuppressLint
+import android.content.AttributionSource
 import android.content.Context
+import android.content.ContextWrapper
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -9,12 +12,13 @@ import android.app.ActivityOptions
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Surface
-import java.io.FileOutputStream
 
 /**
  * Build 80: runs inside the Shizuku user-service process (shell uid).
@@ -30,7 +34,9 @@ import java.io.FileOutputStream
  * those apps, whatever usage they play with.
  *
  * Error codes returned to the app: -1 no context, -2 policy class
- * missing, -3 register refused, -4 sink not initialised, -5 other.
+ * missing, -3 register refused, -4 sink not initialised, -5 other,
+ * -6 shell-identity/sink creation failed (build 106; lastError()
+ * carries uid/attribution/shell-context/grant diagnostics).
  * The app falls back to share-screen capture on any of them.
  */
 class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.Stub() {
@@ -45,55 +51,156 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastErr = ""
     override fun lastError(): String = lastErr
     override fun prepareBankMode(pkg: String?): String {
-        if (pkg.isNullOrBlank()) return "bad pkg"
-        return try {
-            for (cmd in listOf(
-                arrayOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
-                arrayOf("cmd", "appops", "set", pkg, "RECORD_AUDIO", "allow"),
-                arrayOf("cmd", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"))) {
-                val p = Runtime.getRuntime().exec(cmd); p.waitFor()
-            }
-            "ok"
-        } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
+        // Build 106: only ever grant our own package, and report the
+        // grant exit codes instead of an unconditional "ok".
+        if (pkg.isNullOrBlank() || pkg != context?.packageName) return "bad pkg"
+        val codes = listOf(
+            arrayOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
+            arrayOf("cmd", "appops", "set", pkg, "RECORD_AUDIO", "allow"),
+            arrayOf("cmd", "appops", "set", SHELL_PACKAGE, "RECORD_AUDIO", "allow"))
+            .map { runCommand(it) }
+        return if (codes.all { it == 0 }) "ok g=${codes.joinToString(",")}"
+        else "grants failed g=${codes.joinToString(",")}"
     }
 
-    private fun installShellIdentity(): () -> Unit {
-        return try {
-            val atClass = Class.forName("android.app.ActivityThread")
-            val at = atClass.getMethod("currentActivityThread").invoke(null) ?: return {}
-            val boundField = atClass.getDeclaredField("mBoundApplication").apply { isAccessible = true }
-            val bound = boundField.get(at) ?: return {}
-            val appInfoField: java.lang.reflect.Field = bound.javaClass.getField("appInfo")
-            val oldInfo = appInfoField.get(bound) as android.content.pm.ApplicationInfo
-            val shellInfo = android.content.pm.ApplicationInfo(oldInfo).apply {
-                packageName = "com.android.shell"; uid = android.os.Process.myUid()
-            }
-            appInfoField.set(bound, shellInfo)
-            val restore: () -> Unit = { try { appInfoField.set(bound, oldInfo) } catch (_: Exception) { } }
-            restore
-        } catch (e: Exception) {
-            lastErr = "identity ${e.javaClass.simpleName}: ${e.message}"
-            val noop: () -> Unit = {}
-            noop
+    /** Exit code of [cmd], or -1 if it could not be run at all. */
+    private fun runCommand(cmd: Array<String>): Int =
+        try { Runtime.getRuntime().exec(cmd).waitFor() } catch (_: Exception) { -1 }
+
+    private fun closeQuietly(fd: ParcelFileDescriptor?) {
+        try { fd?.close() } catch (_: Exception) { }
+    }
+
+    /**
+     * Build 106: the identity the sink AudioRecord must present.
+     *
+     * Build 105 tried to swap ActivityThread.mBoundApplication.appInfo,
+     * but that is a silent no-op here: a Shizuku user-service process
+     * is started via app_process and never calls bindApplication(), so
+     * mBoundApplication is null (and AppBindData.appInfo is
+     * package-private, so getField() would have thrown anyway). Even
+     * populated, it would not change the attribution AudioRecord
+     * reads: the context-free AudioRecord constructor used by
+     * AudioPolicy.createAudioRecordSink() presents
+     * AttributionSource.myAttributionSource(), i.e. the Application's
+     * cached attribution -- shell uid + app package, which Android 16
+     * rejects at native init ("Failed to build AudioRecord").
+     *
+     * So build the sink ourselves (same attributes/format/buffer
+     * AudioPolicy.createAudioRecordSink() would use) and pass this
+     * context to AudioRecord.Builder.setContext(): AOSP documents
+     * that the builder pulls the AttributionSource from that context,
+     * and scrcpy's FakeContext presents exactly this pair
+     * (Process.SHELL_UID / "com.android.shell"; its brief Android 16
+     * change to the literal "shell" was reverted because it broke
+     * 16 beta 4+, so the real package name is correct here).
+     */
+    // AttributionSource / Builder.setContext are API 31+; createSink()
+    // only instantiates this on API 31+ (legacy path below that).
+    @SuppressLint("NewApi")
+    private class ShellContext(base: Context) : ContextWrapper(base) {
+        override fun getPackageName(): String = SHELL_PACKAGE
+        override fun getOpPackageName(): String = SHELL_PACKAGE
+        override fun getApplicationContext(): Context = this
+        override fun getAttributionSource(): AttributionSource =
+            AttributionSource.Builder(Process.myUid())
+                .setPackageName(SHELL_PACKAGE)
+                .build()
+    }
+
+    private fun invokeHidden(target: Any, name: String, types: Array<Class<*>>, vararg args: Any?) {
+        target.javaClass.getMethod(name, *types).invoke(target, *args)
+    }
+
+    /**
+     * Create the loopback sink for [mix]. Returns the record plus a
+     * short attribution diagnostic. Throws on any failure -- there is
+     * deliberately no silent fallback to the identity that failed in
+     * build 105.
+     */
+    @SuppressLint("NewApi") // guarded by the SDK_INT check inside
+    private fun createSink(
+        policy: Any, mix: Any, format: AudioFormat, shellBase: Context,
+    ): Pair<AudioRecord, String> {
+        if (Build.VERSION.SDK_INT < 31) {
+            // AudioRecord.Builder.setContext / AttributionSource are
+            // API 31+; older Android does not apply the Android 16
+            // attribution check, so the framework sink is kept there.
+            val token = android.os.Binder.clearCallingIdentity()
+            val sink = try {
+                policy.javaClass.getMethod("createAudioRecordSink", mix.javaClass)
+                    .invoke(policy, mix) as? AudioRecord
+            } finally { android.os.Binder.restoreCallingIdentity(token) }
+                ?: throw IllegalStateException("sink null (legacy path)")
+            return sink to "attr=legacy"
         }
+        val shell = ShellContext(shellBase)
+        val attr = shell.attributionSource
+        if (attr.uid != Process.myUid() || attr.packageName != SHELL_PACKAGE)
+            throw IllegalStateException(
+                "identity not installed: attr=${attr.uid}/${attr.packageName}")
+        val registration = mix.javaClass.getMethod("getRegistration").invoke(mix) as? String
+        if (registration.isNullOrBlank())
+            throw IllegalStateException("mix registration missing")
+        // Exactly what AudioPolicy.createAudioRecordSink() builds:
+        // REMOTE_SUBMIX internal preset, "addr=<registration>" tag,
+        // SUBMIX_FIXED_VOLUME ("fixedVolume") tag. setInternalCapture-
+        // Preset/addTag/setAudioAttributes are hidden/SystemApi, hence
+        // reflection (same as the AudioPolicy classes above).
+        val attrsBuilder = AudioAttributes.Builder()
+        invokeHidden(attrsBuilder, "setInternalCapturePreset",
+            arrayOf(Int::class.javaPrimitiveType!!), REMOTE_SUBMIX)
+        invokeHidden(attrsBuilder, "addTag", arrayOf(String::class.java), "addr=$registration")
+        invokeHidden(attrsBuilder, "addTag", arrayOf(String::class.java), "fixedVolume")
+        val buffer = AudioRecord.getMinBufferSize(
+            AacPump.SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO,
+            AudioFormat.ENCODING_PCM_16BIT)
+        if (buffer <= 0) throw IllegalStateException("min buffer $buffer")
+        val builder = AudioRecord.Builder()
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(buffer)
+            .setContext(shell)
+        invokeHidden(builder, "setAudioAttributes",
+            arrayOf(AudioAttributes::class.java), attrsBuilder.build())
+        // AudioPolicy checks MODIFY_AUDIO_ROUTING against the binder
+        // caller; clear it so the check sees this shell process.
+        val token = android.os.Binder.clearCallingIdentity()
+        val sink = try { builder.build() }
+            finally { android.os.Binder.restoreCallingIdentity(token) }
+        return sink to "attr=${attr.uid}/${attr.packageName}"
     }
 
+    @Synchronized
     override fun start(uids: IntArray?, writeEnd: ParcelFileDescriptor?): Int {
         stop()
-        val ctx = context ?: return -1
-        if (writeEnd == null) return -5
+        lastErr = ""
+        var diag = "uid=${Process.myUid()} sdk=${Build.VERSION.SDK_INT}"
+        // Every failure path closes writeEnd exactly once; on success
+        // the writer thread owns it (AutoCloseOutputStream).
+        fun fail(code: Int, message: String): Int {
+            lastErr = "$message | $diag"
+            stop()
+            closeQuietly(writeEnd)
+            return code
+        }
+        val ctx = context ?: return fail(-1, "no context")
+        if (writeEnd == null) return fail(-5, "no pipe")
         return try {
             // Build 103 root cause: sink AudioRecord init needs RECORD_AUDIO
             // appop for shell+app attribution (centuryplay setup step).
-            for (cmd in listOf(
-                arrayOf("cmd", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"),
+            // Build 106: exit codes go into the diagnostic (g=...).
+            val grants = listOf(
+                arrayOf("cmd", "appops", "set", SHELL_PACKAGE, "RECORD_AUDIO", "allow"),
                 arrayOf("cmd", "appops", "set", ctx.packageName, "RECORD_AUDIO", "allow"),
-                arrayOf("pm", "grant", ctx.packageName, "android.permission.RECORD_AUDIO"))) {
-                try { Runtime.getRuntime().exec(cmd).waitFor() } catch (_: Exception) { }
-            }
-            val ruleBuilderClass = hiddenClass("AudioMixingRule\$Builder") ?: return -2
-            val mixBuilderClass = hiddenClass("AudioMix\$Builder") ?: return -2
-            val policyBuilderClass = hiddenClass("AudioPolicy\$Builder") ?: return -2
+                arrayOf("pm", "grant", ctx.packageName, "android.permission.RECORD_AUDIO"))
+                .map { runCommand(it) }
+            diag += " g=${grants.joinToString(",")}"
+            val ruleBuilderClass = hiddenClass("AudioMixingRule\$Builder")
+                ?: return fail(-2, "AudioMixingRule class missing")
+            val mixBuilderClass = hiddenClass("AudioMix\$Builder")
+                ?: return fail(-2, "AudioMix class missing")
+            val policyBuilderClass = hiddenClass("AudioPolicy\$Builder")
+                ?: return fail(-2, "AudioPolicy class missing")
             val ruleBuilder = ruleBuilderClass.getDeclaredConstructor().newInstance()
             // Build 100: addMixRule(int,Object) is the real API;
             // addRule(Object,int) never existed -> -5 every time.
@@ -122,8 +229,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
                 .invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK)
             val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
-            val shellCtx = try { ctx.createPackageContext("com.android.shell", 0) } catch (_: Exception) { ctx }
-            val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellCtx)
+            // No silent identity fallback: if the shell package context
+            // cannot be created, ShellContext still presents the shell
+            // attribution over the app context, and shellCtx=fail is
+            // recorded in the diagnostic either way.
+            var shellCtxOk = true
+            val shellBase = try { ctx.createPackageContext(SHELL_PACKAGE, 0) }
+                catch (_: Exception) { shellCtxOk = false; ctx }
+            diag += " shellCtx=${if (shellCtxOk) "ok" else "fail"}"
+            val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellBase)
             policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
             val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
             val result = try {
@@ -134,25 +248,26 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 AudioManager::class.java.getMethod("registerAudioPolicy", built.javaClass)
                     .invoke(audioManager, built) as Int
             }
-            if (result != 0) return -3
+            if (result != 0) return fail(-3, "registerAudioPolicy=$result")
             policy = built
-            // Build 105: sink attribution = process op-package; Android 16+
-            // rejects shell uid + app package. Install shell identity.
-            val restoreIdentity = installShellIdentity()
-            val token = android.os.Binder.clearCallingIdentity()
-            val sink = try {
-                built.javaClass.getMethod("createAudioRecordSink", mix.javaClass)
-                    .invoke(built, mix) as? AudioRecord
-            } finally {
-                android.os.Binder.restoreCallingIdentity(token)
-                restoreIdentity()
+            // Build 106: sink with shell attribution (see ShellContext).
+            // Any failure here is -6 with diagnostics, never a silent
+            // retry wearing the app package that Android 16 rejects.
+            val (sink, attrDiag) = try {
+                createSink(built, mix, format, shellBase)
+            } catch (e: Exception) {
+                val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+                return fail(-6, "sink ${cause.javaClass.simpleName}: ${cause.message}")
             }
-                ?: return -4.also { lastErr = "sink null"; stop() }
-            if (sink.state != AudioRecord.STATE_INITIALIZED) { sink.release(); stop(); return -4 }
+            diag += " $attrDiag"
+            if (sink.state != AudioRecord.STATE_INITIALIZED) {
+                sink.release()
+                return fail(-4, "sink uninitialized")
+            }
             record = sink
             sink.startRecording()
             running = true
-            val out = FileOutputStream(writeEnd.fileDescriptor)
+            val out = ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)
             writer = Thread({
                 val chunk = ByteArray(4096)
                 try {
@@ -164,16 +279,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 } catch (_: Exception) {
                     // Pipe closed by the app or sink stopped: session over.
                 } finally {
+                    // Single owner: closing the stream closes writeEnd.
                     try { out.close() } catch (_: Exception) { }
-                    try { writeEnd.close() } catch (_: Exception) { }
                 }
             }, "AionLink-shizuku-audio").apply { isDaemon = true; start() }
             0
         } catch (e: Exception) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            lastErr = "${cause.javaClass.simpleName}: ${cause.message}"
-            stop()
-            -5
+            fail(-5, "${cause.javaClass.simpleName}: ${cause.message}")
         }
     }
 
@@ -344,6 +457,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         miniDisplay = null
     }
 
+    @Synchronized
     override fun stop() {
         running = false
         record?.let { try { it.stop() } catch (_: Exception) { }; it.release() }
@@ -374,6 +488,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
 
     private companion object {
+        const val SHELL_PACKAGE = "com.android.shell"
+        // MediaRecorder.AudioSource.REMOTE_SUBMIX (literal: the constant
+        // is not present in every SDK stub this compiles against).
+        const val REMOTE_SUBMIX = 8
         // AudioMixingRule constants (hidden API, verified in AOSP source).
         const val RULE_MATCH_ATTRIBUTE_USAGE = 0x1
         const val RULE_MATCH_UID = 0x1 shl 2

@@ -92,12 +92,11 @@ class MiniAppHost(
     }
 
     fun start() {
-        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-            .daemon(false)
-            .processNameSuffix("audio")
-            .debuggable(false)
-            .version(105)
-        Shizuku.bindUserService(args, connection)
+        // Own tag/process (build 106): closing sound can no longer
+        // kill the mini-app display, and vice versa.
+        Shizuku.bindUserService(
+            ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
+            connection)
     }
 
     override fun close() {
@@ -107,8 +106,7 @@ class MiniAppHost(
         service = null
         try {
             Shizuku.unbindUserService(
-                Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-                    .daemon(false).processNameSuffix("audio").debuggable(false).version(105),
+                ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
                 connection, true)
         } catch (_: Exception) { }
     }

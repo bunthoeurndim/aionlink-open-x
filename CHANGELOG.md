@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.106-research — 2026-12-20
+
+Shizuku sound sink now presents shell attribution (build 105 identity
+swap was a no-op); distinct Shizuku service tags for sound/mini-app/
+Bank mode; Bank-mode bind unbinds; sound-test failure message is no
+longer overwritten; pipe fd no longer leaked on failed starts.
+Static patch, not yet hardware-verified.
+
 ## 0.42.0.105-research — 2026-12-20
 
 Sound shell identity attribution fix.

@@ -21,6 +21,25 @@ object ShizukuAudio {
     const val PACKAGE = "moe.shizuku.privileged.api"
     const val PERMISSION_REQUEST_CODE = 80
 
+    /**
+     * Build 106: one version literal for every bind (bump with
+     * versionCode), and a distinct tag per role. Shizuku identifies a
+     * user service by tag (default: class name), so before this the
+     * sound capture, mini-app and Bank-mode binds all shared ONE
+     * service process and any close() with remove=true killed the
+     * others. With distinct tags each role owns its process and
+     * remove=true only destroys its own.
+     */
+    const val SERVICE_VERSION = 106
+    const val TAG_AUDIO = "aionlink-audio"
+    const val TAG_MINIAPP = "aionlink-miniapp"
+    const val TAG_BANK = "aionlink-bank"
+
+    fun userServiceArgs(context: Context, tag: String, suffix: String): Shizuku.UserServiceArgs =
+        Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
+            .daemon(false).tag(tag).processNameSuffix(suffix)
+            .debuggable(false).version(SERVICE_VERSION)
+
     fun managerPackage(context: Context): String? {
         try { context.packageManager.getPackageInfo(PACKAGE, 0); return PACKAGE }
         catch (_: PackageManager.NameNotFoundException) { }
@@ -45,22 +64,27 @@ object ShizukuAudio {
 
     /** Build 101: one-time grant for Bank mode via the user service. */
     fun prepareBankMode(context: Context, onResult: (String) -> Unit) {
-        val conn = object : ServiceConnection {
+        // Build 106: fire once, and unbind afterwards. The bank role
+        // has its own tag/process now, so remove=true cannot kill a
+        // live sound or mini-app session (build 105 deleted the unbind
+        // entirely, leaking a connection on every Bank-mode tap).
+        var done = false
+        fun finish(result: String) { if (!done) { done = true; onResult(result) } }
+        val args = userServiceArgs(context, TAG_BANK, "bank")
+        lateinit var conn: ServiceConnection
+        conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val result = try {
                     IShizukuAudioService.Stub.asInterface(binder).prepareBankMode(context.packageName)
                 } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
-                onResult(result)
+                try { Shizuku.unbindUserService(args, conn, true) } catch (_: Exception) { }
+                finish(result)
             }
             override fun onServiceDisconnected(name: ComponentName?) { }
         }
-        try { Shizuku.bindUserService(userServiceArgs(context), conn) }
-        catch (e: Exception) { onResult("${e.javaClass.simpleName}: ${e.message}") }
+        try { Shizuku.bindUserService(args, conn) }
+        catch (e: Exception) { finish("${e.javaClass.simpleName}: ${e.message}") }
     }
-
-    fun userServiceArgs(context: Context): Shizuku.UserServiceArgs =
-        Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-            .daemon(false).processNameSuffix("shizuku-audio").debuggable(false).version(105)
 
     /** Ask Shizuku for the one-time grant; [onResult] runs on the main thread. */
     fun requestPermission(onResult: (Boolean) -> Unit) {
@@ -136,12 +160,9 @@ class ShizukuAudioCapture(
     }
 
     fun start() {
-        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-            .daemon(false)
-            .processNameSuffix("audio")
-            .debuggable(false)
-            .version(105)
-        Shizuku.bindUserService(args, connection)
+        Shizuku.bindUserService(
+            ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_AUDIO, "audio"),
+            connection)
     }
 
     override fun close() {
@@ -152,9 +173,9 @@ class ShizukuAudioCapture(
         pump?.close(); pump = null
         try { readEnd?.close() } catch (_: Exception) { }
         readEnd = null
+        // remove=true destroys only the audio-tagged process (build 106).
         try { Shizuku.unbindUserService(
-            Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-                .daemon(false).processNameSuffix("audio").debuggable(false).version(105),
+            ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_AUDIO, "audio"),
             connection, true) } catch (_: Exception) { }
     }
 }

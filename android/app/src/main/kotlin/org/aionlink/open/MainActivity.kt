@@ -1704,23 +1704,38 @@ class MainActivity : ComponentActivity() {
                      else "Sound via Shizuku: OFF (share-screen ask, as today)")
             }
             var soundTest by remember { mutableStateOf("") }
+            var soundTestRunning by remember { mutableStateOf(false) }
             OutlinedButton(onClick = {
+                // Build 106: branch on ok first. Before, a real failure
+                // (onError, then onStarted(false)) fell into the success
+                // branch and the detailed FAILED message was overwritten
+                // 5 s later with "started, 0 frames".
+                soundTestRunning = true
                 soundTest = "Testing… play music now"
                 var frames = 0
                 lateinit var cap: ShizukuAudioCapture
                 cap = ShizukuAudioCapture(context, intArrayOf(),
                     { _, _ -> frames++ },
-                    { err -> soundTest = "Sound test FAILED: $err" },
+                    { err ->
+                        soundTest = "Sound test FAILED: $err"
+                        soundTestRunning = false
+                    },
                     onStarted = { ok ->
-                        if (!ok && !soundTest.startsWith("Sound test FAILED:")) soundTest = "Sound test FAILED to start"
-                        else android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (!ok) {
+                            if (!soundTest.startsWith("Sound test FAILED:"))
+                                soundTest = "Sound test FAILED to start"
+                            soundTestRunning = false
+                        } else android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             cap.close()
-                            soundTest = if (frames > 0) "Sound test OK: $frames frames captured"
-                                else "Sound test: started, 0 frames (play music and retry)"
+                            soundTestRunning = false
+                            if (!soundTest.startsWith("Sound test FAILED:"))
+                                soundTest = if (frames > 0) "Sound test OK: $frames frames captured"
+                                    else "Sound test: started, 0 frames (play music and retry)"
                         }, 5000)
                     })
                 cap.start()
-            }, enabled = shizukuStatus == ShizukuStatus.READY, modifier = Modifier.fillMaxWidth()) {
+            }, enabled = shizukuStatus == ShizukuStatus.READY && !soundTestRunning,
+                modifier = Modifier.fillMaxWidth()) {
                 Text(if (soundTest.isEmpty()) "Test Shizuku sound (no car needed)" else soundTest)
             }
             var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
