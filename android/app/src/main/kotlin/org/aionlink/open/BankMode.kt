@@ -7,12 +7,13 @@ import android.provider.Settings
 /**
  * Bank mode — debugging off so bank apps open, back on for Shizuku.
  *
- * Build 110 correction: Bank mode ON must NOT turn wireless
- * debugging off — doing so stops the ADB daemon and kills the
- * running Shizuku server (owner-verified on Build 109). Bank ON
- * is developer options + USB debugging off, wireless debugging
- * ON, nothing being shared; ABA Mobile allows that state
- * (owner-verified 2026-12-21). Build 109 (owner's design):
+ * Build 111 (owner-verified chain): ABA Mobile detects the
+ * running Shizuku server itself as "screen sharing" — it blocks
+ * with Shizuku running even when AionLink is force-stopped, and
+ * works once Shizuku stops. So Bank ON turns wireless debugging
+ * OFF, which stops Shizuku; car connect turns it back ON and
+ * Shizuku auto-starts (owner has Start on boot ON in Shizuku).
+ * Build 109 (owner's design):
  * Bank mode is ON by default. When the
  * car connects it turns OFF automatically (wireless debugging back
  * on for Shizuku; USB debugging stays off), and when the car
@@ -34,13 +35,13 @@ object BankMode {
         context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Bank ON: USB + developer options off, wireless debugging ON
-     *  (turning wireless off kills Shizuku). Read from real settings. */
+    /** Bank ON: USB + wireless debugging + developer options off.
+     *  Wireless off stops Shizuku, which ABA requires. */
     fun isOn(context: Context): Boolean {
         val r = context.contentResolver
         return try {
             Settings.Global.getInt(r, Settings.Global.ADB_ENABLED, 0) == 0 &&
-                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 1 &&
+                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 0 &&
                 Settings.Global.getInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0
         } catch (_: Exception) { false }
     }
@@ -51,9 +52,9 @@ object BankMode {
         return try {
             if (on) {
                 Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0)
-                // Wireless debugging stays ON: turning it off stops
-                // adbd and kills the running Shizuku server.
-                Settings.Global.putInt(r, "adb_wifi_enabled", 1)
+                // Wireless off stops adbd and the Shizuku server;
+                // ABA blocks while Shizuku runs, so this is required.
+                Settings.Global.putInt(r, "adb_wifi_enabled", 0)
                 Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
             } else {
                 Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)

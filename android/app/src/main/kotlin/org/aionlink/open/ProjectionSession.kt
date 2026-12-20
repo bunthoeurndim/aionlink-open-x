@@ -628,7 +628,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // Bank mode back ON automatically. Shizuku keeps running;
         // only debugging/developer options are hidden again.
         if (reason != null && BankMode.onCarDisconnected(context))
-            event("Bank mode ON (car disconnected): dev options off, wireless on, Shizuku keeps running")
+            event("Bank mode ON (car disconnected): debugging off, Shizuku stops, bank apps can open")
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.111-research — 2026-12-21
+
+Bank mode final form, owner-verified: ABA Mobile detects the
+running Shizuku server itself as screen sharing (blocks with
+Shizuku running even after AionLink force-stop; works once
+Shizuku stops). Bank ON therefore turns wireless debugging off,
+stopping Shizuku; car connect turns wireless debugging back on
+and Shizuku auto-starts (Start on boot ON). Automatic/manual
+dynamic control unchanged. Build 110's keep-wireless-on state
+kept Shizuku alive but ABA still blocked.
+
 ## 0.42.0.110-research — 2026-12-21
 
 Bank mode correction: ON no longer turns wireless debugging off
