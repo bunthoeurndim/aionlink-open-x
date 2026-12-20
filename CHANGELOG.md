@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.101-research — 2026-12-20
+
+Bank mode button, Shizuku sound shell context.
+
 ## 0.42.0.100-research — 2026-12-20
 
 Fix Shizuku sound start (addMixRule), exact error in diagnostics.

@@ -96,7 +96,7 @@ class MiniAppHost(
             .daemon(false)
             .processNameSuffix("audio")
             .debuggable(false)
-            .version(1)
+            .version(101)
         Shizuku.bindUserService(args, connection)
     }
 
@@ -108,7 +108,7 @@ class MiniAppHost(
         try {
             Shizuku.unbindUserService(
                 Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-                    .daemon(false).processNameSuffix("audio").debuggable(false).version(1),
+                    .daemon(false).processNameSuffix("audio").debuggable(false).version(101),
                 connection, true)
         } catch (_: Exception) { }
     }

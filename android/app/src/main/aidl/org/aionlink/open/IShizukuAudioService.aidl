@@ -25,4 +25,6 @@ interface IShizukuAudioService {
     void releaseMiniAppDisplay();
     /** Build 87: inject a real multi-touch event on the mini-app display. */
     void injectTouch(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
+    /** Build 101: grant WRITE_SECURE_SETTINGS + RECORD_AUDIO appop. */
+    String prepareBankMode(String pkg);
 }

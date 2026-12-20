@@ -44,6 +44,18 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var writer: Thread? = null
     @Volatile private var lastErr = ""
     override fun lastError(): String = lastErr
+    override fun prepareBankMode(pkg: String?): String {
+        if (pkg.isNullOrBlank()) return "bad pkg"
+        return try {
+            for (cmd in listOf(
+                arrayOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
+                arrayOf("cmd", "appops", "set", pkg, "RECORD_AUDIO", "allow"),
+                arrayOf("cmd", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"))) {
+                val p = Runtime.getRuntime().exec(cmd); p.waitFor()
+            }
+            "ok"
+        } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
+    }
 
     override fun start(uids: IntArray?, writeEnd: ParcelFileDescriptor?): Int {
         stop()
@@ -81,7 +93,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
                 .invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK)
             val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
-            val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(ctx)
+            val shellCtx = try { ctx.createPackageContext("com.android.shell", 0) } catch (_: Exception) { ctx }
+            val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellCtx)
             policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
             val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
             val result = try {

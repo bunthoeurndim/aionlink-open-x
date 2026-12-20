@@ -33,6 +33,26 @@ object ShizukuAudio {
 
     fun ready(context: Context): Boolean = status(context) == ShizukuStatus.READY
 
+    /** Build 101: one-time grant for Bank mode via the user service. */
+    fun prepareBankMode(context: Context, onResult: (String) -> Unit) {
+        val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                val result = try {
+                    IShizukuAudioService.Stub.asInterface(binder).prepareBankMode(context.packageName)
+                } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
+                try { Shizuku.unbindUserService(userServiceArgs(context), this, true) } catch (_: Exception) { }
+                onResult(result)
+            }
+            override fun onServiceDisconnected(name: ComponentName?) { }
+        }
+        try { Shizuku.bindUserService(userServiceArgs(context), conn) }
+        catch (e: Exception) { onResult("${e.javaClass.simpleName}: ${e.message}") }
+    }
+
+    fun userServiceArgs(context: Context): Shizuku.UserServiceArgs =
+        Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
+            .daemon(false).processNameSuffix("shizuku-audio").debuggable(false).version(101)
+
     /** Ask Shizuku for the one-time grant; [onResult] runs on the main thread. */
     fun requestPermission(onResult: (Boolean) -> Unit) {
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) { onResult(true); return }
@@ -111,7 +131,7 @@ class ShizukuAudioCapture(
             .daemon(false)
             .processNameSuffix("audio")
             .debuggable(false)
-            .version(1)
+            .version(101)
         Shizuku.bindUserService(args, connection)
     }
 
@@ -125,7 +145,7 @@ class ShizukuAudioCapture(
         readEnd = null
         try { Shizuku.unbindUserService(
             Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-                .daemon(false).processNameSuffix("audio").debuggable(false).version(1),
+                .daemon(false).processNameSuffix("audio").debuggable(false).version(101),
             connection, true) } catch (_: Exception) { }
     }
 }

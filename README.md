@@ -124,7 +124,7 @@ Download the latest APK from the [Releases page](https://github.com/bunthoeurndi
 Dashboard and Mirror modes need only AionLink. Mini-apps and Shizuku sound
 need Shizuku running and permission granted to AionLink. Note: some bank
 apps refuse to run while Shizuku is running ("screen sharing detected") —
-stop Shizuku for banking, start it again for the car.
+use AionLink's Bank mode button (Advanced options) before banking, then tap again and Start Shizuku for the car. The fork alone does not pass ABA Mobile, which blocks while Shizuku runs.
 
 1. **AionLink Open X** (`org.aionlink.open.lab`), built from this repository.
 2. **OpenHeadunit Lite** (`org.aionlink.headunit.lite`), built from the `main`

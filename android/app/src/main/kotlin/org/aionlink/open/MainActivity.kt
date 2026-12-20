@@ -1703,6 +1703,30 @@ class MainActivity : ComponentActivity() {
                 Text(if (shizukuSound) "Sound via Shizuku: ON (no share-screen ask for sound)"
                      else "Sound via Shizuku: OFF (share-screen ask, as today)")
             }
+            var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
+            OutlinedButton(onClick = {
+                if (bankMode) {
+                    if (BankMode.set(context, false)) {
+                        bankMode = false
+                        model.event("Bank mode OFF: wireless debugging on, USB stays off. Open Shizuku and tap Start.")
+                        try {
+                            val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.PACKAGE)
+                            if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) { }
+                    } else model.event("Bank mode: cannot write settings yet")
+                } else if (BankMode.canWrite(context)) {
+                    if (BankMode.set(context, true)) { bankMode = true; model.event("Bank mode ON: debugging off, bank apps can open. Mini-apps pause.") }
+                } else {
+                    ShizukuAudio.prepareBankMode(context) { result ->
+                        if (BankMode.canWrite(context) && BankMode.set(context, true)) {
+                            bankMode = true; model.event("Bank mode ON: debugging off, bank apps can open.")
+                        } else model.event("Bank mode setup failed: $result")
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (bankMode) "Bank mode: ON (debugging off) — tap to restore Shizuku"
+                     else "Bank mode: OFF — tap before opening bank app")
+            }
             if (shizukuSound) {
                 OutlinedButton(onClick = {
                     model.projection.quality.setShizukuSoundMode(
