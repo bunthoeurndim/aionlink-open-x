@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.102-research — 2026-12-20
+
+Locked-phone mini-app wake fix.
+
 ## 0.42.0.101-research — 2026-12-20
 
 Bank mode button, Shizuku sound shell context.

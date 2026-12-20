@@ -275,12 +275,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 while (keepAwake && gen == keepGen && miniDisplay != null) {
                     try {
                         val now = SystemClock.uptimeMillis()
-                        if (wake != null && first) {
-                            val a = arrayOfNulls<Any>(wake.parameterTypes.size); var ints=0
+                        // Build 102: wakeUpWithDisplayId(time, reason, details,
+                        // opPackage, displayId) — build 99 swapped reason/display.
+                        val state = try { miniDisplay?.display?.state ?: 1 } catch (_: Exception) { 1 }
+                        if (wake != null && (first || state != android.view.Display.STATE_ON)) {
+                            val a = arrayOfNulls<Any>(wake.parameterTypes.size); var ints=0; var strs=0
+                            val intTotal = wake.parameterTypes.count { it==Int::class.javaPrimitiveType }
                             wake.parameterTypes.forEachIndexed { i,t -> when {
-                                t==Int::class.javaPrimitiveType -> { a[i]=if(ints==0) displayId else 0; ints++ }
+                                t==Int::class.javaPrimitiveType -> { a[i]=if(ints==intTotal-1) displayId else 2; ints++ }
                                 t==Long::class.javaPrimitiveType -> a[i]=now
-                                t==String::class.java -> a[i]="AionLink" } }
+                                t==String::class.java -> { a[i]=if(strs==0) "AionLink" else "com.android.shell"; strs++ } } }
                             wake.invoke(pm, *a)
                         }
                         if (act != null) {
@@ -291,9 +295,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                                 t==Boolean::class.javaPrimitiveType -> a[i]=false } }
                             act.invoke(pm, *a)
                         }
-                    } catch (_: Exception) { }
+                    } catch (e: Exception) { if (first) lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
                     first = false
-                    Thread.sleep(4000)
+                    Thread.sleep(1000)
                 }
             } catch (_: Exception) { }
         }, "AionLink-keepawake").apply { isDaemon = true; start() }
