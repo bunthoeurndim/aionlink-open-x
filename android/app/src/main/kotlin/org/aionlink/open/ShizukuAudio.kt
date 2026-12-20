@@ -30,7 +30,7 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 111
+    const val SERVICE_VERSION = 112
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
@@ -55,6 +55,26 @@ object ShizukuAudio {
             context.packageManager.getInstalledPackages(0)
                 .firstOrNull { it.packageName.startsWith("$PACKAGE.") }?.packageName
         } catch (_: Exception) { null }
+    }
+
+    /**
+     * Build 112: ask Shizuku to start itself via its automation
+     * broadcast (<manager>.START -> ManualStartReceiver, exported
+     * for Tasker/MacroDroid). Start-on-boot does not restart
+     * Shizuku when wireless debugging toggles back on
+     * (owner-verified), so Bank OFF / car connect send this.
+     * Returns false when no manager package is found.
+     */
+    fun requestStart(context: Context): Boolean {
+        val pkg = managerPackage(context) ?: return false
+        if (Shizuku.pingBinder()) return true
+        return try {
+            context.sendBroadcast(
+                android.content.Intent("$pkg.START")
+                    .setComponent(ComponentName(pkg, "moe.shizuku.manager.receiver.ManualStartReceiver"))
+                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+            true
+        } catch (_: Exception) { false }
     }
 
     fun status(context: Context): ShizukuStatus {

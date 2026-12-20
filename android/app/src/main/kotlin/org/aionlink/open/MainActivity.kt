@@ -1751,7 +1751,8 @@ class MainActivity : ComponentActivity() {
                 if (bankMode) {
                     if (BankMode.setManual(context, false)) {
                         bankMode = false; bankManual = false
-                        model.event("Bank mode OFF (manual): wireless debugging on, USB stays off. Open Shizuku and tap Start.")
+                        model.event("Bank mode OFF (manual): wireless debugging on, USB stays off. Shizuku start requested; if it does not come up, tap Start in Shizuku.")
+                        ShizukuAudio.requestStart(context)
                         try {
                             val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.managerPackage(context) ?: ShizukuAudio.PACKAGE)
                             if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

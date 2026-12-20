@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.112-research — 2026-12-21
+
+AionLink now starts Shizuku itself: Bank OFF (manual) and car
+connect send Shizuku's automation START broadcast
+(ManualStartReceiver) after turning wireless debugging on.
+Start on boot does not restart Shizuku on a wireless-debugging
+toggle (owner-verified on build 111). Bank ON still stops
+Shizuku so ABA Mobile allows; manual dynamic override unchanged.
+
 ## 0.42.0.111-research — 2026-12-21
 
 Bank mode final form, owner-verified: ABA Mobile detects the
