@@ -63,15 +63,18 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val at = atClass.getMethod("currentActivityThread").invoke(null) ?: return {}
             val boundField = atClass.getDeclaredField("mBoundApplication").apply { isAccessible = true }
             val bound = boundField.get(at) ?: return {}
-            val appInfoField = bound.javaClass.getField("appInfo")
+            val appInfoField: java.lang.reflect.Field = bound.javaClass.getField("appInfo")
             val oldInfo = appInfoField.get(bound) as android.content.pm.ApplicationInfo
             val shellInfo = android.content.pm.ApplicationInfo(oldInfo).apply {
                 packageName = "com.android.shell"; uid = android.os.Process.myUid()
             }
             appInfoField.set(bound, shellInfo)
-            { try { appInfoField.set(bound, oldInfo) } catch (_: Exception) { } }
+            val restore: () -> Unit = { try { appInfoField.set(bound, oldInfo) } catch (_: Exception) { } }
+            restore
         } catch (e: Exception) {
-            lastErr = "identity ${e.javaClass.simpleName}: ${e.message}"; {}
+            lastErr = "identity ${e.javaClass.simpleName}: ${e.message}"
+            val noop: () -> Unit = {}
+            noop
         }
     }
 
