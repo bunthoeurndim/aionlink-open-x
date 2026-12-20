@@ -99,6 +99,10 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     /** Called on the AUTH thread before AuthConfirm, so all listeners exist when the receiver connects. */
     fun onAuthenticated(local: Inet4Address, sessionKey: ByteArray) {
         stop(null)
+        // Build 109: car connected -> Bank mode OFF automatically
+        // (wireless debugging on for Shizuku, USB stays off).
+        if (BankMode.onCarConnected(context)) event("Bank mode OFF (car connected): wireless debugging on")
+        else if (BankMode.canWrite(context)) event("Bank mode: could not turn off for car session")
         localAddress = local
         uibcKey = sessionKey.copyOf()
         touchWarned = false
@@ -620,6 +624,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // mode switch stops the stream but the session lives, and the next
         // PLAY still needs the grant.
         if (reason != null) ProjectionService.stop(context)
+        // Build 109: session really ended and sharing is stopped ->
+        // Bank mode back ON automatically. Shizuku keeps running;
+        // only debugging/developer options are hidden again.
+        if (reason != null && BankMode.onCarDisconnected(context))
+            event("Bank mode ON (car disconnected): debugging off, Shizuku keeps running")
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.

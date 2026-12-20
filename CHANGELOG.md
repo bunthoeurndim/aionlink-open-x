@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.109-research — 2026-12-20
+
+Bank mode is automatic: ON by default (debugging/developer options
+off, so ABA Mobile sees a clean phone while the already-running
+Shizuku stays alive), OFF automatically when the car connects
+(wireless debugging back on, USB stays off), and back ON when the
+car disconnects, after sharing surfaces close. A manual tap is a
+dynamic override that holds until the next car connect/disconnect.
+Bank state is read back from real settings and writes are verified.
+
 ## 0.42.0.108-research — 2026-12-20
 
 Shizuku sound A/V sync: audio PTS is shifted 150 ms earlier to

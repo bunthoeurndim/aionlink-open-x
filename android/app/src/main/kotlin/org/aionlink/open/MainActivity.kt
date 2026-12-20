@@ -1746,28 +1746,29 @@ class MainActivity : ComponentActivity() {
                 Text(if (soundTest.isEmpty()) "Test Shizuku sound (no car needed)" else soundTest)
             }
             var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
+            var bankManual by remember { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
-                    if (BankMode.set(context, false)) {
-                        bankMode = false
-                        model.event("Bank mode OFF: wireless debugging on, USB stays off. Open Shizuku and tap Start.")
+                    if (BankMode.setManual(context, false)) {
+                        bankMode = false; bankManual = false
+                        model.event("Bank mode OFF (manual): wireless debugging on, USB stays off. Open Shizuku and tap Start.")
                         try {
                             val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.managerPackage(context) ?: ShizukuAudio.PACKAGE)
                             if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Exception) { }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.set(context, true)) { bankMode = true; model.event("Bank mode ON: debugging off, bank apps can open. Mini-apps pause.") }
+                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
-                        if (BankMode.canWrite(context) && BankMode.set(context, true)) {
-                            bankMode = true; model.event("Bank mode ON: debugging off, bank apps can open.")
+                        if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
+                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, bank apps can open.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (bankMode) "Bank mode: ON (debugging off) — tap to restore Shizuku"
-                     else "Bank mode: OFF — tap before opening bank app")
+                Text((if (bankMode) "Bank mode: ON (debugging off)" else "Bank mode: OFF (wireless debugging on)") +
+                    (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             if (shizukuSound) {
                 OutlinedButton(onClick = {
