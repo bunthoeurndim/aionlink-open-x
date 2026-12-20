@@ -7,7 +7,13 @@ import android.provider.Settings
 /**
  * Bank mode — debugging off so bank apps open, back on for Shizuku.
  *
- * Build 109 (owner's design): Bank mode is ON by default. When the
+ * Build 110 correction: Bank mode ON must NOT turn wireless
+ * debugging off — doing so stops the ADB daemon and kills the
+ * running Shizuku server (owner-verified on Build 109). Bank ON
+ * is developer options + USB debugging off, wireless debugging
+ * ON, nothing being shared; ABA Mobile allows that state
+ * (owner-verified 2026-12-21). Build 109 (owner's design):
+ * Bank mode is ON by default. When the
  * car connects it turns OFF automatically (wireless debugging back
  * on for Shizuku; USB debugging stays off), and when the car
  * disconnects it turns back ON — after the session's sharing
@@ -28,12 +34,13 @@ object BankMode {
         context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** True only when USB + wireless debugging and developer options are all really off. */
+    /** Bank ON: USB + developer options off, wireless debugging ON
+     *  (turning wireless off kills Shizuku). Read from real settings. */
     fun isOn(context: Context): Boolean {
         val r = context.contentResolver
         return try {
             Settings.Global.getInt(r, Settings.Global.ADB_ENABLED, 0) == 0 &&
-                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 0 &&
+                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 1 &&
                 Settings.Global.getInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0
         } catch (_: Exception) { false }
     }
@@ -44,7 +51,9 @@ object BankMode {
         return try {
             if (on) {
                 Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0)
-                Settings.Global.putInt(r, "adb_wifi_enabled", 0)
+                // Wireless debugging stays ON: turning it off stops
+                // adbd and kills the running Shizuku server.
+                Settings.Global.putInt(r, "adb_wifi_enabled", 1)
                 Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
             } else {
                 Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)

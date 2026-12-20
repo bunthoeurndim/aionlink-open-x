@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.110-research — 2026-12-21
+
+Bank mode correction: ON no longer turns wireless debugging off
+(that stopped adbd and killed the running Shizuku — owner-verified
+on build 109). Bank ON is now developer options + USB debugging
+off, wireless debugging on, nothing shared; ABA Mobile allows
+that state (owner-verified). Automatic on/off and manual dynamic
+override unchanged.
+
 ## 0.42.0.109-research — 2026-12-20
 
 Bank mode is automatic: ON by default (debugging/developer options

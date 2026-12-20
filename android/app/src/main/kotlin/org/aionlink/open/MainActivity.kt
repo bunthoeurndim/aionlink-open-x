@@ -1758,16 +1758,16 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) { }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, bank apps can open.") }
+                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): developer options off, wireless debugging stays on, Shizuku keeps running.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
                         if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
-                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, bank apps can open.")
+                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): developer options off, wireless debugging stays on, Shizuku keeps running.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Bank mode: ON (debugging off)" else "Bank mode: OFF (wireless debugging on)") +
+                Text((if (bankMode) "Bank mode: ON (dev options off, Shizuku alive)" else "Bank mode: OFF") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             if (shizukuSound) {
