@@ -30,10 +30,17 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 106
+    const val SERVICE_VERSION = 107
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
+
+    /**
+     * Build 107: last Shizuku sound outcome (start failure, pipe EOF
+     * with the service's lastError(), or "none" after a clean start),
+     * so the diagnostics export identifies the failure by itself.
+     */
+    @Volatile var lastSoundError: String = "none recorded"
 
     fun userServiceArgs(context: Context, tag: String, suffix: String): Shizuku.UserServiceArgs =
         Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
@@ -118,6 +125,23 @@ class ShizukuAudioCapture(
 
     @Volatile private var closed = false
     private var service: IShizukuAudioService? = null
+
+    /**
+     * Build 107: report an error once, enriched with the service's
+     * lastError() (sink read code/state/bytes) when there is one, and
+     * never after close(). Before, closing the capture stopped the
+     * service first; the resulting pipe EOF raced pump.close() and
+     * could surface as a spurious AUDIO_IN_FIN failure -- including
+     * at the sound test's normal 5 s close.
+     */
+    private fun reportError(error: String) {
+        if (closed) return
+        val detail = try { service?.lastError().orEmpty() } catch (_: Exception) { "" }
+        val message = if (detail.isEmpty() || error.contains(detail)) error
+            else "$error $detail"
+        ShizukuAudio.lastSoundError = message
+        onError(message)
+    }
     private var pump: AacPump? = null
     private var readEnd: ParcelFileDescriptor? = null
 
@@ -131,7 +155,7 @@ class ShizukuAudioCapture(
                 readEnd = pipe[0]
                 val result = svc.start(uids, pipe[1])
                 pipe[1].close()
-                if (result != 0) { val detail = try { service?.lastError() } catch (_: Exception) { "" }; onError("SHIZUKU_START_$result $detail"); onStarted(false); close(); return }
+                if (result != 0) { reportError("SHIZUKU_START_$result"); onStarted(false); close(); return }
                 val input = FileInputStream(pipe[0].fileDescriptor)
                 pump = AacPump({ chunk, size ->
                     try {
@@ -144,10 +168,11 @@ class ShizukuAudioCapture(
                         }
                         total
                     } catch (_: Exception) { -1 }
-                }, onFrame, onError, onLevel, reduceClipping).also { it.start() }
+                }, onFrame, { err -> reportError(err) }, onLevel, reduceClipping).also { it.start() }
+                ShizukuAudio.lastSoundError = "none (started)"
                 onStarted(true)
             } catch (error: Exception) {
-                onError("SHIZUKU_${error.javaClass.simpleName}")
+                reportError("SHIZUKU_${error.javaClass.simpleName}")
                 onStarted(false)
                 close()
             }
@@ -155,7 +180,7 @@ class ShizukuAudioCapture(
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            if (!closed) onError("SHIZUKU_DISCONNECTED")
+            if (!closed) reportError("SHIZUKU_DISCONNECTED")
         }
     }
 
@@ -168,9 +193,11 @@ class ShizukuAudioCapture(
     override fun close() {
         if (closed) return
         closed = true
+        // Build 107: stop the pump before the service/pipe, so the
+        // EOF caused by our own stop is never reported as an error.
+        pump?.close(); pump = null
         try { service?.stop() } catch (_: Exception) { }
         service = null
-        pump?.close(); pump = null
         try { readEnd?.close() } catch (_: Exception) { }
         readEnd = null
         // remove=true destroys only the audio-tagged process (build 106).

@@ -36,7 +36,10 @@ import android.view.Surface
  * Error codes returned to the app: -1 no context, -2 policy class
  * missing, -3 register refused, -4 sink not initialised, -5 other,
  * -6 shell-identity/sink creation failed (build 106; lastError()
- * carries uid/attribution/shell-context/grant diagnostics).
+ * carries uid/attribution/shell-context/grant diagnostics),
+ * -7 sink created but startRecording() did not enter
+ * RECORDSTATE_RECORDING (build 107). After a successful start, a
+ * writer-thread sink.read() failure also lands in lastError().
  * The app falls back to share-screen capture on any of them.
  */
 class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.Stub() {
@@ -49,6 +52,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var record: AudioRecord? = null
     private var writer: Thread? = null
     @Volatile private var lastErr = ""
+    /** Diagnostics of the latest start(), reused by the writer thread. */
+    @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun prepareBankMode(pkg: String?): String {
         // Build 106: only ever grant our own package, and report the
@@ -152,10 +157,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             arrayOf(Int::class.javaPrimitiveType!!), REMOTE_SUBMIX)
         invokeHidden(attrsBuilder, "addTag", arrayOf(String::class.java), "addr=$registration")
         invokeHidden(attrsBuilder, "addTag", arrayOf(String::class.java), "fixedVolume")
-        val buffer = AudioRecord.getMinBufferSize(
+        val minBuffer = AudioRecord.getMinBufferSize(
             AacPump.SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO,
             AudioFormat.ENCODING_PCM_16BIT)
-        if (buffer <= 0) throw IllegalStateException("min buffer $buffer")
+        if (minBuffer <= 0) throw IllegalStateException("min buffer $minBuffer")
+        // Build 107: AOSP's sink uses the bare minimum; give the
+        // writer thread headroom against scheduling hiccups (the
+        // share-screen capture already uses max(min, 8192) * 2).
+        val buffer = maxOf(minBuffer, 8192) * 2
         val builder = AudioRecord.Builder()
             .setAudioFormat(format)
             .setBufferSizeInBytes(buffer)
@@ -265,19 +274,54 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 return fail(-4, "sink uninitialized")
             }
             record = sink
-            sink.startRecording()
+            // Build 107: startRecording() is void and can fail
+            // silently (appop/foreground denial leaves the record in
+            // RECORDSTATE_STOPPED; the first read() then returns
+            // ERROR_INVALID_OPERATION and build 106 reported that as
+            // a bare AUDIO_IN_FIN). Verify, retrying briefly like
+            // scrcpy does, and fail loud with diagnostics instead.
+            var recordingState = AudioRecord.RECORDSTATE_STOPPED
+            for (attempt in 0 until 5) {
+                sink.startRecording()
+                recordingState = sink.recordingState
+                if (recordingState == AudioRecord.RECORDSTATE_RECORDING) break
+                if (attempt < 4) Thread.sleep(100)
+            }
+            diag += " rec=$recordingState"
+            lastDiag = diag
+            if (recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                return fail(-7, "startRecording state=$recordingState")
+            }
             running = true
+            val startedAt = SystemClock.elapsedRealtime()
             val out = ParcelFileDescriptor.AutoCloseOutputStream(writeEnd)
             writer = Thread({
                 val chunk = ByteArray(4096)
+                var bytes = 0L
+                var chunks = 0L
                 try {
                     while (running) {
                         val count = sink.read(chunk, 0, chunk.size)
-                        if (count > 0) { out.write(chunk, 0, count); out.flush() }
-                        else if (count < 0) break
+                        if (count > 0) {
+                            bytes += count; chunks++
+                            out.write(chunk, 0, count); out.flush()
+                        } else if (count < 0) {
+                            // Build 107: never die silently. -3 is
+                            // ERROR_INVALID_OPERATION (not recording),
+                            // -6 ERROR_DEAD_OBJECT, -2 ERROR_BAD_VALUE.
+                            if (running) lastErr =
+                                "sink read=$count state=${sink.state} " +
+                                "rec=${sink.recordingState} bytes=$bytes " +
+                                "chunks=$chunks " +
+                                "afterMs=${SystemClock.elapsedRealtime() - startedAt} | $lastDiag"
+                            break
+                        } else Thread.sleep(5)
                     }
-                } catch (_: Exception) {
-                    // Pipe closed by the app or sink stopped: session over.
+                } catch (e: Exception) {
+                    if (running) lastErr =
+                        "sink ${e.javaClass.simpleName}: ${e.message} " +
+                        "bytes=$bytes chunks=$chunks " +
+                        "afterMs=${SystemClock.elapsedRealtime() - startedAt} | $lastDiag"
                 } finally {
                     // Single owner: closing the stream closes writeEnd.
                     try { out.close() } catch (_: Exception) { }

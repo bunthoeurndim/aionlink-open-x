@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.107-research — 2026-12-20
+
+Shizuku sound: verify startRecording() actually entered the recording
+state (new -7 failure with diagnostics instead of a bare AUDIO_IN_FIN),
+writer thread records sink read errors, pipe EOF is enriched with the
+service error, and closing a capture no longer races its own EOF into
+a spurious failure. Diagnostics export carries the last Shizuku sound
+error. Static patch, not yet hardware-verified.
+
 ## 0.42.0.106-research — 2026-12-20
 
 Shizuku sound sink now presents shell attribution (build 105 identity
