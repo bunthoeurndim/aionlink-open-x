@@ -46,6 +46,10 @@ class MiniAppHost(
     private val pkg: String,
     private val width: Int = MiniApp.WIDTH,
     private val height: Int = MiniApp.HEIGHT,
+    /** Build 108: true only when hosted for the connected car, so the
+     * keep-alive wake lock stops with the car session. Phone-side
+     * previews pass false and never hold it. */
+    private val keepAlive: Boolean = true,
     private val onResult: (Int, String?) -> Unit,
 ) : AutoCloseable {
 
@@ -60,9 +64,15 @@ class MiniAppHost(
             service = svc
             Thread {
                 val raw = try {
-                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg)
+                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
-                if (closed) return@Thread
+                if (closed) {
+                    // Build 108: closed while creating (e.g. car
+                    // disconnected) — release display + keep-alive
+                    // instead of leaking them until process death.
+                    try { svc.releaseMiniAppDisplay() } catch (_: Exception) { }
+                    return@Thread
+                }
                 val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
                 val reason = raw?.substringAfter('|', "")?.takeIf { it.isNotBlank() }
                 main.post {

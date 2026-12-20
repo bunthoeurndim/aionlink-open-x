@@ -278,7 +278,7 @@ class AppsPreviewActivity : ComponentActivity() {
                     val pkg = miniAppPkg ?: return
                     miniAppStatus?.text = "Opening Google Maps…"
                     miniAppStatus?.visibility = View.VISIBLE
-                    val host = MiniAppHost(this@AppsPreviewActivity, holder.surface, pkg) { displayId, error ->
+                    val host = MiniAppHost(this@AppsPreviewActivity, holder.surface, pkg, keepAlive = false) { displayId, error ->
                         if (error != null || displayId < 0) {
                             miniAppStatus?.text = error ?: "Maps could not open"
                             miniAppStatus?.visibility = View.VISIBLE

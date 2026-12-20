@@ -68,6 +68,12 @@ class AacPump(
     private val onLevel: (Int) -> Unit = {},
     /** Read on every chunk: when true the samples are attenuated before encoding. */
     private val reduceClipping: () -> Boolean = { false },
+    /**
+     * Build 108: added to every audio PTS. Capture paths whose samples
+     * are already old when read (Shizuku sink + pipe) pass a negative
+     * value so the car plays audio in step with video instead of late.
+     */
+    private val ptsOffsetUs: Long = 0,
 ) : AutoCloseable {
     companion object { const val SAMPLE_RATE = 48000; const val CHANNELS = 2; const val LEVEL_REPORT_MS = 5000L; const val CHUNK_BYTES = 4096
         /**
@@ -129,7 +135,7 @@ class AacPump(
                 val now = System.currentTimeMillis()
                 if (now - reportedAt >= LEVEL_REPORT_MS) { onLevel(peak * 100 / 32768); peak = 0; reportedAt = now }
                 // Timestamp of the first sample in this chunk, on the same monotonic clock as the video encoder.
-                val ptsUs = System.nanoTime() / 1000 - count * 1_000_000L / bytesPerSecond
+                val ptsUs = System.nanoTime() / 1000 - count * 1_000_000L / bytesPerSecond + ptsOffsetUs
                 var offset = 0
                 while (offset < count && running) {
                     val index = encoder.dequeueInputBuffer(20_000)

@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.108-research — 2026-12-20
+
+Shizuku sound A/V sync: audio PTS is shifted 150 ms earlier to
+compensate capture-path age (sink buffer, mix, pipe) that read-time
+stamping ignored, and the sink buffer returns to max(min, 8192)
+instead of double. Build 107 car test: sound worked with no share
+ask, small sync offset reported; connection drops were receiver
+network loss, not an app crash. Sync offset needs car tuning. Mini-app keep-awake no longer pokes
+the power manager every second (that woke the locked phone
+screen); a partial wake lock keeps CPU/process alive while the
+phone screen sleeps and the mini-app keeps running. Keep-alive is
+granted only to car-connected mini-apps (not phone previews) and
+is released on disconnect/close, including close-during-create.
+
 ## 0.42.0.107-research — 2026-12-20
 
 Shizuku sound: verify startRecording() actually entered the recording

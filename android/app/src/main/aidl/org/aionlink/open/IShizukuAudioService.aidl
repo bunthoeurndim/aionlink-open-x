@@ -21,7 +21,9 @@ interface IShizukuAudioService {
      * service may do this; a normal app is refused by Android.
      * Returns "displayId" on success, or "code|reason" on failure.
      */
-    String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg);
+    /** Build 108: keepAlive (partial wake lock, CPU only) is granted
+     * only for car-connected mini-apps, never for phone previews. */
+    String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg, boolean keepAlive);
     void releaseMiniAppDisplay();
     /** Build 87: inject a real multi-touch event on the mini-app display. */
     void injectTouch(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);

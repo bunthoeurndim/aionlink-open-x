@@ -30,7 +30,7 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 107
+    const val SERVICE_VERSION = 108
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
@@ -168,7 +168,12 @@ class ShizukuAudioCapture(
                         }
                         total
                     } catch (_: Exception) { -1 }
-                }, onFrame, { err -> reportError(err) }, onLevel, reduceClipping).also { it.start() }
+                }, onFrame, { err -> reportError(err) }, onLevel, reduceClipping,
+                    // Build 108: samples reach this pipe already aged by
+                    // the sink buffer, audio mix and pipe; stamp them
+                    // 150 ms earlier so car audio matches the picture
+                    // (build 107 car test: small offset, sound late).
+                    ptsOffsetUs = -150_000).also { it.start() }
                 ShizukuAudio.lastSoundError = "none (started)"
                 onStarted(true)
             } catch (error: Exception) {

@@ -14,6 +14,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
@@ -46,8 +47,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     @Volatile private var running = false
     private var miniDisplay: VirtualDisplay? = null
-    @Volatile private var keepAwake = false
-    @Volatile private var keepGen = 0
+    private var miniWakeLock: PowerManager.WakeLock? = null
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
@@ -161,10 +161,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             AacPump.SAMPLE_RATE, AudioFormat.CHANNEL_IN_STEREO,
             AudioFormat.ENCODING_PCM_16BIT)
         if (minBuffer <= 0) throw IllegalStateException("min buffer $minBuffer")
-        // Build 107: AOSP's sink uses the bare minimum; give the
-        // writer thread headroom against scheduling hiccups (the
-        // share-screen capture already uses max(min, 8192) * 2).
-        val buffer = maxOf(minBuffer, 8192) * 2
+        // Build 108: back to max(min, 8192) — build 107's doubled
+        // buffer (>=16 KB, ~85 ms of audio) aged samples and hurt
+        // A/V sync; the writer keeps up at this size (car-tested).
+        val buffer = maxOf(minBuffer, 8192)
         val builder = AudioRecord.Builder()
             .setAudioFormat(format)
             .setBufferSizeInBytes(buffer)
@@ -341,7 +341,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * (that refusal is what build 81 hit). Same flag set scrcpy's
      * new-display mode uses. Returns display id, or code|reason.
      */
-    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?): String {
+    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean): String {
         releaseMiniAppDisplay()
         val ctx = context ?: return "-1|no context"
         if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
@@ -364,7 +364,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         miniDisplay = display
         val displayId = display.display.displayId
-        startKeepAwake(displayId)
+        // Build 108: keep-alive only for car-connected mini-apps.
+        // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
+        // which releases the wake lock; previews never acquire it.
+        if (keepAlive) startKeepAwake()
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
             ?: run { releaseMiniAppDisplay(); return "-12|app not found" }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -448,55 +451,29 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (_: Exception) { }
     }
 
-    /** Build 99: phone lock must not sleep the mini display.
-     * IPowerManager.userActivity(displayId) every 4s from shell;
-     * phone stays locked, screen off, no keyguard bypass. */
-    private fun startKeepAwake(displayId: Int) {
-        keepAwake = true
-        val gen = ++keepGen
-        Thread({
-            try {
-                val sm = Class.forName("android.os.ServiceManager")
-                val binder = sm.getMethod("getService", String::class.java).invoke(null, "power")
-                val stub = Class.forName("android.os.IPowerManager\$Stub")
-                val pm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-                val wake = pm.javaClass.methods.firstOrNull { it.name == "wakeUpWithDisplayId" }
-                val act = pm.javaClass.methods.filter { it.name == "userActivity" }
-                    .maxByOrNull { it.parameterTypes.size }
-                var first = true
-                while (keepAwake && gen == keepGen && miniDisplay != null) {
-                    try {
-                        val now = SystemClock.uptimeMillis()
-                        // Build 102: wakeUpWithDisplayId(time, reason, details,
-                        // opPackage, displayId) — build 99 swapped reason/display.
-                        val state = try { miniDisplay?.display?.state ?: 1 } catch (_: Exception) { 1 }
-                        if (wake != null && (first || state != android.view.Display.STATE_ON)) {
-                            val a = arrayOfNulls<Any>(wake.parameterTypes.size); var ints=0; var strs=0
-                            val intTotal = wake.parameterTypes.count { it==Int::class.javaPrimitiveType }
-                            wake.parameterTypes.forEachIndexed { i,t -> when {
-                                t==Int::class.javaPrimitiveType -> { a[i]=if(ints==intTotal-1) displayId else 2; ints++ }
-                                t==Long::class.javaPrimitiveType -> a[i]=now
-                                t==String::class.java -> { a[i]=if(strs==0) "AionLink" else "com.android.shell"; strs++ } } }
-                            wake.invoke(pm, *a)
-                        }
-                        if (act != null) {
-                            val a = arrayOfNulls<Any>(act.parameterTypes.size); var ints=0
-                            act.parameterTypes.forEachIndexed { i,t -> when {
-                                t==Int::class.javaPrimitiveType -> { a[i]=when(ints){0->displayId;1->2;else->0}; ints++ }
-                                t==Long::class.javaPrimitiveType -> a[i]=now
-                                t==Boolean::class.javaPrimitiveType -> a[i]=false } }
-                            act.invoke(pm, *a)
-                        }
-                    } catch (e: Exception) { if (first) lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
-                    first = false
-                    Thread.sleep(1000)
-                }
-            } catch (_: Exception) { }
-        }, "AionLink-keepawake").apply { isDaemon = true; start() }
+    /**
+     * Build 108: keep the mini-app running while the phone is locked
+     * WITHOUT waking the phone screen. Builds 99-107 poked the power
+     * manager every second to keep the mini display awake; on the
+     * owner's phone that kept/woke the physical screen even when
+     * locked. A PARTIAL_WAKE_LOCK keeps only the CPU (and this
+     * process/sockets) alive; the virtual display already carries
+     * ALWAYS_UNLOCKED + OWN_DISPLAY_GROUP, so the mini-app keeps its
+     * own unlocked display while the phone screen sleeps. Bounded
+     * so a forgotten mini-app cannot drain the battery.
+     */
+    private fun startKeepAwake() {
+        try {
+            if (miniWakeLock == null) {
+                miniWakeLock = context?.getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
+                    ?.also { it.acquire(4 * 60 * 60 * 1000L) }
+            }
+        } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
     }
 
     override fun releaseMiniAppDisplay() {
-        keepAwake = false
+        miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         try { miniDisplay?.release() } catch (_: Exception) { }
         miniDisplay = null
     }
@@ -521,6 +498,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     /** Shizuku calls this (transaction 16777115) when the service must die. */
     fun destroy() {
+        releaseMiniAppDisplay()
         stop()
         System.exit(0)
     }
