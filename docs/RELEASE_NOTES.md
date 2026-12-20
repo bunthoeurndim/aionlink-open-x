@@ -53,15 +53,13 @@ do not leave an outdated "not verified" in a published note.>
 | 106 | 50631593747 | v0.42.0.106-research | AionLink Open X 0.42.0.106-research |
 | 107 | 50634124300 | v0.42.0.107-research | AionLink Open X 0.42.0.107-research |
 | 108 | 50644856230 | v0.42.0.108-research | AionLink Open X 0.42.0.108-research |
-| 109 | (fill from Actions) | v0.42.0.109-research | AionLink Open X 0.42.0.109-research |
+| 109 | 50649400358 | v0.42.0.109-research | AionLink Open X 0.42.0.109-research |
 
 Latest published release when this note was written:
-0.42.0.105-research. Before publishing 107, fix its changelog
-line "Static patch, not yet hardware-verified" — the owner's
-2026-12-20 on-device sound test passed (245 frames captured).
-Note the workflow reads `CHANGELOG.md` from current `main`, so
-edit the entry first, then publish; do not create a new build
-number just for a wording fix (use `[skip ci]` if needed).
+0.42.0.105-research. Changelog entries for 106-109 are written
+and verification wording updated (2026-12-20); they are ready
+to publish as-is. Note the workflow reads `CHANGELOG.md` from
+current `main`.
 
 ## After publishing
 
