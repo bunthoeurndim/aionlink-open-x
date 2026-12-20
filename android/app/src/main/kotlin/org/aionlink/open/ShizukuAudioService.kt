@@ -42,6 +42,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
+    @Volatile private var lastErr = ""
+    override fun lastError(): String = lastErr
 
     override fun start(uids: IntArray?, writeEnd: ParcelFileDescriptor?): Int {
         stop()
@@ -52,14 +54,21 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val mixBuilderClass = hiddenClass("AudioMix\$Builder") ?: return -2
             val policyBuilderClass = hiddenClass("AudioPolicy\$Builder") ?: return -2
             val ruleBuilder = ruleBuilderClass.getDeclaredConstructor().newInstance()
-            val addRule = ruleBuilderClass.getMethod("addRule", Any::class.java, Int::class.javaPrimitiveType)
+            // Build 100: addMixRule(int,Object) is the real API;
+            // addRule(Object,int) never existed -> -5 every time.
+            try {
+                val role = hiddenClass("AudioMixingRule")?.getField("MIX_ROLE_PLAYERS")?.getInt(null) ?: 1
+                ruleBuilderClass.getMethod("setTargetMixRole", Int::class.javaPrimitiveType)
+                    .invoke(ruleBuilder, role)
+            } catch (_: Exception) { }
+            val addMixRule = ruleBuilderClass.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
             if (uids == null || uids.isEmpty()) {
                 for (usage in intArrayOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)) {
                     val attrs = AudioAttributes.Builder().setUsage(usage).build()
-                    addRule.invoke(ruleBuilder, attrs, RULE_MATCH_ATTRIBUTE_USAGE)
+                    addMixRule.invoke(ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, attrs)
                 }
             } else {
-                for (uid in uids) addRule.invoke(ruleBuilder, Integer.valueOf(uid), RULE_MATCH_UID)
+                for (uid in uids) addMixRule.invoke(ruleBuilder, RULE_MATCH_UID, Integer.valueOf(uid))
             }
             val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
             val format = AudioFormat.Builder()
@@ -75,13 +84,22 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(ctx)
             policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
             val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
-            val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val register = AudioManager::class.java.getMethod("registerAudioPolicy", built.javaClass)
-            val result = register.invoke(audioManager, built) as Int
+            val result = try {
+                val m = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", built.javaClass)
+                m.isAccessible = true; m.invoke(null, built) as Int
+            } catch (_: Exception) {
+                val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                AudioManager::class.java.getMethod("registerAudioPolicy", built.javaClass)
+                    .invoke(audioManager, built) as Int
+            }
             if (result != 0) return -3
             policy = built
-            val sink = built.javaClass.getMethod("createAudioRecordSink", mix.javaClass)
-                .invoke(built, mix) as? AudioRecord ?: return -4.also { stop() }
+            val token = android.os.Binder.clearCallingIdentity()
+            val sink = try {
+                built.javaClass.getMethod("createAudioRecordSink", mix.javaClass)
+                    .invoke(built, mix) as? AudioRecord
+            } finally { android.os.Binder.restoreCallingIdentity(token) }
+                ?: return -4.also { lastErr = "sink null"; stop() }
             if (sink.state != AudioRecord.STATE_INITIALIZED) { sink.release(); stop(); return -4 }
             record = sink
             sink.startRecording()
@@ -103,7 +121,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 }
             }, "AionLink-shizuku-audio").apply { isDaemon = true; start() }
             0
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            lastErr = "${cause.javaClass.simpleName}: ${cause.message}"
             stop()
             -5
         }

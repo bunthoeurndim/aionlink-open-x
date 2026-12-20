@@ -13,6 +13,8 @@ interface IShizukuAudioService {
     /** uids empty = all media/game/unknown sound. Returns 0 or a negative error code. */
     int start(in int[] uids, in ParcelFileDescriptor writeEnd);
     void stop();
+    /** Build 100: exact last start error, empty when ok. */
+    String lastError();
     /**
      * Build 82: create a TRUSTED virtual display on the given surface
      * and launch pkg onto it (mini-app). Only the shell-privileged

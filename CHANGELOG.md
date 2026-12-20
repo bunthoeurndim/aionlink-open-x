@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.100-research — 2026-12-20
+
+Fix Shizuku sound start (addMixRule), exact error in diagnostics.
+
 ## 0.42.0.99-research — 2026-12-19
 
 Rail touch in car, mini-app stays awake when phone locked.

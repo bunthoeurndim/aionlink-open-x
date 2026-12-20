@@ -78,7 +78,7 @@ class ShizukuAudioCapture(
                 readEnd = pipe[0]
                 val result = svc.start(uids, pipe[1])
                 pipe[1].close()
-                if (result != 0) { onError("SHIZUKU_START_$result"); onStarted(false); close(); return }
+                if (result != 0) { val detail = try { service.lastError() } catch (_: Exception) { "" }; onError("SHIZUKU_START_$result $detail"); onStarted(false); close(); return }
                 val input = FileInputStream(pipe[0].fileDescriptor)
                 pump = AacPump({ chunk, size ->
                     try {
