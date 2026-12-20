@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.104-research — 2026-12-20
+
+Stealth (renamed) Shizuku support.
+
 ## 0.42.0.103-research — 2026-12-20
 
 Sound RECORD_AUDIO grant, mini-app size-change recreate.

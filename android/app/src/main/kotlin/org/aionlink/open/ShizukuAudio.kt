@@ -21,14 +21,24 @@ object ShizukuAudio {
     const val PACKAGE = "moe.shizuku.privileged.api"
     const val PERMISSION_REQUEST_CODE = 80
 
+    fun managerPackage(context: Context): String? {
+        try { context.packageManager.getPackageInfo(PACKAGE, 0); return PACKAGE }
+        catch (_: PackageManager.NameNotFoundException) { }
+        // Stealth fork renames to moe.shizuku.privileged.api.<random>
+        return try {
+            context.packageManager.getInstalledPackages(0)
+                .firstOrNull { it.packageName.startsWith("$PACKAGE.") }?.packageName
+        } catch (_: Exception) { null }
+    }
+
     fun status(context: Context): ShizukuStatus {
-        val installed = try {
-            context.packageManager.getPackageInfo(PACKAGE, 0); true
-        } catch (_: PackageManager.NameNotFoundException) { false }
-        if (!installed) return ShizukuStatus.NOT_INSTALLED
-        if (!Shizuku.pingBinder()) return ShizukuStatus.NOT_RUNNING
-        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
-            ShizukuStatus.READY else ShizukuStatus.NO_PERMISSION
+        // Binder first: renamed (stealth) manager still delivers binder.
+        if (Shizuku.pingBinder()) {
+            return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
+                ShizukuStatus.READY else ShizukuStatus.NO_PERMISSION
+        }
+        if (managerPackage(context) == null) return ShizukuStatus.NOT_INSTALLED
+        return ShizukuStatus.NOT_RUNNING
     }
 
     fun ready(context: Context): Boolean = status(context) == ShizukuStatus.READY

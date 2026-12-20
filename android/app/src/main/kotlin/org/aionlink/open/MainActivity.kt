@@ -1703,6 +1703,26 @@ class MainActivity : ComponentActivity() {
                 Text(if (shizukuSound) "Sound via Shizuku: ON (no share-screen ask for sound)"
                      else "Sound via Shizuku: OFF (share-screen ask, as today)")
             }
+            var soundTest by remember { mutableStateOf("") }
+            OutlinedButton(onClick = {
+                soundTest = "Testing… play music now"
+                var frames = 0
+                lateinit var cap: ShizukuAudioCapture
+                cap = ShizukuAudioCapture(context, intArrayOf(),
+                    { _, _ -> frames++ },
+                    { err -> soundTest = "Sound test FAILED: $err" },
+                    onStarted = { ok ->
+                        if (!ok) soundTest = "Sound test FAILED to start"
+                        else android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            cap.close()
+                            soundTest = if (frames > 0) "Sound test OK: $frames frames captured"
+                                else "Sound test: started, 0 frames (play music and retry)"
+                        }, 5000)
+                    })
+                cap.start()
+            }, enabled = shizukuStatus == ShizukuStatus.READY, modifier = Modifier.fillMaxWidth()) {
+                Text(if (soundTest.isEmpty()) "Test Shizuku sound (no car needed)" else soundTest)
+            }
             var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
@@ -1710,7 +1730,7 @@ class MainActivity : ComponentActivity() {
                         bankMode = false
                         model.event("Bank mode OFF: wireless debugging on, USB stays off. Open Shizuku and tap Start.")
                         try {
-                            val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.PACKAGE)
+                            val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.managerPackage(context) ?: ShizukuAudio.PACKAGE)
                             if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Exception) { }
                     } else model.event("Bank mode: cannot write settings yet")
