@@ -138,6 +138,8 @@ class MiniAppSurfaceView(
     @Volatile private var displayId = -1
     private var displayW = MiniApp.WIDTH
     private var displayH = MiniApp.HEIGHT
+    private var hostW = -1
+    private var hostH = -1
     private var downTime = 0L
     private var wanted = false
     private var pkg = MiniApp.GOOGLE_MAPS
@@ -171,7 +173,8 @@ class MiniAppSurfaceView(
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
         MiniAppLog.add("open $pkg ${w}x$h host=${host != null} display=$displayId")
-        if (pkg != this.pkg && host != null) stopHost()
+        // Build 103: size change must recreate display (crush/black box).
+        if (host != null && (pkg != this.pkg || w != hostW || h != hostH)) stopHost()
         this.pkg = pkg
         displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
         holder.setFixedSize(displayW, displayH)
@@ -203,6 +206,7 @@ class MiniAppSurfaceView(
     private fun startHost(surface: android.view.Surface) {
         if (host != null) return
         onStatus("Opening app…")
+        hostW = displayW; hostH = displayH
         val h = MiniAppHost(context, surface, pkg, displayW, displayH) { id, error ->
             MiniAppLog.add("host result id=$id error=$error")
             if (error != null || id < 0) onStatus(error ?: "App could not open")

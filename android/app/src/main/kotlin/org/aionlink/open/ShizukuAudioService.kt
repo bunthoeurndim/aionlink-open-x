@@ -62,6 +62,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         val ctx = context ?: return -1
         if (writeEnd == null) return -5
         return try {
+            // Build 103 root cause: sink AudioRecord init needs RECORD_AUDIO
+            // appop for shell+app attribution (centuryplay setup step).
+            for (cmd in listOf(
+                arrayOf("cmd", "appops", "set", "com.android.shell", "RECORD_AUDIO", "allow"),
+                arrayOf("cmd", "appops", "set", ctx.packageName, "RECORD_AUDIO", "allow"),
+                arrayOf("pm", "grant", ctx.packageName, "android.permission.RECORD_AUDIO"))) {
+                try { Runtime.getRuntime().exec(cmd).waitFor() } catch (_: Exception) { }
+            }
             val ruleBuilderClass = hiddenClass("AudioMixingRule\$Builder") ?: return -2
             val mixBuilderClass = hiddenClass("AudioMix\$Builder") ?: return -2
             val policyBuilderClass = hiddenClass("AudioPolicy\$Builder") ?: return -2

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.103-research — 2026-12-20
+
+Sound RECORD_AUDIO grant, mini-app size-change recreate.
+
 ## 0.42.0.102-research — 2026-12-20
 
 Locked-phone mini-app wake fix.
