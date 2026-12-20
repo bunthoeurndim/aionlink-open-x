@@ -50,7 +50,6 @@ object ShizukuAudio {
                 val result = try {
                     IShizukuAudioService.Stub.asInterface(binder).prepareBankMode(context.packageName)
                 } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
-                try { Shizuku.unbindUserService(userServiceArgs(context), this, true) } catch (_: Exception) { }
                 onResult(result)
             }
             override fun onServiceDisconnected(name: ComponentName?) { }
