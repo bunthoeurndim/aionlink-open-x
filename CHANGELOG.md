@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.105-research — 2026-12-20
+
+Sound shell identity attribution fix.
+
 ## 0.42.0.104-research — 2026-12-20
 
 Stealth (renamed) Shizuku support.

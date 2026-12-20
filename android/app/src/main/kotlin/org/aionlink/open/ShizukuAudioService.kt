@@ -57,6 +57,24 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (e: Exception) { "${e.javaClass.simpleName}: ${e.message}" }
     }
 
+    private fun installShellIdentity(): () -> Unit {
+        return try {
+            val atClass = Class.forName("android.app.ActivityThread")
+            val at = atClass.getMethod("currentActivityThread").invoke(null) ?: return {}
+            val boundField = atClass.getDeclaredField("mBoundApplication").apply { isAccessible = true }
+            val bound = boundField.get(at) ?: return {}
+            val appInfoField = bound.javaClass.getField("appInfo")
+            val oldInfo = appInfoField.get(bound) as android.content.pm.ApplicationInfo
+            val shellInfo = android.content.pm.ApplicationInfo(oldInfo).apply {
+                packageName = "com.android.shell"; uid = android.os.Process.myUid()
+            }
+            appInfoField.set(bound, shellInfo)
+            { try { appInfoField.set(bound, oldInfo) } catch (_: Exception) { } }
+        } catch (e: Exception) {
+            lastErr = "identity ${e.javaClass.simpleName}: ${e.message}"; {}
+        }
+    }
+
     override fun start(uids: IntArray?, writeEnd: ParcelFileDescriptor?): Int {
         stop()
         val ctx = context ?: return -1
@@ -115,11 +133,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             }
             if (result != 0) return -3
             policy = built
+            // Build 105: sink attribution = process op-package; Android 16+
+            // rejects shell uid + app package. Install shell identity.
+            val restoreIdentity = installShellIdentity()
             val token = android.os.Binder.clearCallingIdentity()
             val sink = try {
                 built.javaClass.getMethod("createAudioRecordSink", mix.javaClass)
                     .invoke(built, mix) as? AudioRecord
-            } finally { android.os.Binder.restoreCallingIdentity(token) }
+            } finally {
+                android.os.Binder.restoreCallingIdentity(token)
+                restoreIdentity()
+            }
                 ?: return -4.also { lastErr = "sink null"; stop() }
             if (sink.state != AudioRecord.STATE_INITIALIZED) { sink.release(); stop(); return -4 }
             record = sink

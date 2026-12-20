@@ -1712,7 +1712,7 @@ class MainActivity : ComponentActivity() {
                     { _, _ -> frames++ },
                     { err -> soundTest = "Sound test FAILED: $err" },
                     onStarted = { ok ->
-                        if (!ok) soundTest = "Sound test FAILED to start"
+                        if (!ok && !soundTest.startsWith("Sound test FAILED:")) soundTest = "Sound test FAILED to start"
                         else android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             cap.close()
                             soundTest = if (frames > 0) "Sound test OK: $frames frames captured"

@@ -61,7 +61,7 @@ object ShizukuAudio {
 
     fun userServiceArgs(context: Context): Shizuku.UserServiceArgs =
         Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-            .daemon(false).processNameSuffix("shizuku-audio").debuggable(false).version(101)
+            .daemon(false).processNameSuffix("shizuku-audio").debuggable(false).version(105)
 
     /** Ask Shizuku for the one-time grant; [onResult] runs on the main thread. */
     fun requestPermission(onResult: (Boolean) -> Unit) {
@@ -141,7 +141,7 @@ class ShizukuAudioCapture(
             .daemon(false)
             .processNameSuffix("audio")
             .debuggable(false)
-            .version(101)
+            .version(105)
         Shizuku.bindUserService(args, connection)
     }
 
@@ -155,7 +155,7 @@ class ShizukuAudioCapture(
         readEnd = null
         try { Shizuku.unbindUserService(
             Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioService::class.java))
-                .daemon(false).processNameSuffix("audio").debuggable(false).version(101),
+                .daemon(false).processNameSuffix("audio").debuggable(false).version(105),
             connection, true) } catch (_: Exception) { }
     }
 }
