@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="docs/assets/aionlink-open-x.png" alt="AionLink Open X icon" width="160" />
 </p>
 
@@ -37,8 +37,17 @@ side of that protocol with public Android APIs and brings to the car:
 - **Android Auto**, via [OpenHeadunit Lite](#openheadunit-lite), with the
   phone screen off.
 - **The phone screen** (mirror mode), with touch and sound.
-- **An own panel** with a clock, music, and Maps or Waze directions, also with
-  the screen off.
+- **An own Dashboard panel** (Night Map): dark map-first home with music,
+  weather and clock cards, light/dark, English/Khmer, also with the screen off.
+- **Google Maps home**: use real Google Maps as the home map (saved
+  OpenStreetMap/Google choice), cards in a strip below the map.
+- **Mini-apps**: run installed phone apps (Google Maps, ReVanced YouTube, or
+  any app you pick) inside the Dashboard beside the rail, with real logos,
+  pin-to-rail, drag reorder, keep-alive return, long-press to close, and
+  touch that matches the picture. Landscape apps lock to landscape;
+  portrait-only apps sit upright in the middle.
+- **Sound routes**: screen-share capture with phone mute, Bluetooth, or
+  optional Shizuku sound (all apps or chosen apps, no share prompt).
 - **Quick reconnect**: after the first pairing, later connections skip the
   code — the phone keeps a stored key for the car and proves it instead of
   asking for a PIN.
@@ -91,6 +100,9 @@ owner report. The detail with hashes and dates is in
 | Car watch and projection mode picker | 🟡 Partial | Watch notifies when the car is near and restarts itself after a disconnect, an app update, and a phone restart (builds 44–45). It opens the app by itself only with the full-screen alert permission granted and the screen off or locked; with the phone awake it shows a banner. Mode picker works (Lite default); mid-session switch applies on the next PLAY |
 | Own panel with the screen off | 🟡 Implemented | Encoding measured 10 min on the phone |
 | Wired USB/AOA connection | 🧪 Experimental | No authentication with the AION |
+| Dashboard Night Map + Google Maps home | 🟡 In car testing | Builds 88–99; strip below map, rail touch fixed build 99 |
+| Mini-apps (Maps/ReVanced/picked apps) | 🟡 In car testing | Needs Shizuku; picker, logos, pin/drag, close, locked-phone keep-awake (build 99) |
+| Shizuku sound to car | 🟡 Fix in build 100 | Start bug fixed build 100; car test pending |
 
 No compatibility with other vehicles or phones is claimed. Published versions
 are research builds (`-research`).
@@ -99,7 +111,20 @@ are research builds (`-research`).
 
 Download the latest APK from the [Releases page](https://github.com/bunthoeurndim/aionlink-open-x/releases) — no sign-in needed. OpenHeadunit Lite has its own [releases](https://github.com/bunthoeurndim/open-headunit/releases) in its fork.
 
-### What you need
+### Apps you need
+
+| App | Needed for | Link |
+|---|---|---|
+| **AionLink Open X** | Everything | [Releases](https://github.com/bunthoeurndim/aionlink-open-x/releases) |
+| **OpenHeadunit Lite** | Android Auto mode only | [Releases](https://github.com/bunthoeurndim/open-headunit/releases) |
+| **Android Auto** | Lite mode only (head unit server) | Preinstalled / Play Store |
+| **Shizuku** (chaoscreater fork) | Mini-apps + Shizuku sound only; starts with USB debugging OFF (bank apps), Wireless debugging ON | [Fork APK](https://github.com/chaoscreater/Shizuku/blob/master/out/apk/shizuku-v13.6.0.r1349-thedjchi-release.apk) · [Official Shizuku](https://shizuku.rikka.app/) |
+| **Google Maps / ReVanced YouTube** | Optional mini-apps | Play Store / your own install |
+
+Dashboard and Mirror modes need only AionLink. Mini-apps and Shizuku sound
+need Shizuku running and permission granted to AionLink. Note: some bank
+apps refuse to run while Shizuku is running ("screen sharing detected") —
+stop Shizuku for banking, start it again for the car.
 
 1. **AionLink Open X** (`org.aionlink.open.lab`), built from this repository.
 2. **OpenHeadunit Lite** (`org.aionlink.headunit.lite`), built from the `main`
