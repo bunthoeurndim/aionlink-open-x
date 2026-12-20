@@ -53,9 +53,10 @@ do not leave an outdated "not verified" in a published note.>
 | 108 | 50644856230 | v0.42.0.108-research | AionLink Open X 0.42.0.108-research |
 | 109 | 50649400358 | v0.42.0.109-research | AionLink Open X 0.42.0.109-research |
 | 110 | 50654811499 | v0.42.0.110-research | AionLink Open X 0.42.0.110-research |
+| 111 | 50658748472 | v0.42.0.111-research | AionLink Open X 0.42.0.111-research |
 
 106 and 107 were published 2026-12-20/21 (verified on the
-Releases page). Changelog entries for 108-110 are written and
+Releases page). Changelog entries for 108-111 are written and
 ready to publish as-is. Note the workflow reads `CHANGELOG.md` from
 current `main`.
 
