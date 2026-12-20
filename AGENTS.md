@@ -12,3 +12,7 @@ private credentials or publication without explicit authorization. Hardware test
 require the owner present and vehicle parked. Do not interrupt the desktop.
 Run Python tests and Android JVM tests/build when changing those components.
 Record errors, tool versions, hashes and incomplete milestones in docs/PROGRESS.md.
+
+Every build must have a GitHub release with release notes; a build
+is not done at the Actions artifact. Follow docs/RELEASE_NOTES.md
+for the note format, publishing inputs, and pending releases.
