@@ -1,5 +1,21 @@
 # Changes
 
+## 0.42.0.109-research — 2026-12-20
+
+Automatic Bank mode, manual dynamic override. (Committed, not yet released.)
+
+## 0.42.0.108-research — 2026-12-20
+
+A/V sync offset, mini-app keep-alive only while car-connected. (Committed, not yet released.)
+
+## 0.42.0.107-research — 2026-12-20
+
+Recording-state verify, sink read diagnostics, close-order fix. (Committed, not yet released.)
+
+## 0.42.0.106-research — 2026-12-20
+
+Shell-attribution sink, Shizuku service tags, sound-test fixes. (Committed, not yet released.)
+
 ## 0.42.0.105-research — 2026-12-20
 
 Shizuku sound identity attempt; hide OSM map behind Google/GNav (no OSM strip below Google). Sound test still fails on Samsung Android 17 — known issue, use share-screen sound.
