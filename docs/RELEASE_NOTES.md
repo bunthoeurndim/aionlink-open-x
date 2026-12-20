@@ -50,15 +50,13 @@ do not leave an outdated "not verified" in a published note.>
 
 | Build | run_id | tag | title |
 |---|---|---|---|
-| 106 | 50631593747 | v0.42.0.106-research | AionLink Open X 0.42.0.106-research |
-| 107 | 50634124300 | v0.42.0.107-research | AionLink Open X 0.42.0.107-research |
 | 108 | 50644856230 | v0.42.0.108-research | AionLink Open X 0.42.0.108-research |
 | 109 | 50649400358 | v0.42.0.109-research | AionLink Open X 0.42.0.109-research |
+| 110 | 50654811499 | v0.42.0.110-research | AionLink Open X 0.42.0.110-research |
 
-Latest published release when this note was written:
-0.42.0.105-research. Changelog entries for 106-109 are written
-and verification wording updated (2026-12-20); they are ready
-to publish as-is. Note the workflow reads `CHANGELOG.md` from
+106 and 107 were published 2026-12-20/21 (verified on the
+Releases page). Changelog entries for 108-110 are written and
+ready to publish as-is. Note the workflow reads `CHANGELOG.md` from
 current `main`.
 
 ## After publishing
