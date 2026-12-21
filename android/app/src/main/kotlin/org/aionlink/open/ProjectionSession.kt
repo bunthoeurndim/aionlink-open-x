@@ -609,6 +609,13 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     fun stop(reason: String?) {
+        // Build 113: only a real car session ending may flip Bank
+        // mode back ON. stop() is also called with no session at
+        // all (app switch/background, user Stop while idle, failed
+        // scan) — flipping Bank ON there turned wireless debugging
+        // off and killed Shizuku whenever the owner opened or
+        // left AionLink (owner screen recording 2026-12-21).
+        val hadSession = active
         stopStream(reason ?: "NUEVA_SESION")
         controlServer?.close(); controlServer = null
         mediaServer?.close(); mediaServer = null
@@ -631,7 +638,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // Build 109: session really ended and sharing is stopped ->
         // Bank mode back ON automatically. Shizuku keeps running;
         // only debugging/developer options are hidden again.
-        if (reason != null && BankMode.onCarDisconnected(context))
+        if (reason != null && hadSession && BankMode.onCarDisconnected(context))
             event("Bank mode ON (car disconnected): debugging off, Shizuku stops, bank apps can open")
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so

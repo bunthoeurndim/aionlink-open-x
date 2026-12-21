@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.113-research — 2026-12-21
+
+Bank mode no longer flips ON when there was no car session:
+stop() is also called on app switch/background and idle Stop,
+and flipping Bank ON there turned wireless debugging off and
+killed Shizuku whenever AionLink was opened or left
+(owner screen recording). Bank ON now only follows a real
+car session ending.
+
 ## 0.42.0.112-research — 2026-12-21
 
 AionLink now starts Shizuku itself: Bank OFF (manual) and car

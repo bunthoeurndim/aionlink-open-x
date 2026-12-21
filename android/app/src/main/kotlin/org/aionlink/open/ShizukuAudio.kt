@@ -30,7 +30,7 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 112
+    const val SERVICE_VERSION = 113
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
