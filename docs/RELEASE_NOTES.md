@@ -50,15 +50,12 @@ do not leave an outdated "not verified" in a published note.>
 
 | Build | run_id | tag | title |
 |---|---|---|---|
-| 108 | 50644856230 | v0.42.0.108-research | AionLink Open X 0.42.0.108-research |
-| 109 | 50649400358 | v0.42.0.109-research | AionLink Open X 0.42.0.109-research |
-| 110 | 50654811499 | v0.42.0.110-research | AionLink Open X 0.42.0.110-research |
-| 111 | 50658748472 | v0.42.0.111-research | AionLink Open X 0.42.0.111-research |
 | 112 | 50697254746 | v0.42.0.112-research | AionLink Open X 0.42.0.112-research |
 | 113 | 50698919439 | v0.42.0.113-research | AionLink Open X 0.42.0.113-research |
+| 115 | 50701854190 | v0.42.0.115-research | AionLink Open X 0.42.0.115-research |
 
 106 and 107 were published 2026-12-20/21 (verified on the
-Releases page). Changelog entries for 108-113 are written and
+Releases page). Changelog entries for 112, 113 and 115 are written (108-111 published 2026-12-21; 114 build failed on Maven Central HTTP 429, no artifact, its scroll fix is included in 115 — no 114 release) and
 ready to publish as-is. Note the workflow reads `CHANGELOG.md` from
 current `main`.
 
