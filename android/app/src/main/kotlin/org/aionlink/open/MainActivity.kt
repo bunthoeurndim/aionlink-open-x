@@ -1780,9 +1780,12 @@ class MainActivity : ComponentActivity() {
             OutlinedTextField(spikeCode, { spikeCode = it.filter { c -> c.isDigit() } },
                 label = { Text("Shell spike pairing code (6 digits)") }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = {
+                ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell (Shizuku-style notification)") }
+            OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: pairing..."
                 ShellSpike.pair(context, spikePort.toIntOrNull() ?: 0, spikeCode) { spikeStatus = it; model.event(it) }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: pair with wireless debugging") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: pair manually (port + code)") }
             OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }

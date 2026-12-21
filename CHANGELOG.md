@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.117-research — 2026-12-21 (branch embedded-shell)
+
+Shizuku-style pairing: tap Pair, Wireless debugging settings
+open, pairing port auto-discovered via mDNS, 6-digit code
+entered in the notification, then auto-connect + id probe.
+Manual port+code kept as fallback.
+
 ## 0.42.0.116-research — 2026-12-21 (branch embedded-shell)
 
 Embedded-shell spike phase 1: AionLink pairs itself with the
