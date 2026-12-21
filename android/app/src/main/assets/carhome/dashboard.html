@@ -4347,6 +4347,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       $('msStreamTxt').textContent=tf('{x} is playing: {y}', t(streamSt.live? 'Radio — Live' : 'Radio — Podcast'), (streamSt.title||''));
     } else banner.hidden=true;
     if(localTab){ renderLocalScreen(); return; }
+    document.querySelector('#mediaScreen .media-body').style.display='';
+    $('msLocalEmpty').style.display='none';
     renderQueue(m);
   }
   /* Local art: the file's own cover only, at its own size when small

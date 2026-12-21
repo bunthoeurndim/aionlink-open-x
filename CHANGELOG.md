@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.130-research — 2026-12-22 (branch embedded-shell)
+
+Fix Media Phone tab blank after Local tab hid body.
+
 ## 0.42.0.129-research — 2026-12-22 (branch embedded-shell)
 
 Shell status in phone status; app logo as large
