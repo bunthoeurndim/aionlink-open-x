@@ -1790,6 +1790,12 @@ class MainActivity : ComponentActivity() {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            OutlinedButton(onClick = {
+                ShellService.start(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Start own shell service (no Shizuku)") }
+            OutlinedButton(onClick = {
+                ShellService.soundTest(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Test sound via own shell service") }
             Text(spikeStatus)
             if (shizukuSound) {
                 OutlinedButton(onClick = {

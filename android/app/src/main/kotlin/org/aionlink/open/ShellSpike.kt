@@ -101,6 +101,16 @@ object ShellSpike {
     }
 
     /** Auto-discover adbd (TLS connect), connect, run `id`, report output. */
+    fun exec(context: Context, command: String) {
+        Thread {
+            try {
+                val m = manager(context)
+                if (!m.isConnected) m.autoConnect(context.applicationContext, 15000)
+                m.openStream("shell:$command")
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true }.start()
+    }
+
     fun connectAndProbe(context: Context, onResult: (String) -> Unit) {
         Thread {
             var msg = ""

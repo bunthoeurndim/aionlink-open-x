@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.124-research — 2026-12-21 (branch embedded-shell)
+
+Phase 2: own shell-uid service via app_process,
+binder broadcast back to app, sound test through it.
+
 ## 0.42.0.123-research — 2026-12-21 (branch embedded-shell)
 
 Pairing works; connect probe retries 5x with delay

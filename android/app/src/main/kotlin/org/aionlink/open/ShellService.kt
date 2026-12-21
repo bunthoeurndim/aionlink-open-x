@@ -1,0 +1,82 @@
+package org.aionlink.open
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.IBinder
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+
+/** Phase 2: AionLink's own shell-uid service (no Shizuku). */
+object ShellService {
+    const val ACTION_BINDER = "org.aionlink.open.SHELL_BINDER"
+    @Volatile var service: IShizukuAudioService? = null
+    @Volatile var status: String = "Shell service: not started"
+
+    fun start(context: Context, onResult: (String) -> Unit) {
+        if (service != null) { onResult("Shell service: already running"); return }
+        status = "Shell service: starting via embedded shell..."
+        ShellSpike.exec(context,
+            "CLASSPATH=" + context.applicationInfo.sourceDir +
+            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
+        Thread {
+            for (i in 1..20) {
+                if (service != null) break
+                Thread.sleep(500)
+            }
+            val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
+                      else "Shell service: binder not received in 10s"
+            status = msg; onResult(msg)
+        }.start()
+    }
+
+    fun soundTest(context: Context, onResult: (String) -> Unit) {
+        val svc = service
+        if (svc == null) { onResult("Shell service: start it first"); return }
+        Thread {
+            val msg = try {
+                val pipe = ParcelFileDescriptor.createPipe()
+                val code = svc.start(intArrayOf(), pipe[1])
+                if (code != 0) "Shell sound FAILED code=$code ${svc.lastError()}"
+                else {
+                    val input = ParcelFileDescriptor.AutoCloseInputStream(pipe[0])
+                    val buf = ByteArray(8192); var total = 0; val end = System.currentTimeMillis() + 3000
+                    while (System.currentTimeMillis() < end) {
+                        val n = input.read(buf); if (n <= 0) break; total += n
+                    }
+                    svc.stop()
+                    "Shell sound OK: $total PCM bytes in 3s (own shell service)"
+                }
+            } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
+            status = msg; onResult(msg)
+        }.start()
+    }
+}
+
+class ShellBinderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
+        ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
+        ShellService.status = "Shell service: binder received"
+    }
+}
+
+/** Entry point run by app_process as shell uid. */
+object ShellServiceMain {
+    @JvmStatic fun main(args: Array<String>) {
+        Looper.prepareMainLooper()
+        val pkg = args.firstOrNull() ?: return
+        val binder: IBinder = ShizukuAudioService(null)
+        try {
+            val at = Class.forName("android.app.ActivityThread")
+            val systemContext = at.getMethod("systemMain").invoke(null)
+                .let { at.getMethod("getSystemContext").invoke(it) } as Context
+            val bundle = Bundle().apply { putBinder("binder", binder) }
+            systemContext.sendBroadcast(Intent(ShellService.ACTION_BINDER)
+                .setPackage(pkg).putExtra("bundle", bundle)
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+        } catch (e: Exception) { System.err.println("binder send failed: $e") }
+        Looper.loop()
+    }
+}
