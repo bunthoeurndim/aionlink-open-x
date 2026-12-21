@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.114-research — 2026-12-21
+
+Apps & Web grid scrolls: with many mini-apps added the tile grid
+overflowed the fixed full-screen page with no scroll, so lower
+apps were unreachable. The grid is now a flex child with
+overflow-y:auto and touch pan-y.
+
 ## 0.42.0.113-research — 2026-12-21
 
 Bank mode no longer flips ON when there was no car session:

@@ -1051,7 +1051,7 @@ body.rail-labels .ms-banner{ margin-left:330px; }
 /* Apps & Web: tile grid, then the in-page WebView (a separate frame
    that never receives the phone bridge — the bridge lives only on
    this local page). YouTube's bar shows no URL box; other sites do. */
-.app-grid{ display:grid; grid-template-columns:repeat(4, 1fr); gap:22px; }
+.app-grid{ display:grid; grid-template-columns:repeat(4, 1fr); gap:22px; flex:1; min-height:0; overflow-y:auto; align-content:start; touch-action:pan-y; padding-right:4px; scrollbar-width:thin; scrollbar-color:var(--scroll) transparent; }
 .app-tile{ background:var(--card); border:1px solid var(--line-soft); border-radius:26px;
   padding:30px 28px; text-align:left; color:var(--txt); min-height:216px;
   display:flex; flex-direction:column; gap:16px; }
