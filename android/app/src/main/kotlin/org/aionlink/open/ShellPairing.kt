@@ -92,6 +92,7 @@ class ShellPairingService : Service() {
         getSystemService(NotificationManager::class.java).notify(4711,
             Notification.Builder(this, "shell-pairing")
                 .setSmallIcon(applicationInfo.icon)
+        .setLargeIcon(android.graphics.BitmapFactory.decodeResource(resources, applicationInfo.icon))
                 .setContentTitle(title).setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text)).build())
         mdns?.stop(); stopSelf()
@@ -108,18 +109,21 @@ class ShellPairingService : Service() {
 
     private fun searching() = Notification.Builder(this, "shell-pairing")
         .setSmallIcon(applicationInfo.icon)
+        .setLargeIcon(android.graphics.BitmapFactory.decodeResource(resources, applicationInfo.icon))
         .setContentTitle("Searching for pairing service")
         .setContentText("Open Wireless debugging > Pair device with pairing code")
         .build()
 
     private fun inputNotification(port: Int) = Notification.Builder(this, "shell-pairing")
         .setSmallIcon(applicationInfo.icon)
+        .setLargeIcon(android.graphics.BitmapFactory.decodeResource(resources, applicationInfo.icon))
         .setContentTitle("Pairing code detected")
         .setContentText("Enter the 6-digit code shown in Wireless debugging.")
         .addAction(replyAction(port)).build()
 
     private fun working() = Notification.Builder(this, "shell-pairing")
         .setSmallIcon(applicationInfo.icon)
+        .setLargeIcon(android.graphics.BitmapFactory.decodeResource(resources, applicationInfo.icon))
         .setContentTitle("Pairing...").build()
 
     override fun onDestroy() { mdns?.stop(); super.onDestroy() }

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.129-research — 2026-12-22 (branch embedded-shell)
+
+Shell status in phone status; app logo as large
+icon in pairing notifications.
+
 ## 0.42.0.128-research — 2026-12-22 (branch embedded-shell)
 
 Polish: Bank OFF auto-starts own shell (no Shizuku
