@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.115-research — 2026-12-21
+
+Shizuku start on Bank OFF retries: the first START broadcast
+could arrive before wireless debugging/adbd was ready and fail
+silently, leaving a manual Start tap. The broadcast now
+retries over ~16 s until the Shizuku binder answers.
+
 ## 0.42.0.114-research — 2026-12-21
 
 Apps & Web grid scrolls: with many mini-apps added the tile grid

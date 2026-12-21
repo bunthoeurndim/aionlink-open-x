@@ -30,7 +30,7 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 114
+    const val SERVICE_VERSION = 115
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
@@ -68,13 +68,25 @@ object ShizukuAudio {
     fun requestStart(context: Context): Boolean {
         val pkg = managerPackage(context) ?: return false
         if (Shizuku.pingBinder()) return true
-        return try {
-            context.sendBroadcast(
-                android.content.Intent("$pkg.START")
-                    .setComponent(ComponentName(pkg, "moe.shizuku.manager.receiver.ManualStartReceiver"))
-                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
-            true
-        } catch (_: Exception) { false }
+        // Build 115: Bank OFF has just re-enabled wireless
+        // debugging; adbd/Shizuku's wireless start may not be
+        // ready for the first broadcast, which then fails
+        // silently and the owner had to tap Start. Retry the
+        // START broadcast until the binder answers.
+        val app = context.applicationContext
+        Thread {
+            for (delayMs in longArrayOf(0, 2000, 2000, 3000, 4000, 5000)) {
+                if (delayMs > 0) Thread.sleep(delayMs)
+                if (Shizuku.pingBinder()) break
+                try {
+                    app.sendBroadcast(
+                        android.content.Intent("$pkg.START")
+                            .setComponent(ComponentName(pkg, "moe.shizuku.manager.receiver.ManualStartReceiver"))
+                            .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+                } catch (_: Exception) { }
+            }
+        }.apply { isDaemon = true; name = "shizuku-start-retry" }.start()
+        return true
     }
 
     fun status(context: Context): ShizukuStatus {
