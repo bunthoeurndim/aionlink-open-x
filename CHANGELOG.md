@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.116-research — 2026-12-21 (branch embedded-shell)
+
+Embedded-shell spike phase 1: AionLink pairs itself with the
+phone's wireless-debugging adbd (libadb-android + Conscrypt),
+auto-connects, and runs `id` to prove shell uid without the
+Shizuku app. Research: docs/EMBEDDED_SHELL_RESEARCH.md.
+Not on main; Shizuku path unchanged.
+
 ## 0.42.0.115-research — 2026-12-21
 
 Shizuku start on Bank OFF retries: the first START broadcast

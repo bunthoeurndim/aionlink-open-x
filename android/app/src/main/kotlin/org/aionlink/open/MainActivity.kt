@@ -1771,6 +1771,23 @@ class MainActivity : ComponentActivity() {
                 Text((if (bankMode) "Bank mode: ON (Shizuku stopped)" else "Bank mode: OFF") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
+            // Embedded-shell spike (branch embedded-shell): pair + id probe.
+            var spikePort by remember { mutableStateOf("") }
+            var spikeCode by remember { mutableStateOf("") }
+            var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
+            OutlinedTextField(spikePort, { spikePort = it.filter { c -> c.isDigit() } },
+                label = { Text("Shell spike pairing port") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(spikeCode, { spikeCode = it.filter { c -> c.isDigit() } },
+                label = { Text("Shell spike pairing code (6 digits)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(onClick = {
+                spikeStatus = "Shell spike: pairing..."
+                ShellSpike.pair(context, spikePort.toIntOrNull() ?: 0, spikeCode) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: pair with wireless debugging") }
+            OutlinedButton(onClick = {
+                spikeStatus = "Shell spike: connecting..."
+                ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            Text(spikeStatus)
             if (shizukuSound) {
                 OutlinedButton(onClick = {
                     model.projection.quality.setShizukuSoundMode(
