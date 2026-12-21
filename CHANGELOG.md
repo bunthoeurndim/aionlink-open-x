@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.119-research — 2026-12-21 (branch embedded-shell)
+
+Detect pairing-code dialog via mDNS and re-notify
+"Pairing code detected" ready for code entry.
+
 ## 0.42.0.118-research — 2026-12-21 (branch embedded-shell)
 
 Pairing fix: Wi-Fi multicast lock for mDNS discovery,

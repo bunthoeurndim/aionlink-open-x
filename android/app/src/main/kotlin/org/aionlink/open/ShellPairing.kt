@@ -60,7 +60,8 @@ object ShellPairing {
                     override fun onResolveFailed(si: NsdServiceInfo, e: Int) { }
                     override fun onServiceResolved(si: NsdServiceInfo) {
                         pairingPort = si.port
-                        status = "Shell pairing: found pairing port $pairingPort, enter code in notification"
+                        status = "Shell pairing: pairing code dialog detected (port $pairingPort), enter code in notification"
+                        notify(context, "Pairing code detected", "Enter the 6-digit code shown in Wireless debugging.", true)
                     }
                 })
             }
