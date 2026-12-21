@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.127-research — 2026-12-21 (branch embedded-shell)
+
+Own shell service counts as READY everywhere
+(preview/mini-app/sound gates no longer demand Shizuku).
+
 ## 0.42.0.126-research — 2026-12-21 (branch embedded-shell)
 
 Phase 3: sound + mini-apps prefer own shell service

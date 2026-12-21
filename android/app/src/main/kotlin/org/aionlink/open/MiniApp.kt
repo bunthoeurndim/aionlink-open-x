@@ -30,7 +30,7 @@ object MiniApp {
     fun blockedReason(context: Context): String? = when (ShizukuAudio.status(context)) {
         ShizukuStatus.READY -> null
         ShizukuStatus.NOT_INSTALLED -> "Mini-app needs Shizuku — install it from the Play Store, start it, then try again"
-        ShizukuStatus.NOT_RUNNING -> "Mini-app needs Shizuku running — open Shizuku and start it, then try again"
+        ShizukuStatus.NOT_RUNNING -> "Mini-app needs shell service — tap Start own shell service in AionLink (or start Shizuku), then try again"
         ShizukuStatus.NO_PERMISSION -> "Mini-app needs Shizuku permission — turn on the Shizuku sound toggle in AionLink settings once to grant it"
     }
 }
