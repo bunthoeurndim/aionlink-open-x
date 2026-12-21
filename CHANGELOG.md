@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.121-research — 2026-12-21 (branch embedded-shell)
+
+Pairing code via service PendingIntent; pairing port
+persisted so process death cannot lose it.
+
 ## 0.42.0.120-research — 2026-12-21 (branch embedded-shell)
 
 Use libadb AdbMdns (own-host filtering) for pairing

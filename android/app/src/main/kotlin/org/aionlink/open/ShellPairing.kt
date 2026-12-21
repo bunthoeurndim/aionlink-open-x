@@ -51,6 +51,8 @@ object ShellPairing {
         ) { _, port ->
             if (port > 0) {
                 pairingPort = port
+                context.getSharedPreferences("shell-pairing", Context.MODE_PRIVATE)
+                    .edit().putInt("port", port).apply()
                 status = "Shell pairing: pairing code dialog detected (port $port), enter code in notification"
                 notify(context, "Pairing code detected", "Enter the 6-digit code shown in Wireless debugging.", true)
             }
@@ -67,8 +69,8 @@ object ShellPairing {
             .setOngoing(withInput).setAutoCancel(!withInput)
         if (withInput) {
             val remote = RemoteInput.Builder("code").setLabel("6-digit pairing code").build()
-            val pi = PendingIntent.getBroadcast(context, 1,
-                Intent(ACTION_CODE).setPackage(context.packageName),
+            val pi = PendingIntent.getService(context, 1,
+                Intent(context, ShellPairingService::class.java).setAction(ACTION_CODE),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             builder.addAction(Notification.Action.Builder(null, "Enter pairing code", pi)
                 .addRemoteInput(remote).build())
@@ -84,6 +86,8 @@ class ShellPairingReceiver : BroadcastReceiver() {
         if (code.isEmpty()) return
         ShellPairing.notify(context, "Pairing...", "Code received, finding pairing port...", false)
         Thread {
+            if (ShellPairing.pairingPort == 0) ShellPairing.pairingPort =
+                context.getSharedPreferences("shell-pairing", Context.MODE_PRIVATE).getInt("port", 0)
             var waited = 0
             while (ShellPairing.pairingPort == 0 && waited < 30) {
                 Thread.sleep(1000); waited++
@@ -109,5 +113,13 @@ class ShellPairingReceiver : BroadcastReceiver() {
                 }
             } else ShellPairing.notify(context, "Pairing failed", result, true)
         }
+    }
+}
+
+class ShellPairingService : android.app.Service() {
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null) ShellPairingReceiver().onReceive(this, intent)
+        return START_NOT_STICKY
     }
 }
