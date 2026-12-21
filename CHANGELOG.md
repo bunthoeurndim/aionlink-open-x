@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.125-research — 2026-12-21 (branch embedded-shell)
+
+Pass system context to shell service (sound -1 fix).
+
 ## 0.42.0.124-research — 2026-12-21 (branch embedded-shell)
 
 Phase 2: own shell-uid service via app_process,

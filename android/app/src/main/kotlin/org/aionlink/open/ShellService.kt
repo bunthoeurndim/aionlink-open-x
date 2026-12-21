@@ -67,11 +67,11 @@ object ShellServiceMain {
     @JvmStatic fun main(args: Array<String>) {
         Looper.prepareMainLooper()
         val pkg = args.firstOrNull() ?: return
-        val binder: IBinder = ShizukuAudioService(null)
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)
                 .let { at.getMethod("getSystemContext").invoke(it) } as Context
+            val binder: IBinder = ShizukuAudioService(systemContext)
             val bundle = Bundle().apply { putBinder("binder", binder) }
             systemContext.sendBroadcast(Intent(ShellService.ACTION_BINDER)
                 .setPackage(pkg).putExtra("bundle", bundle)
