@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.provider.Settings
+import android.net.wifi.WifiManager
 
 /**
  * Shizuku-style pairing: notification with code entry, pairing port
@@ -38,7 +39,14 @@ object ShellPairing {
         } catch (_: Exception) { }
     }
 
+    private var multicastLock: WifiManager.MulticastLock? = null
     private fun discover(context: Context) {
+        try {
+            val wifi = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            multicastLock = wifi.createMulticastLock("aionlink-pairing").apply {
+                setReferenceCounted(false); acquire()
+            }
+        } catch (_: Exception) { }
         val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
         discovery?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) { } }
         val listener = object : NsdManager.DiscoveryListener {
@@ -86,12 +94,23 @@ class ShellPairingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("code")?.toString()?.trim().orEmpty()
         if (code.isEmpty()) return
-        val port = ShellPairing.pairingPort
-        if (port == 0) {
-            ShellPairing.status = "Shell pairing: code received but pairing port not found yet — keep pairing dialog open, try again"
-            ShellPairing.notify(context, "Pairing port not found", ShellPairing.status, true)
-            return
-        }
+        ShellPairing.notify(context, "Pairing...", "Code received, finding pairing port...", false)
+        Thread {
+            var waited = 0
+            while (ShellPairing.pairingPort == 0 && waited < 30) {
+                Thread.sleep(1000); waited++
+            }
+            val port = ShellPairing.pairingPort
+            if (port == 0) {
+                ShellPairing.status = "Shell pairing: pairing port not found via mDNS after 30s — use manual port+code, or keep pairing dialog open and retry"
+                ShellPairing.notify(context, "Pairing port not found", ShellPairing.status, true)
+                return@Thread
+            }
+            pairNow(context, port, code)
+        }.start()
+        return
+    }
+    private fun pairNow(context: Context, port: Int, code: String) {
         ShellPairing.status = "Shell pairing: pairing on port $port..."
         ShellSpike.pair(context, port, code) { result ->
             ShellPairing.status = result

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.118-research — 2026-12-21 (branch embedded-shell)
+
+Pairing fix: Wi-Fi multicast lock for mDNS discovery,
+receiver waits up to 30s for pairing port and updates
+notification immediately (no stuck loading spinner).
+
 ## 0.42.0.117-research — 2026-12-21 (branch embedded-shell)
 
 Shizuku-style pairing: tap Pair, Wireless debugging settings
