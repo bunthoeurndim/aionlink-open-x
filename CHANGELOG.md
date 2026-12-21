@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.126-research — 2026-12-21 (branch embedded-shell)
+
+Phase 3: sound + mini-apps prefer own shell service
+(Shizuku fallback); Bank ON stops own shell service.
+
 ## 0.42.0.125-research — 2026-12-21 (branch embedded-shell)
 
 Pass system context to shell service (sound -1 fix).

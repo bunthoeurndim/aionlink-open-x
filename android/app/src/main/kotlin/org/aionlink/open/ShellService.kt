@@ -31,6 +31,12 @@ object ShellService {
         }.start()
     }
 
+    fun stop(context: Context) {
+        try { service?.stop() } catch (_: Exception) { }
+        ShellSpike.exec(context, "pkill -f ShellServiceMain")
+        service = null; status = "Shell service: stopped (Bank mode)"
+    }
+
     fun soundTest(context: Context, onResult: (String) -> Unit) {
         val svc = service
         if (svc == null) { onResult("Shell service: start it first"); return }

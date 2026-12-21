@@ -104,7 +104,9 @@ class MiniAppHost(
     fun start() {
         // Own tag/process (build 106): closing sound can no longer
         // kill the mini-app display, and vice versa.
-        Shizuku.bindUserService(
+        val own = ShellService.service
+        if (own != null) connection.onServiceConnected(null, own.asBinder())
+        else Shizuku.bindUserService(
             ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
             connection)
     }

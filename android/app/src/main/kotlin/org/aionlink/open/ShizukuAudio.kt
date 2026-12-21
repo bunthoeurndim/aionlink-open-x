@@ -222,7 +222,9 @@ class ShizukuAudioCapture(
     }
 
     fun start() {
-        Shizuku.bindUserService(
+        val own = ShellService.service
+        if (own != null) connection.onServiceConnected(null, own.asBinder())
+        else Shizuku.bindUserService(
             ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_AUDIO, "audio"),
             connection)
     }

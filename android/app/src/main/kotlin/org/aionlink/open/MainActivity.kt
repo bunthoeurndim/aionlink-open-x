@@ -1759,11 +1759,11 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) { }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, Shizuku stopped, bank apps can open.") }
+                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; ShellService.stop(context); model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
                         if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
-                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, Shizuku stopped, bank apps can open.")
+                            bankMode = true; bankManual = true; ShellService.stop(context); model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }
