@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.122-research — 2026-12-21 (branch embedded-shell)
+
+Pairing replicated from Shizuku AdbPairingService
+pattern: foreground service, port in reply intent.
+
 ## 0.42.0.121-research — 2026-12-21 (branch embedded-shell)
 
 Pairing code via service PendingIntent; pairing port
