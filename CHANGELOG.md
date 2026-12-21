@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.120-research — 2026-12-21 (branch embedded-shell)
+
+Use libadb AdbMdns (own-host filtering) for pairing
+port discovery; notification confirms code receipt.
+
 ## 0.42.0.119-research — 2026-12-21 (branch embedded-shell)
 
 Detect pairing-code dialog via mDNS and re-notify

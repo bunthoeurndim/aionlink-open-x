@@ -39,36 +39,22 @@ object ShellPairing {
         } catch (_: Exception) { }
     }
 
-    private var multicastLock: WifiManager.MulticastLock? = null
+    private var mdns: io.github.muntashirakon.adb.android.AdbMdns? = null
     private fun discover(context: Context) {
         try {
             val wifi = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            multicastLock = wifi.createMulticastLock("aionlink-pairing").apply {
-                setReferenceCounted(false); acquire()
-            }
+            wifi.createMulticastLock("aionlink-pairing").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) { }
-        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-        discovery?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) { } }
-        val listener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(t: String) { }
-            override fun onDiscoveryStopped(t: String) { }
-            override fun onStartDiscoveryFailed(t: String, e: Int) { status = "Shell pairing: mDNS start failed $e" }
-            override fun onStopDiscoveryFailed(t: String, e: Int) { }
-            override fun onServiceLost(s: NsdServiceInfo) { }
-            override fun onServiceFound(s: NsdServiceInfo) {
-                nsd.resolveService(s, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(si: NsdServiceInfo, e: Int) { }
-                    override fun onServiceResolved(si: NsdServiceInfo) {
-                        pairingPort = si.port
-                        status = "Shell pairing: pairing code dialog detected (port $pairingPort), enter code in notification"
-                        notify(context, "Pairing code detected", "Enter the 6-digit code shown in Wireless debugging.", true)
-                    }
-                })
+        mdns?.stop()
+        mdns = io.github.muntashirakon.adb.android.AdbMdns(
+            context, io.github.muntashirakon.adb.android.AdbMdns.SERVICE_TYPE_TLS_PAIRING
+        ) { _, port ->
+            if (port > 0) {
+                pairingPort = port
+                status = "Shell pairing: pairing code dialog detected (port $port), enter code in notification"
+                notify(context, "Pairing code detected", "Enter the 6-digit code shown in Wireless debugging.", true)
             }
-        }
-        discovery = listener
-        try { nsd.discoverServices("_adb-tls-pairing._tcp", NsdManager.PROTOCOL_DNS_SD, listener) }
-        catch (e: Exception) { status = "Shell pairing: mDNS failed ${e.message}" }
+        }.also { it.start() }
     }
 
     fun notify(context: Context, title: String, text: String, withInput: Boolean) {
@@ -93,6 +79,7 @@ object ShellPairing {
 
 class ShellPairingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        ShellPairing.notify(context, "Code received", "Pairing now...", false)
         val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("code")?.toString()?.trim().orEmpty()
         if (code.isEmpty()) return
         ShellPairing.notify(context, "Pairing...", "Code received, finding pairing port...", false)
