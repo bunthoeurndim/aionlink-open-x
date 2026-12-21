@@ -103,16 +103,23 @@ object ShellSpike {
     /** Auto-discover adbd (TLS connect), connect, run `id`, report output. */
     fun connectAndProbe(context: Context, onResult: (String) -> Unit) {
         Thread {
-            val msg = try {
-                val m = manager(context)
-                if (!m.isConnected) {
-                    val ok = m.autoConnect(context.applicationContext, 15000)
-                    if (!ok) throw IllegalStateException("autoConnect returned false (wireless debugging on? paired?)")
-                }
-                val stream = m.openStream("shell:id; echo ---; id -u")
-                val out = stream.openInputStream().bufferedReader().readText().trim()
-                "Shell spike id: $out"
-            } catch (e: Exception) { "Shell spike connect FAILED: ${e.javaClass.simpleName}: ${e.message}" }
+            var msg = ""
+            var last: Exception? = null
+            for (attempt in 1..5) {
+                try {
+                    Thread.sleep(if (attempt == 1) 2000 else 3000)
+                    val m = manager(context)
+                    if (!m.isConnected) {
+                        val ok = m.autoConnect(context.applicationContext, 15000)
+                        if (!ok) throw IllegalStateException("autoConnect returned false")
+                    }
+                    val stream = m.openStream("shell:id")
+                    val out = stream.openInputStream().bufferedReader().readText().trim()
+                    if (out.isEmpty()) throw IllegalStateException("empty id output")
+                    msg = "Shell spike id: $out"; last = null; break
+                } catch (e: Exception) { last = e }
+            }
+            if (last != null) msg = "Shell spike connect FAILED after retries: ${last.javaClass.simpleName}: ${last.message}"
             onResult(msg)
         }.apply { isDaemon = true; name = "shell-spike-connect" }.start()
     }

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.123-research — 2026-12-21 (branch embedded-shell)
+
+Pairing works; connect probe retries 5x with delay
+after pairing (stream closed on first attempt).
+
 ## 0.42.0.122-research — 2026-12-21 (branch embedded-shell)
 
 Pairing replicated from Shizuku AdbPairingService
