@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.128-research — 2026-12-22 (branch embedded-shell)
+
+Polish: Bank OFF auto-starts own shell (no Shizuku
+redirect), shell wording in menus, app logo in
+pairing notification.
+
 ## 0.42.0.127-research — 2026-12-21 (branch embedded-shell)
 
 Own shell service counts as READY everywhere
