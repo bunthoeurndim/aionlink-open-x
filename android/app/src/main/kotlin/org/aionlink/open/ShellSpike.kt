@@ -12,8 +12,8 @@ import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Random
-import sun.security.tools.keytool.CertAndKeyGen
-import sun.security.x509.X500Name
+import android.sun.security.tools.keytool.CertAndKeyGen
+import android.sun.security.x509.X500Name
 
 /**
  * Embedded-shell spike (branch embedded-shell, phase 1).
