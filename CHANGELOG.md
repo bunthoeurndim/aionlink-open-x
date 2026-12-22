@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.141-research — 2026-12-22 (branch embedded-shell)
+
+Removed manual pairing port/code UI.
+
 ## 0.42.0.140-research — 2026-12-22 (branch embedded-shell)
 
 Notification groups show real app logo; alert Open button removed.

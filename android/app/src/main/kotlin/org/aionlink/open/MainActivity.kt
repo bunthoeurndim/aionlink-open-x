@@ -1772,20 +1772,10 @@ class MainActivity : ComponentActivity() {
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
-            var spikePort by remember { mutableStateOf("") }
-            var spikeCode by remember { mutableStateOf("") }
             var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
-            OutlinedTextField(spikePort, { spikePort = it.filter { c -> c.isDigit() } },
-                label = { Text("Shell spike pairing port") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(spikeCode, { spikeCode = it.filter { c -> c.isDigit() } },
-                label = { Text("Shell spike pairing code (6 digits)") }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = {
                 ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus)
             }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell") }
-            OutlinedButton(onClick = {
-                spikeStatus = "Shell spike: pairing..."
-                ShellSpike.pair(context, spikePort.toIntOrNull() ?: 0, spikeCode) { spikeStatus = it; model.event(it) }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: pair manually (port + code)") }
             OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
