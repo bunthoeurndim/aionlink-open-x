@@ -57,6 +57,8 @@
         <activity android:name=".CarLauncherActivity" android:exported="false" android:launchMode="singleTask"
             android:taskAffinity="org.aionlink.open.car" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+        <receiver android:name=".ShellBinderReceiver" android:exported="true"><intent-filter><action android:name="org.aionlink.open.SHELL_BINDER" /></intent-filter></receiver>
+        <service android:name=".ShellPairingService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".ProjectionService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <!-- Build 80: Shizuku binder provider (optional sound route). -->
         <provider android:name="rikka.shizuku.ShizukuProvider"

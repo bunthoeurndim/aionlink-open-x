@@ -575,6 +575,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
+        // Pre-connect shell check: ensure shell working before car session
+        if (projection.quality.mode() == ProjectionMode.DASHBOARD && !BankMode.isOn(getApplication())) ShellService.start(getApplication()) { event("Pre-connect shell: $it") }
+        event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {
             // Build 71, issue 3 — Wi-Fi gate, before ANY connect work:
@@ -1680,12 +1683,13 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Sound via Shizuku (optional)", style = MaterialTheme.typography.titleMedium)
+            Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
+            Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
-                ShizukuStatus.NOT_INSTALLED -> "Shizuku is not installed. With Shizuku, car sound needs no share-screen ask, and you can send only chosen apps (like YouTube Music) to the car while the rest plays on the phone. Without it, sound works as today."
-                ShizukuStatus.NOT_RUNNING -> "Shizuku is installed but not running. Open Shizuku and start it (after a phone restart it must be started again). Until then, connections use the share-screen ask as today."
-                ShizukuStatus.NO_PERMISSION -> "Shizuku is running. Tap the button below and allow AionLink in Shizuku (one time)."
-                ShizukuStatus.READY -> "Shizuku is ready. When the toggle is on, connecting asks no share-screen for sound (mirror still asks, for the picture)."
+                ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not paired yet. Pair it below (one time, Wi-Fi needed), then car sound needs no share-screen ask."
+                ShizukuStatus.NOT_RUNNING -> "AionLink shell service is not running. Tap Start shell service below (wireless debugging must be on). Until then, connections use the share-screen ask."
+                ShizukuStatus.NO_PERMISSION -> "Shell service needs pairing. Tap Pair AionLink shell below."
+                ShizukuStatus.READY -> "AionLink shell is ready. When the toggle is on, connecting asks no share-screen for sound (mirror still asks, for the picture)."
             })
             OutlinedButton(onClick = {
                 shizukuStatus = ShizukuAudio.status(context)
@@ -1697,12 +1701,12 @@ class MainActivity : ComponentActivity() {
                         if (granted) model.projection.quality.setShizukuSound(true)
                         model.event(if (granted) "Shizuku permission granted; sound via Shizuku on" else "Shizuku permission denied")
                     }
-                    else -> model.event("Shizuku is not ready yet; sound stays on share-screen")
+                    else -> model.event("Shell service is not ready yet; sound stays on share-screen")
                 }
             }, enabled = shizukuSound || shizukuStatus == ShizukuStatus.READY || shizukuStatus == ShizukuStatus.NO_PERMISSION,
                 modifier = Modifier.fillMaxWidth()) {
-                Text(if (shizukuSound) "Sound via Shizuku: ON (no share-screen ask for sound)"
-                     else "Sound via Shizuku: OFF (share-screen ask, as today)")
+                Text(if (shizukuSound) "Sound via shell: ON (no share-screen ask for sound)"
+                     else "Sound via shell: OFF (share-screen ask)")
             }
             var soundTest by remember { mutableStateOf("") }
             var soundTestRunning by remember { mutableStateOf(false) }
@@ -1743,7 +1747,7 @@ class MainActivity : ComponentActivity() {
                 cap.start()
             }, enabled = shizukuStatus == ShizukuStatus.READY && !soundTestRunning,
                 modifier = Modifier.fillMaxWidth()) {
-                Text(if (soundTest.isEmpty()) "Test Shizuku sound (no car needed)" else soundTest)
+                Text(if (soundTest.isEmpty()) "Test shell sound (no car needed)" else soundTest)
             }
             var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
             var bankManual by remember { mutableStateOf(BankMode.manualOverride(context)) }
@@ -1751,34 +1755,46 @@ class MainActivity : ComponentActivity() {
                 if (bankMode) {
                     if (BankMode.setManual(context, false)) {
                         bankMode = false; bankManual = false
-                        model.event("Bank mode OFF (manual): wireless debugging on, USB stays off. Shizuku start requested; if it does not come up, tap Start in Shizuku.")
-                        ShizukuAudio.requestStart(context)
-                        try {
-                            val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAudio.managerPackage(context) ?: ShizukuAudio.PACKAGE)
-                            if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: Exception) { }
+                        model.event("Bank mode OFF: wireless debugging on, starting AionLink shell service...")
+                        ShellService.start(context) { model.event(it) }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, Shizuku stopped, bank apps can open.") }
+                    ShellService.stop(context); if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
-                        if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
-                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, Shizuku stopped, bank apps can open.")
+                        ShellService.stop(context); if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
+                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Bank mode: ON (Shizuku stopped)" else "Bank mode: OFF") +
+                Text((if (bankMode) "Bank mode: ON (shell stopped)" else "Bank mode: OFF") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
+            // Embedded-shell spike (branch embedded-shell): pair + id probe.
+            var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
+            OutlinedButton(onClick = {
+                ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell") }
+            OutlinedButton(onClick = {
+                spikeStatus = "Shell spike: connecting..."
+                ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            OutlinedButton(onClick = {
+                ShellService.start(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
+            OutlinedButton(onClick = {
+                ShellService.soundTest(context) { spikeStatus = it; model.event(it) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Test sound via shell service") }
+            Text(spikeStatus)
             if (shizukuSound) {
                 OutlinedButton(onClick = {
                     model.projection.quality.setShizukuSoundMode(
                         if (shizukuMode == ShizukuSoundMode.ALL) ShizukuSoundMode.APPS else ShizukuSoundMode.ALL)
                 }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (shizukuMode == ShizukuSoundMode.ALL)
-                        "Shizuku sound: ALL phone sounds to the car, phone silent"
-                    else "Shizuku sound: only chosen apps to the car, rest on phone")
+                        "Shell sound: ALL phone sounds to the car, phone silent"
+                    else "Shell sound: only chosen apps to the car, rest on phone")
                 }
                 if (shizukuMode == ShizukuSoundMode.APPS) {
                     OutlinedButton(onClick = { showSoundAppPicker = true }, modifier = Modifier.fillMaxWidth()) {

@@ -1218,7 +1218,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
         <span class="nb-sender" id="nbSender"></span><br>
         <span class="nb-text" id="nbText"></span></span>
-      <button class="nb-open" id="nbOpen" type="button">Open</button>
       <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
     </div>
     <div class="dash rail-icons" id="dash">
@@ -3030,14 +3029,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function refreshHomeMini(){
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
-    if(blocked){
-      homeMapMode='osm';
-      try { localStorage.setItem('homeMapMode','osm'); } catch(e){}
-      PhoneBridge.setHomeMapMode('osm');
-      document.body.classList.remove('google-home');
-      toast(blocked+' — home map stays OpenStreetMap');
-      return;
-    }
+    if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
     var r=stageViewRect();
     if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
     r.h=Math.max(50, Math.min(r.h,960)-118);
@@ -3066,7 +3058,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
-  setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
+  markRail('home'); setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
   setInterval(function(){
     if(!document.body.classList.contains('google-home')) return;
     $('gWxTxt').textContent=$('wxTemp').textContent;
@@ -3356,7 +3348,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('settingsScreen').hidden=true;
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-close-screen]'), function(b){
-    b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
+    b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); if(homeMapMode==='google') refreshHomeMini(); });
   });
   /* Hide the native YouTube view and the 'yt-open' body class together:
      the class hides the Home chrome (in particular the media pill) while
@@ -4347,6 +4339,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       $('msStreamTxt').textContent=tf('{x} is playing: {y}', t(streamSt.live? 'Radio — Live' : 'Radio — Podcast'), (streamSt.title||''));
     } else banner.hidden=true;
     if(localTab){ renderLocalScreen(); return; }
+    document.querySelector('#mediaScreen .media-body').style.display='';
+    $('msLocalEmpty').style.display='none';
     renderQueue(m);
   }
   /* Local art: the file's own cover only, at its own size when small
@@ -7194,13 +7188,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var groups=[], byApp={};
     list.forEach(function(n){
       var app=n.app||'Notifications';
-      if(!byApp[app]){ byApp[app]={ app:app, items:[] }; groups.push(byApp[app]); }
+      if(!byApp[app]){ byApp[app]={ app:app, icon:n.icon||'', items:[] }; groups.push(byApp[app]); }
       byApp[app].items.push(n);
     });
     groups.forEach(function(g){
       var wrap=document.createElement('div'); wrap.className='notif-group';
       var head=document.createElement('div'); head.className='notif-ghead';
-      head.innerHTML='<span class="app-ic" style="background:'+notifAppColor(g.app)+'">'+esc(notifInitials(g.app))+'</span>'
+      head.innerHTML=(g.icon? '<img class="app-ic" src="'+g.icon+'" alt="">' : '<span class="app-ic" style="background:'+notifAppColor(g.app)+'">'+esc(notifInitials(g.app))+'</span>')
         +'<span class="g-name">'+esc(g.app)+'</span>'
         +'<span class="g-count">'+g.items.length+(g.items.length===1? ' notification' : ' notifications')+'</span>';
       wrap.appendChild(head);

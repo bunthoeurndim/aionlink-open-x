@@ -1,5 +1,151 @@
 # Changes
 
+## 0.42.0.143-research — 2026-12-22 (merged to main)
+
+Embedded AionLink shell merged to main: notification pairing,
+own shell service for sound/mini-apps, Bank mode (wireless
+debugging only, developer options stay on), hotspot fallback
+when no Wi-Fi, Dashboard-only shell pre-check (Lite no
+shell/share, Mirror share only), notification logos, home
+rail focus and Google home-map retry.
+
+## 0.42.0.142-research — 2026-12-22 (branch embedded-shell)
+
+Home rail focused on launch; Google home map retries instead of
+flipping to OSM, Back to Home restores it.
+
+## 0.42.0.141-research — 2026-12-22 (branch embedded-shell)
+
+Removed manual pairing port/code UI.
+
+## 0.42.0.140-research — 2026-12-22 (branch embedded-shell)
+
+Notification groups show real app logo; alert Open button removed.
+
+## 0.42.0.139-research — 2026-12-22 (branch embedded-shell)
+
+Shell pre-check Dashboard only; Lite/Mirror no shell,
+Mirror keeps share-screen. Connect mode logging.
+
+## 0.42.0.138-research — 2026-12-22 (branch embedded-shell)
+
+Pre-connect shell check on Connect.
+
+## 0.42.0.137-research — 2026-12-22 (branch embedded-shell)
+
+README: embedded shell + Bank mode documented.
+
+## 0.42.0.136-research — 2026-12-22 (branch embedded-shell)
+
+Dead shell binder cleared via linkToDeath + ping;
+fixes DeadObjectException mini-app -13.
+
+## 0.42.0.135-research — 2026-12-22 (branch embedded-shell)
+
+No Wi-Fi: local-only hotspot for shell start, released
+after. General Android API.
+
+## 0.42.0.134-research — 2026-12-22 (branch embedded-shell)
+
+Bank mode only toggles wireless debugging; developer
+options stay on so reconnect works.
+
+## 0.42.0.133-research — 2026-12-22 (branch embedded-shell)
+
+Blocked mini-app no longer leaves invisible overlay
+blocking dashboard touches.
+
+## 0.42.0.132-research — 2026-12-22 (branch embedded-shell)
+
+Mini-app shell wording; notification bridge sends
+source-app icon.
+
+## 0.42.0.131-research — 2026-12-22 (branch embedded-shell)
+
+Car connect auto-starts own shell with retries (no
+Shizuku start); shell stops before Bank ON wireless
+off; phone status precedence fix.
+
+## 0.42.0.130-research — 2026-12-22 (branch embedded-shell)
+
+Fix Media Phone tab blank after Local tab hid body.
+
+## 0.42.0.129-research — 2026-12-22 (branch embedded-shell)
+
+Shell status in phone status; app logo as large
+icon in pairing notifications.
+
+## 0.42.0.128-research — 2026-12-22 (branch embedded-shell)
+
+Polish: Bank OFF auto-starts own shell (no Shizuku
+redirect), shell wording in menus, app logo in
+pairing notification.
+
+## 0.42.0.127-research — 2026-12-21 (branch embedded-shell)
+
+Own shell service counts as READY everywhere
+(preview/mini-app/sound gates no longer demand Shizuku).
+
+## 0.42.0.126-research — 2026-12-21 (branch embedded-shell)
+
+Phase 3: sound + mini-apps prefer own shell service
+(Shizuku fallback); Bank ON stops own shell service.
+
+## 0.42.0.125-research — 2026-12-21 (branch embedded-shell)
+
+Pass system context to shell service (sound -1 fix).
+
+## 0.42.0.124-research — 2026-12-21 (branch embedded-shell)
+
+Phase 2: own shell-uid service via app_process,
+binder broadcast back to app, sound test through it.
+
+## 0.42.0.123-research — 2026-12-21 (branch embedded-shell)
+
+Pairing works; connect probe retries 5x with delay
+after pairing (stream closed on first attempt).
+
+## 0.42.0.122-research — 2026-12-21 (branch embedded-shell)
+
+Pairing replicated from Shizuku AdbPairingService
+pattern: foreground service, port in reply intent.
+
+## 0.42.0.121-research — 2026-12-21 (branch embedded-shell)
+
+Pairing code via service PendingIntent; pairing port
+persisted so process death cannot lose it.
+
+## 0.42.0.120-research — 2026-12-21 (branch embedded-shell)
+
+Use libadb AdbMdns (own-host filtering) for pairing
+port discovery; notification confirms code receipt.
+
+## 0.42.0.119-research — 2026-12-21 (branch embedded-shell)
+
+Detect pairing-code dialog via mDNS and re-notify
+"Pairing code detected" ready for code entry.
+
+## 0.42.0.118-research — 2026-12-21 (branch embedded-shell)
+
+Pairing fix: Wi-Fi multicast lock for mDNS discovery,
+receiver waits up to 30s for pairing port and updates
+notification immediately (no stuck loading spinner).
+
+## 0.42.0.117-research — 2026-12-21 (branch embedded-shell)
+
+Shizuku-style pairing: tap Pair, Wireless debugging settings
+open, pairing port auto-discovered via mDNS, 6-digit code
+entered in the notification, then auto-connect + id probe.
+Manual port+code kept as fallback.
+
+## 0.42.0.116-research — 2026-12-21 (branch embedded-shell)
+
+Embedded-shell spike phase 1: AionLink pairs itself with the
+phone's wireless-debugging adbd (libadb-android + Conscrypt),
+auto-connects, and runs `id` to prove shell uid without the
+Shizuku app. Research: docs/EMBEDDED_SHELL_RESEARCH.md.
+Not on main; Shizuku path unchanged.
+
 ## 0.42.0.115-research — 2026-12-21
 
 Shizuku start on Bank OFF retries: the first START broadcast

@@ -1,0 +1,136 @@
+package org.aionlink.open
+
+import android.content.Context
+import android.os.Build
+import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import java.io.File
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.cert.Certificate
+import java.security.cert.CertificateFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Random
+import android.sun.security.x509.AlgorithmId
+import android.sun.security.x509.CertificateAlgorithmId
+import android.sun.security.x509.CertificateExtensions
+import android.sun.security.x509.CertificateIssuerName
+import android.sun.security.x509.CertificateSerialNumber
+import android.sun.security.x509.CertificateSubjectName
+import android.sun.security.x509.CertificateValidity
+import android.sun.security.x509.CertificateVersion
+import android.sun.security.x509.CertificateX509Key
+import android.sun.security.x509.KeyIdentifier
+import android.sun.security.x509.PrivateKeyUsageExtension
+import android.sun.security.x509.SubjectKeyIdentifierExtension
+import android.sun.security.x509.X500Name
+import android.sun.security.x509.X509CertImpl
+import android.sun.security.x509.X509CertInfo
+
+/**
+ * Embedded-shell spike (branch embedded-shell, phase 1).
+ * Pairs AionLink itself with the phone's wireless-debugging adbd,
+ * connects, and runs `id` to prove shell uid — no Shizuku app.
+ * Key/cert live in app-private storage, never logged.
+ */
+object ShellSpike {
+    private class Manager(context: Context) : AbsAdbConnectionManager() {
+        private val dir = File(context.filesDir, "shell-spike").apply { mkdirs() }
+        private val keyFile = File(dir, "adbkey.pk8")
+        private val certFile = File(dir, "adbkey.cert")
+        private val privateKey: PrivateKey
+        private val certificate: Certificate
+
+        init {
+            setApi(Build.VERSION.SDK_INT)
+            setTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            if (!keyFile.exists() || !certFile.exists()) generate()
+            privateKey = KeyFactory.getInstance("RSA")
+                .generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
+            certificate = certFile.inputStream().use {
+                CertificateFactory.getInstance("X.509").generateCertificate(it)
+            }
+        }
+
+        private fun generate() {
+            val kpg = KeyPairGenerator.getInstance("RSA")
+            kpg.initialize(2048, SecureRandom.getInstance("SHA1PRNG"))
+            val kp = kpg.generateKeyPair()
+            val algorithm = "SHA512withRSA"
+            val notBefore = java.util.Date()
+            val notAfter = java.util.Date(notBefore.time + 10L * 365 * 24 * 3600 * 1000)
+            val extensions = CertificateExtensions()
+            extensions.set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(
+                KeyIdentifier(kp.public).identifier))
+            val x500 = X500Name("CN=AionLinkOpen")
+            extensions.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
+            val info = X509CertInfo()
+            info.set("version", CertificateVersion(2))
+            info.set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
+            info.set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algorithm)))
+            info.set("subject", CertificateSubjectName(x500))
+            info.set("key", CertificateX509Key(kp.public))
+            info.set("validity", CertificateValidity(notBefore, notAfter))
+            info.set("issuer", CertificateIssuerName(x500))
+            info.set("extensions", extensions)
+            val cert = X509CertImpl(info)
+            cert.sign(kp.private, algorithm)
+            keyFile.writeBytes(kp.private.encoded)
+            certFile.writeBytes(cert.encoded)
+        }
+
+        override fun getPrivateKey(): PrivateKey = privateKey
+        override fun getCertificate(): Certificate = certificate
+        override fun getDeviceName(): String = "AionLinkOpen"
+    }
+
+    @Volatile private var manager: Manager? = null
+    private fun manager(context: Context): Manager =
+        manager ?: synchronized(this) { manager ?: Manager(context.applicationContext).also { manager = it } }
+
+    /** Pair with the pairing port + 6-digit code from Wireless debugging settings. */
+    fun pair(context: Context, port: Int, code: String, onResult: (String) -> Unit) {
+        Thread {
+            val msg = try {
+                val ok = manager(context).pair("127.0.0.1", port, code)
+                if (ok) "Shell spike: paired OK" else "Shell spike: pairing returned false"
+            } catch (e: Exception) { "Shell spike pair FAILED: ${e.javaClass.simpleName}: ${e.message}" }
+            onResult(msg)
+        }.apply { isDaemon = true; name = "shell-spike-pair" }.start()
+    }
+
+    /** Auto-discover adbd (TLS connect), connect, run `id`, report output. */
+    fun exec(context: Context, command: String) {
+        Thread {
+            try {
+                val m = manager(context)
+                if (!m.isConnected) m.autoConnect(context.applicationContext, 15000)
+                m.openStream("shell:$command")
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true }.start()
+    }
+
+    fun connectAndProbe(context: Context, onResult: (String) -> Unit) {
+        Thread {
+            var msg = ""
+            var last: Exception? = null
+            for (attempt in 1..5) {
+                try {
+                    Thread.sleep(if (attempt == 1) 2000 else 3000)
+                    val m = manager(context)
+                    if (!m.isConnected) {
+                        val ok = m.autoConnect(context.applicationContext, 15000)
+                        if (!ok) throw IllegalStateException("autoConnect returned false")
+                    }
+                    val stream = m.openStream("shell:id")
+                    val out = stream.openInputStream().bufferedReader().readText().trim()
+                    if (out.isEmpty()) throw IllegalStateException("empty id output")
+                    msg = "Shell spike id: $out"; last = null; break
+                } catch (e: Exception) { last = e }
+            }
+            if (last != null) msg = "Shell spike connect FAILED after retries: ${last.javaClass.simpleName}: ${last.message}"
+            onResult(msg)
+        }.apply { isDaemon = true; name = "shell-spike-connect" }.start()
+    }
+}
