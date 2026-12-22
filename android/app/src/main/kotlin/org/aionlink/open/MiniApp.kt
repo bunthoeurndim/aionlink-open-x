@@ -194,7 +194,7 @@ class MiniAppSurfaceView(
         translationX = 0f
         isClickable = true
         isEnabled = true
-        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); onStatus(it); return }
+        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
     }
 

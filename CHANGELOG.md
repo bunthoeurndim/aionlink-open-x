@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.133-research — 2026-12-22 (branch embedded-shell)
+
+Blocked mini-app no longer leaves invisible overlay
+blocking dashboard touches.
+
 ## 0.42.0.132-research — 2026-12-22 (branch embedded-shell)
 
 Mini-app shell wording; notification bridge sends
