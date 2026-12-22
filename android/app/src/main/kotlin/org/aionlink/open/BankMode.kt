@@ -41,8 +41,7 @@ object BankMode {
         val r = context.contentResolver
         return try {
             Settings.Global.getInt(r, Settings.Global.ADB_ENABLED, 0) == 0 &&
-                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 0 &&
-                Settings.Global.getInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0
+                Settings.Global.getInt(r, "adb_wifi_enabled", 0) == 0
         } catch (_: Exception) { false }
     }
 
@@ -54,8 +53,7 @@ object BankMode {
                 Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0)
                 // Wireless off stops adbd and the Shizuku server;
                 // ABA blocks while Shizuku runs, so this is required.
-                Settings.Global.putInt(r, "adb_wifi_enabled", 0)
-                Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+                Settings.Global.putInt(r, "adb_wifi_enabled", 0) // keep dev options on (ABA allows)
             } else {
                 Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
                 Settings.Global.putInt(r, "adb_wifi_enabled", 1)

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.134-research — 2026-12-22 (branch embedded-shell)
+
+Bank mode only toggles wireless debugging; developer
+options stay on so reconnect works.
+
 ## 0.42.0.133-research — 2026-12-22 (branch embedded-shell)
 
 Blocked mini-app no longer leaves invisible overlay
