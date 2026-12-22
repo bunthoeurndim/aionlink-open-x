@@ -14,7 +14,26 @@ object ShellService {
     @Volatile var service: IShizukuAudioService? = null
     @Volatile var status: String = "Shell service: not started"
 
-    fun start(context: Context, onResult: (String) -> Unit) {
+
+    private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
+    fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val wifi = cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        if (wifi) { onReady(); return }
+        try {
+            val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
+                override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
+                    hotspotReservation = res; onReady()
+                }
+                override fun onFailed(reason: Int) { onReady() }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (_: Exception) { onReady() }
+    }
+    fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
+
+    fun start(context: Context, onResult: (String) -> Unit) { ensureWifiOrHotspot(context) { startInner(context, onResult) } }
+    private fun startInner(context: Context, onResult: (String) -> Unit) {
         if (service != null) { onResult("Shell service: already running"); return }
         status = "Shell service: starting via embedded shell..."
         ShellSpike.exec(context,
@@ -30,7 +49,7 @@ object ShellService {
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 20s (paired? Wi-Fi/wireless debugging on?)"
-            status = msg; onResult(msg)
+            status = msg; releaseHotspot(); onResult(msg)
         }.start()
     }
 
@@ -58,7 +77,7 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; onResult(msg)
+            status = msg; releaseHotspot(); onResult(msg)
         }.start()
     }
 }

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.135-research — 2026-12-22 (branch embedded-shell)
+
+No Wi-Fi: local-only hotspot for shell start, released
+after. General Android API.
+
 ## 0.42.0.134-research — 2026-12-22 (branch embedded-shell)
 
 Bank mode only toggles wireless debugging; developer
