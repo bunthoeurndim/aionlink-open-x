@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.136-research — 2026-12-22 (branch embedded-shell)
+
+Dead shell binder cleared via linkToDeath + ping;
+fixes DeadObjectException mini-app -13.
+
 ## 0.42.0.135-research — 2026-12-22 (branch embedded-shell)
 
 No Wi-Fi: local-only hotspot for shell start, released

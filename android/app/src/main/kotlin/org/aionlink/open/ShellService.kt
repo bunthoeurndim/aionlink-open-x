@@ -34,7 +34,7 @@ object ShellService {
 
     fun start(context: Context, onResult: (String) -> Unit) { ensureWifiOrHotspot(context) { startInner(context, onResult) } }
     private fun startInner(context: Context, onResult: (String) -> Unit) {
-        if (service != null) { onResult("Shell service: already running"); return }
+        if (service != null && service!!.asBinder().pingBinder()) { onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
         ShellSpike.exec(context,
             "CLASSPATH=" + context.applicationInfo.sourceDir +
@@ -86,6 +86,7 @@ class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
+            try { binder.linkToDeath({ ShellService.service = null; ShellService.status = "Shell service: died, restart needed" }, 0) } catch (_: Exception) {}
         ShellService.status = "Shell service: binder received"
     }
 }
