@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.139-research — 2026-12-22 (branch embedded-shell)
+
+Shell pre-check Dashboard only; Lite/Mirror no shell,
+Mirror keeps share-screen. Connect mode logging.
+
 ## 0.42.0.138-research — 2026-12-22 (branch embedded-shell)
 
 Pre-connect shell check on Connect.
