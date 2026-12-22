@@ -575,6 +575,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
+        // Pre-connect shell check: ensure shell working before car session
+        if (!BankMode.isOn(application)) ShellService.start(application) { event("Pre-connect shell: $it") }
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {
             // Build 71, issue 3 — Wi-Fi gate, before ANY connect work:
