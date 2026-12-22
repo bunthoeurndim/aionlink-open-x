@@ -21,12 +21,15 @@ object ShellService {
             "CLASSPATH=" + context.applicationInfo.sourceDir +
             " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
         Thread {
-            for (i in 1..20) {
+            for (i in 1..10) {
                 if (service != null) break
-                Thread.sleep(500)
+                Thread.sleep(2000)
+                if (service == null) ShellSpike.exec(context,
+                    "CLASSPATH=" + context.applicationInfo.sourceDir +
+                    " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
-                      else "Shell service: binder not received in 10s"
+                      else "Shell service: binder not received in 20s (paired? Wi-Fi/wireless debugging on?)"
             status = msg; onResult(msg)
         }.start()
     }

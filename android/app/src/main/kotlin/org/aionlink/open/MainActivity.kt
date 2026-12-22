@@ -1680,7 +1680,7 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Phone status: shell " + if (ShellService.service != null) "RUNNING" else "stopped" + " · Bank " + if (BankMode.isOn(context)) "ON" else "OFF")
+            Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
                 ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not paired yet. Pair it below (one time, Wi-Fi needed), then car sound needs no share-screen ask."
@@ -1756,11 +1756,11 @@ class MainActivity : ComponentActivity() {
                         ShellService.start(context) { model.event(it) }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; ShellService.stop(context); model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.") }
+                    ShellService.stop(context); if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
-                        if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
-                            bankMode = true; bankManual = true; ShellService.stop(context); model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.")
+                        ShellService.stop(context); if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
+                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }

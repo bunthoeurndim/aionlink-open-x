@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0.131-research — 2026-12-22 (branch embedded-shell)
+
+Car connect auto-starts own shell with retries (no
+Shizuku start); shell stops before Bank ON wireless
+off; phone status precedence fix.
+
 ## 0.42.0.130-research — 2026-12-22 (branch embedded-shell)
 
 Fix Media Phone tab blank after Local tab hid body.
