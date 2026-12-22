@@ -47,6 +47,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     @Volatile private var running = false
     private var miniDisplay: VirtualDisplay? = null
+    private var miniPkg: String? = null
+    private var miniW = -1
+    private var miniH = -1
     private var miniWakeLock: PowerManager.WakeLock? = null
     private var policy: Any? = null
     private var record: AudioRecord? = null
@@ -342,9 +345,23 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * new-display mode uses. Returns display id, or code|reason.
      */
     override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean): String {
-        releaseMiniAppDisplay()
         val ctx = context ?: return "-1|no context"
         if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
+        // Build 145: same app at same size reuses its display
+        // (diagnostics showed ids 155-179 churn from recreating).
+        // Move it to the new surface and bring the app forward.
+        val existing = miniDisplay
+        if (existing != null && miniPkg == pkg && miniW == width && miniH == height) {
+            try {
+                existing.setSurface(surface)
+                if (keepAlive) startKeepAwake()
+                val id = existing.display.displayId
+                val path = launchMiniApp(ctx, pkg, id)
+                if (path != null) return "$id|path=reuse+$path"
+            } catch (_: Exception) { }
+            // Reuse failed: fall through to a fresh display.
+        }
+        releaseMiniAppDisplay()
         val display = try {
             val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
@@ -362,40 +379,53 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (error: Exception) {
             return "-11|${error.javaClass.simpleName}: ${error.message}"
         }
-        miniDisplay = display
+        miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height
         val displayId = display.display.displayId
         // Build 108: keep-alive only for car-connected mini-apps.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake()
-        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-            ?: run { releaseMiniAppDisplay(); return "-12|app not found" }
+        val path = launchMiniApp(ctx, pkg, displayId)
+        if (path != null) return "$displayId|path=$path"
+        releaseMiniAppDisplay()
+        return "-12|all launch paths refused (see log)"
+    }
+
+
+    /**
+     * Build 145: launch [pkg] on [displayId], returning the path
+     * that worked or null. Diagnostics (build 144) showed the
+     * plain shell-package context intermittently presenting
+     * package=android for uid 2000, refused with -12, while the
+     * same app succeeded moments later. So: try plain shell
+     * context, retry once through ShellContext (explicit shell
+     * package/op/attribution identity), then the activity-task
+     * manager with callingPackage=com.android.shell.
+     */
+    private fun launchMiniApp(ctx: Context, pkg: String, displayId: Int): String? {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return null
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
-
-        // Build 83: launch AS SHELL. Build 82 launched wearing the app's
-        // package name and Android refused (-12). scrcpy launches from a
-        // shell-package context; try that first, then the hidden
-        // activity-task manager with callingPackage=com.android.shell.
-        val errors = StringBuilder()
         try {
-            val shell = ctx.createPackageContext("com.android.shell", 0)
-            shell.startActivity(intent, options)
-            return displayId.toString()
+            ctx.createPackageContext(SHELL_PACKAGE, 0).startActivity(intent, options)
+            return "shellctx"
         } catch (error: Exception) {
-            errors.append("shellctx ${error.javaClass.simpleName}: ${error.message}; ")
+            lastErr = "mini launch shellctx ${error.javaClass.simpleName}: ${error.message}"
         }
         try {
+            val base = ctx.createPackageContext(SHELL_PACKAGE, 0)
+            ShellContext(base).startActivity(intent, options)
+            return "shellctx-retry"
+        } catch (error: Exception) {
+            lastErr = "mini launch shellctx-retry ${error.javaClass.simpleName}: ${error.message}"
+        }
+        return try {
             val atmClass = Class.forName("android.app.ActivityTaskManager")
             val service = atmClass.getMethod("getService").invoke(null)
             val start = service.javaClass.methods.firstOrNull {
                 it.name == "startActivity" && it.parameterTypes.any { t -> t == Intent::class.java }
             } ?: throw NoSuchMethodException("startActivity")
-            // Build 85: fill slots BY TYPE. Android 17's signature has an
-            // extra callingFeatureId String; build 84's fixed indexes put
-            // the Intent in a String slot. First String = callingPackage
-            // (shell), Intent = launch intent, Bundle = options, ints =
-            // requestCode -1, flags 0, userId 0.
+            // Build 85: fill slots BY TYPE (see git history).
             val args = arrayOfNulls<Any>(start.parameterTypes.size)
             var stringSeen = 0
             var intSeen = 0
@@ -403,19 +433,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 when {
                     type == Intent::class.java -> args[i] = intent
                     type == android.os.Bundle::class.java -> args[i] = options
-                    type == String::class.java -> { if (stringSeen == 0) args[i] = "com.android.shell"; stringSeen++ }
+                    type == String::class.java -> { if (stringSeen == 0) args[i] = SHELL_PACKAGE; stringSeen++ }
                     type == Int::class.javaPrimitiveType -> { args[i] = if (intSeen == 0) -1 else 0; intSeen++ }
                 }
             }
             val result = start.invoke(service, *args) as? Int ?: -999
-            if (result >= 0) return displayId.toString()
-            errors.append("atm result $result; ")
+            if (result >= 0) "atm" else { lastErr = "mini launch atm result $result"; null }
         } catch (error: Exception) {
             val cause = (error as? java.lang.reflect.InvocationTargetException)?.cause ?: error
-            errors.append("atm ${cause.javaClass.simpleName}: ${cause.message}; ")
+            lastErr = "mini launch atm ${cause.javaClass.simpleName}: ${cause.message}"
+            null
         }
-        releaseMiniAppDisplay()
-        return "-12|$errors"
     }
 
     /**
@@ -475,7 +503,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     override fun releaseMiniAppDisplay() {
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         try { miniDisplay?.release() } catch (_: Exception) { }
-        miniDisplay = null
+        miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1
     }
 
     @Synchronized

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.145-research — 2026-12-23
+
+Mini-app launch -12 retry: when the shell-context launch is
+refused ("package=android does not belong to uid=2000"), retry
+once through the shell-identity context, then the activity-task
+manager; the launch path used is logged in diagnostics. Same
+app at same size reuses its existing display instead of
+creating a new one each open. Google home music card: iOS
+frosted-glass style, long titles ellipsize and never cover
+the controls.
+
 ## 0.42.0.144-research — 2026-12-23
 
 Semi-auto report upload: Save diagnostics also uploads the same

@@ -75,6 +75,7 @@ class MiniAppHost(
                 }
                 val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
                 val reason = raw?.substringAfter('|', "")?.takeIf { it.isNotBlank() }
+                if (displayId >= 0 && reason != null) MiniAppLog.add("launch $pkg display=$displayId $reason")
                 main.post {
                     if (displayId >= 0) onResult(displayId, null)
                     else onResult(-1, "Maps could not open (code $displayId) ${reason ?: ""} — screenshot this for Muse")
