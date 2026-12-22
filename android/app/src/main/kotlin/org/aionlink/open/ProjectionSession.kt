@@ -104,7 +104,6 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         if (BankMode.onCarConnected(context)) {
             event("Bank mode OFF (car connected): wireless debugging on")
             ShellService.start(context) { event(it) }
-            else event("Shizuku start: manager not found")
         }
         else if (BankMode.canWrite(context)) event("Bank mode: could not turn off for car session")
         localAddress = local
