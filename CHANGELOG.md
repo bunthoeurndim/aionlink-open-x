@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.132-research — 2026-12-22 (branch embedded-shell)
+
+Mini-app shell wording; notification bridge sends
+source-app icon.
+
 ## 0.42.0.131-research — 2026-12-22 (branch embedded-shell)
 
 Car connect auto-starts own shell with retries (no
