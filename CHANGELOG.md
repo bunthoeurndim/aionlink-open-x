@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.137-research — 2026-12-22 (branch embedded-shell)
+
+README: embedded shell + Bank mode documented.
+
 ## 0.42.0.136-research — 2026-12-22 (branch embedded-shell)
 
 Dead shell binder cleared via linkToDeath + ping;

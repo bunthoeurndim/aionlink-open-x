@@ -47,7 +47,12 @@ side of that protocol with public Android APIs and brings to the car:
   touch that matches the picture. Landscape apps lock to landscape;
   portrait-only apps sit upright in the middle.
 - **Sound routes**: screen-share capture with phone mute, Bluetooth, or
-  optional Shizuku sound (all apps or chosen apps, no share prompt).
+  AionLink shell sound (all apps or chosen apps, no share prompt).
+- **Embedded shell (no Shizuku)**: AionLink pairs with its own wireless
+  debugging once (notification code entry), then runs its own shell-uid
+  service for sound and mini-apps. Auto-starts on car connect; local-only
+  hotspot fallback when no Wi-Fi. **Bank mode**: shell stopped + wireless
+  debugging off so bank apps open; developer options stay on.
 - **Quick reconnect**: after the first pairing, later connections skip the
   code — the phone keeps a stored key for the car and proves it instead of
   asking for a PIN.
