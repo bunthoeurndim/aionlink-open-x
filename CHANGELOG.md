@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.144-research — 2026-12-23
+
+Semi-auto report upload: Save diagnostics also uploads the same
+anonymized log to reports.bunthoeurn-dim.site; a crash saves a
+report that uploads on next start. Queue retries when offline.
+Advanced-options toggle (default ON) disables uploading.
+No location or personal data beyond existing diagnostics.
+
 ## 0.42.0.143-research — 2026-12-22 (merged to main)
 
 Embedded AionLink shell merged to main: notification pairing,

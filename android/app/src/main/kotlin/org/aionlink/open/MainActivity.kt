@@ -500,7 +500,12 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun captureExport(): Boolean {
         if (operationBusy()) { event("Export postponed: wait for the result or tap Stop"); return false }
         event("Export requested: snapshot before the Android picker")
-        exportCapture.capture { export() }
+        val text = export()
+        exportCapture.capture { text }
+        // Build 144: Save diagnostics also uploads the same text (semi-auto).
+        ReportUploader.enqueue(getApplication(), "diagnostics", text)
+        if (ReportUploader.enabled(getApplication()))
+            event("Diagnostics also uploading to reports server")
         return true
     }
     fun consumeExport() = exportCapture.consume()
@@ -1235,6 +1240,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var diagnostics: DiagnosticsViewModel
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ReportUploader.installCrashHandler(this)
+        ReportUploader.flush(this)
         diagnostics = ViewModelProvider(this)[DiagnosticsViewModel::class.java]
         setContent { AionLinkTheme { AionLinkScreen(diagnostics) } }
         if (intent?.action == AutoConnectService.ACTION_AUTO_CONNECT) diagnostics.onAutoConnectIntent()
@@ -1905,6 +1912,11 @@ class MainActivity : ComponentActivity() {
                 } }
             }
             OutlinedButton(enabled = !operationBusy, onClick = { if (model.captureExport()) export.launch("aionlink-diagnostics.txt") }) { Text("Save diagnostics") }
+            var reportsOn by remember { mutableStateOf(ReportUploader.enabled(context)) }
+            OutlinedButton(onClick = { reportsOn = !reportsOn; ReportUploader.setEnabled(context, reportsOn) }) {
+                Text(if (reportsOn) "Auto report upload: ON — tap to turn off" else "Auto report upload: OFF")
+            }
+            Text("Save diagnostics uploads the log; a crash uploads on next start. No location or personal data.", style = MaterialTheme.typography.bodySmall)
             Text("Wired connection", style = MaterialTheme.typography.titleLarge)
             Text("USB: ${cable.stage} • AOA accessories: ${cable.accessories.size}")
             Text("Reported USB power: ${cable.usbPower} • Host-mode devices: ${cable.hostDevices}")
