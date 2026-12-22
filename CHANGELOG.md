@@ -1,5 +1,10 @@
 # Changes
 
+## 0.42.0.142-research — 2026-12-22 (branch embedded-shell)
+
+Home rail focused on launch; Google home map retries instead of
+flipping to OSM, Back to Home restores it.
+
 ## 0.42.0.141-research — 2026-12-22 (branch embedded-shell)
 
 Removed manual pairing port/code UI.

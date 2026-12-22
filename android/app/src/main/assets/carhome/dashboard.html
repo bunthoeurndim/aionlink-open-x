@@ -3029,14 +3029,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function refreshHomeMini(){
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
-    if(blocked){
-      homeMapMode='osm';
-      try { localStorage.setItem('homeMapMode','osm'); } catch(e){}
-      PhoneBridge.setHomeMapMode('osm');
-      document.body.classList.remove('google-home');
-      toast(blocked+' — home map stays OpenStreetMap');
-      return;
-    }
+    if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
     var r=stageViewRect();
     if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
     r.h=Math.max(50, Math.min(r.h,960)-118);
@@ -3065,7 +3058,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
-  setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
+  markRail('home'); setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
   setInterval(function(){
     if(!document.body.classList.contains('google-home')) return;
     $('gWxTxt').textContent=$('wxTemp').textContent;
@@ -3355,7 +3348,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('settingsScreen').hidden=true;
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-close-screen]'), function(b){
-    b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
+    b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); if(homeMapMode==='google') refreshHomeMini(); });
   });
   /* Hide the native YouTube view and the 'yt-open' body class together:
      the class hides the Home chrome (in particular the media pill) while
