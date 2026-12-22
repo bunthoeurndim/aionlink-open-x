@@ -1218,7 +1218,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
         <span class="nb-sender" id="nbSender"></span><br>
         <span class="nb-text" id="nbText"></span></span>
-      <button class="nb-open" id="nbOpen" type="button">Open</button>
       <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
     </div>
     <div class="dash rail-icons" id="dash">
@@ -7196,13 +7195,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var groups=[], byApp={};
     list.forEach(function(n){
       var app=n.app||'Notifications';
-      if(!byApp[app]){ byApp[app]={ app:app, items:[] }; groups.push(byApp[app]); }
+      if(!byApp[app]){ byApp[app]={ app:app, icon:n.icon||'', items:[] }; groups.push(byApp[app]); }
       byApp[app].items.push(n);
     });
     groups.forEach(function(g){
       var wrap=document.createElement('div'); wrap.className='notif-group';
       var head=document.createElement('div'); head.className='notif-ghead';
-      head.innerHTML='<span class="app-ic" style="background:'+notifAppColor(g.app)+'">'+esc(notifInitials(g.app))+'</span>'
+      head.innerHTML=(g.icon? '<img class="app-ic" src="'+g.icon+'" alt="">' : '<span class="app-ic" style="background:'+notifAppColor(g.app)+'">'+esc(notifInitials(g.app))+'</span>')
         +'<span class="g-name">'+esc(g.app)+'</span>'
         +'<span class="g-count">'+g.items.length+(g.items.length===1? ' notification' : ' notifications')+'</span>';
       wrap.appendChild(head);
