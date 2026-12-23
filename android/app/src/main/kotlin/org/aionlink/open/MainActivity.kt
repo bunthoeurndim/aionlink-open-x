@@ -580,8 +580,24 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
-        // Pre-connect shell check: ensure shell working before car session
-        if (projection.quality.mode() == ProjectionMode.DASHBOARD && !BankMode.isOn(getApplication())) ShellService.start(getApplication()) { event("Pre-connect shell: $it") }
+        // Build 147: shell FIRST, car second. With no Wi-Fi the shell
+        // start holds a local hotspot for wireless debugging; starting
+        // car Wi-Fi Direct at the same time made Android ask to turn
+        // the hotspot off and the shell binder timed out (x4). Wait
+        // for the shell result (hotspot released in its callback)
+        // before any BLE/P2P connect work.
+        if (!readOnly && projection.quality.mode() == ProjectionMode.DASHBOARD &&
+            !BankMode.isOn(getApplication()) && ShellService.service == null) {
+            event("Starting shell service before car connect (hotspot released before Wi-Fi Direct)")
+            ShellService.start(getApplication()) { msg ->
+                event("Pre-connect shell: $msg")
+                prepareHandler.post { prepareConnectionInternal(peerId, readOnly, skipQuick) }
+            }
+            return
+        }
+        prepareConnectionInternal(peerId, readOnly, skipQuick)
+    }
+    private fun prepareConnectionInternal(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
         event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {

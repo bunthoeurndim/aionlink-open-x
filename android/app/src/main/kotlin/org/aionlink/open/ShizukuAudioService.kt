@@ -51,6 +51,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniW = -1
     private var miniH = -1
     private var miniWakeLock: PowerManager.WakeLock? = null
+    @Volatile private var keepAwake = false
+    @Volatile private var keepGen = 0
+    @Volatile var keepLog = ""
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
@@ -354,7 +357,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         if (existing != null && miniPkg == pkg && miniW == width && miniH == height) {
             try {
                 existing.setSurface(surface)
-                if (keepAlive) startKeepAwake()
+                if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
                 val path = launchMiniApp(ctx, pkg, id)
                 if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus" }
@@ -384,7 +387,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // Build 108: keep-alive only for car-connected mini-apps.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
-        if (keepAlive) startKeepAwake()
+        if (keepAlive) startKeepAwake(displayId)
         val path = launchMiniApp(ctx, pkg, displayId)
         // Build 146: second launch brings the activity to front /
         // gives the display input focus; first launch alone left
@@ -501,7 +504,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * own unlocked display while the phone screen sleeps. Bounded
      * so a forgotten mini-app cannot drain the battery.
      */
-    private fun startKeepAwake() {
+    private fun startKeepAwake(displayId: Int) {
         try {
             if (miniWakeLock == null) {
                 miniWakeLock = context?.getSystemService(PowerManager::class.java)
@@ -509,9 +512,63 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     ?.also { it.acquire(4 * 60 * 60 * 1000L) }
             }
         } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
+        // Build 147: screen-off mini-app like Android Auto. Partial
+        // wake lock alone let the virtual display sleep with the
+        // phone (owner: works only while screen awake, even locked).
+        // While the PHONE screen is off, wake/userActivity ONLY the
+        // mini display (build 102 arg order); while it is on, do
+        // nothing (build 108: poking woke the physical screen).
+        if (keepAwake) return
+        keepAwake = true
+        val gen = ++keepGen
+        Thread({
+            var wasOff: Boolean? = null
+            try {
+                val sm = Class.forName("android.os.ServiceManager")
+                val binder = sm.getMethod("getService", String::class.java).invoke(null, "power")
+                val stub = Class.forName("android.os.IPowerManager\$Stub")
+                val pm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                val wake = pm.javaClass.methods.firstOrNull { it.name == "wakeUpWithDisplayId" }
+                val act = pm.javaClass.methods.filter { it.name == "userActivity" }
+                    .maxByOrNull { it.parameterTypes.size }
+                while (keepAwake && gen == keepGen && miniDisplay != null) {
+                    try {
+                        val interactive = context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                        if (!interactive) {
+                            val now = SystemClock.uptimeMillis()
+                            val state = try { miniDisplay?.display?.state ?: 1 } catch (_: Exception) { 1 }
+                            if (wake != null && state != android.view.Display.STATE_ON) {
+                                val a = arrayOfNulls<Any>(wake.parameterTypes.size); var ints = 0; var strs = 0
+                                val intTotal = wake.parameterTypes.count { it == Int::class.javaPrimitiveType }
+                                wake.parameterTypes.forEachIndexed { i, t -> when {
+                                    t == Int::class.javaPrimitiveType -> { a[i] = if (ints == intTotal - 1) displayId else 2; ints++ }
+                                    t == Long::class.javaPrimitiveType -> a[i] = now
+                                    t == String::class.java -> { a[i] = if (strs == 0) "AionLink" else "com.android.shell"; strs++ } } }
+                                wake.invoke(pm, *a)
+                            }
+                            if (act != null) {
+                                val a = arrayOfNulls<Any>(act.parameterTypes.size); var ints = 0
+                                act.parameterTypes.forEachIndexed { i, t -> when {
+                                    t == Int::class.javaPrimitiveType -> { a[i] = when (ints) { 0 -> displayId; 1 -> 2; else -> 0 }; ints++ }
+                                    t == Long::class.javaPrimitiveType -> a[i] = now
+                                    t == Boolean::class.javaPrimitiveType -> a[i] = false } }
+                                act.invoke(pm, *a)
+                            }
+                        }
+                        if (wasOff != !interactive) {
+                            wasOff = !interactive
+                            keepLog = "screen=${if (interactive) "on" else "off"} display=$displayId state=${try { miniDisplay?.display?.state } catch (_: Exception) { -1 }}"
+                            lastErr = "KEEP $keepLog"
+                        }
+                    } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
+                    Thread.sleep(4000)
+                }
+            } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
+        }, "AionLink-keepawake").apply { isDaemon = true; start() }
     }
 
     override fun releaseMiniAppDisplay() {
+        keepAwake = false; keepGen++
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         try { miniDisplay?.release() } catch (_: Exception) { }
         miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1

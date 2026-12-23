@@ -15,11 +15,14 @@ object ShellService {
     @Volatile var status: String = "Shell service: not started"
 
 
+    @Volatile private var starting = false
+    private val pending = mutableListOf<(String) -> Unit>()
     private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val wifi = cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
         if (wifi) { onReady(); return }
+        status = "Shell service: no Wi-Fi, starting local hotspot for wireless debugging"
         try {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
@@ -50,10 +53,20 @@ object ShellService {
         if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
         }
-        ensureWifiOrHotspot(context) { startInner(context, onResult) }
+        // Build 147: single-flight. Connect retries used to launch
+        // 4 concurrent starts (binder timeout x4 in diagnostics),
+        // each fighting the car Wi-Fi Direct with its hotspot.
+        synchronized(pending) {
+            if (starting) { pending.add(onResult); return }
+            starting = true
+        }
+        ensureWifiOrHotspot(context) { startInner(context) { msg ->
+            val cbs = synchronized(pending) { starting = false; pending.toList().also { pending.clear() } }
+            onResult(msg); cbs.forEach { it(msg) }
+        } }
     }
     private fun startInner(context: Context, onResult: (String) -> Unit) {
-        if (service != null && service!!.asBinder().pingBinder()) { onResult("Shell service: already running"); return }; service = null
+        if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
         ShellSpike.exec(context,
             "CLASSPATH=" + context.applicationInfo.sourceDir +

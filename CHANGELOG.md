@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.147-research — 2026-12-23
+
+Hotspot/shell sequence: shell starts first (single-flight, no
+concurrent retries), local hotspot released before car Wi-Fi
+Direct connect — no "turn off Mobile Hotspot?" fight, no binder
+timeout x4. Mini-app screen-off like Android Auto: while car
+connected and phone screen off, only the mini display is kept
+awake (partial wake lock + per-display wake/userActivity);
+phone screen stays asleep. Released on disconnect. Screen
+state logged in diagnostics (KEEP line).
+
 ## 0.42.0.146-research — 2026-12-23
 
 Mini-app touch after launch / leave-and-return stuck fix: the
