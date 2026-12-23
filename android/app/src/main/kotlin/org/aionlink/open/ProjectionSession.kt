@@ -34,7 +34,8 @@ data class StreamStatus(val stage: String = "IDLE", val detail: String = "", val
                         val datagrams: Long = 0, val audioFrames: Long = 0, val audio: String = "IDLE",
                         val fps: Long = 0, val slowWrites: Int = 0)
 data class TouchStatus(val stage: String = "IDLE", val events: Int = 0, val injected: Int = 0, val outside: Int = 0,
-                        val frameWidth: Int = 0, val frameHeight: Int = 0, val keys: Int = 0, val customKeys: Int = 0)
+                        val frameWidth: Int = 0, val frameHeight: Int = 0, val keys: Int = 0, val customKeys: Int = 0,
+                        val rawBytes: Long = 0, val decryptFailures: Int = 0)
 
 /**
  * Post-AUTH session observed in Samsung: phone-side CONTROL listener (57219), passive MEDIA (57229) and
@@ -132,7 +133,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 if (frame.category == UCarFrameWriter.CATEGORY_CONTROL) when (frame.method) {
                     // Samsung lb/g.G: disconnect → notifyDisplayError(23); foreground → resumeDisplay.
                     SessionControlServer.METHOD_DISCONNECT -> main.post { stop(CAR_REQUESTED_DISCONNECT) }
-                    SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe(); main.post { openLauncherOnce() } }
+                    SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                        // Blue overlay: car foreground but touch layer inactive. Re-send RESUMED handshake.
+                        val resent = controlServer?.resendResumed("foreground") == true
+                        event("Touch handshake: foreground; resumedResent=$resent uibc=${mutableTouch.value.stage} events=${mutableTouch.value.events} frame=${mutableTouch.value.frameWidth}x${mutableTouch.value.frameHeight}")
+                        main.post { openLauncherOnce() } }
                     // The car sends its own keys (steering wheel next/previous is the suspect) as CONTROL
                     // custom_key_event, not as UIBC keys; the payload is logged in SessionControlServer.
                     SessionControlServer.METHOD_CUSTOM_KEY_EVENT -> mutableTouch.value = mutableTouch.value.copy(customKeys = mutableTouch.value.customKeys + 1)
@@ -147,7 +152,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             UibcServer(local, onEvent = ::onUibc, onStatus = { stage ->
                 if (mutableTouch.value.stage != stage) event("UIBC touch: $stage")
                 mutableTouch.value = mutableTouch.value.copy(stage = stage)
-            }, decrypt = { data -> uibcKey?.let { key -> try { ExperimentalAuthCrypto.sessionOpen(key, data) } catch (_: Exception) { null } } })
+            }, decrypt = { data -> uibcKey?.let { key -> try { ExperimentalAuthCrypto.sessionOpen(key, data) } catch (_: Exception) { null } } },
+                onRaw = { bytes, fails -> mutableTouch.value = mutableTouch.value.copy(rawBytes = bytes, decryptFailures = fails) })
                 .also { it.start(); uibcServer = it }
         } catch (_: java.io.IOException) { mutableTouch.value = TouchStatus("BIND_FAILED") }
         try {
@@ -172,7 +178,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     private fun onUibc(input: UibcEvent) {
-        val counted = mutableTouch.value.copy(events = mutableTouch.value.events + 1)
+        val counted = if (input is UibcEvent.Touch && input.width > 0)
+            mutableTouch.value.copy(events = mutableTouch.value.events + 1, frameWidth = input.width, frameHeight = input.height)
+            else mutableTouch.value.copy(events = mutableTouch.value.events + 1)
         mutableTouch.value = counted
         main.post {
             if (input is UibcEvent.Key) {
@@ -382,7 +390,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // advertises AAC (see streamerAudioRequested): the phone was
             // muted and the car heard nothing.
             val streamer = TsRtpStreamer(send, audio = streamerAudioRequested(
-                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted || shizukuAudio, audioFromBridge))
+                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted || shizukuAudio || quality.shizukuSound.value, audioFromBridge))
             val audioState = when {
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
                 shizukuAudio -> if (route == SoundRoute.SHIZUKU_APPS) "AAC_SHIZUKU_APPS" else "AAC_SHIZUKU_ALL"
@@ -478,9 +486,75 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // when the stream could use capture audio at all.
             if (carMode && granted == null && !shizukuAudio && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
                 pendingAudioStreamer = streamer
+            // Build 151 safety: gate should make shell ready before video,
+            // but if shell becomes ready after video start (e.g. wireless
+            // debugging connects late), switch sound to shell/car instead
+            // of staying on Bluetooth/phone for the whole session.
+            if (!shizukuAudio && !audioFromBridge && quality.shizukuSound.value &&
+                play.audioCodec == WfdFormats.AAC_48K_STEREO) {
+                event("Audio route: shell not ready at video start ($audioState); watching for shell to switch sound to car")
+                Thread {
+                    // Build 159: P2P/road shell start can take >60s.
+                    for (i in 1..60) {
+                        Thread.sleep(2000)
+                        if (!active || shizukuCapture != null || audioCapture != null) break
+                        if (ShizukuAudio.ready(context)) {
+                            val lateRoute = effectiveSoundRoute(true, quality.shizukuSoundMode.value, true)
+                            val uids = if (lateRoute == SoundRoute.SHIZUKU_APPS) quality.shizukuSoundApps.value.mapNotNull { pkg ->
+                                try { context.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
+                            }.toIntArray() else intArrayOf()
+                            if (lateRoute == SoundRoute.SHIZUKU_APPS && uids.isEmpty()) {
+                                event("Audio route: shell ready late but no chosen app found; staying $audioState"); break
+                            }
+                            try {
+                                ShizukuAudioCapture(context, uids, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
+                                    mutableStream.value = mutableStream.value.copy(audio = error); event("Shizuku audio stopped: $error")
+                                }, onLevel = { level -> logAudioLevel(level) },
+                                    reduceClipping = { quality.reduceClipping.value },
+                                    onStarted = { ok ->
+                                        if (ok) {
+                                            pendingAudioStreamer = null
+                                            mutableStream.value = mutableStream.value.copy(audio =
+                                                if (lateRoute == SoundRoute.SHIZUKU_APPS) "AAC_SHIZUKU_APPS" else "AAC_SHIZUKU_ALL")
+                                            event("Audio route: switched $audioState -> shell/car (shell ready late)")
+                                        } else { shizukuCapture = null; event("Audio route: late shell sound failed to start; staying $audioState") }
+                                    }).also { shizukuCapture = it; it.start() }
+                            } catch (error: Exception) {
+                                event("Audio route: late shell sound error ${error.javaClass.simpleName}; staying $audioState")
+                            }
+                            break
+                        }
+                    }
+                }.apply { isDaemon = true; name = "late-shell-audio" }.start()
+            }
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }
+            // Build 154 blue overlay: first entry touch fails, manual exit/enter
+            // fixes it. Auto-cycle PAUSED->RESUMED (simulate exit/enter) bounded,
+            // until UIBC events arrive; each cycle logged.
+            val eventsAtStart = mutableTouch.value.events
+            fun touchCycle(cycle: Int) {
+                if (!active) return
+                val t = mutableTouch.value
+                if (t.events > eventsAtStart) {
+                    event("Touch handshake: OK cycle=$cycle events=${t.events} frame=${t.frameWidth}x${t.frameHeight}"); return
+                }
+                if (cycle > 5) {
+                    event("Touch handshake: still no UIBC events after 5 cycles uibc=${t.stage} rawBytes=${t.rawBytes} decryptFailures=${t.decryptFailures} frame=${t.frameWidth}x${t.frameHeight}")
+                    return
+                }
+                val paused = controlServer?.sendPaused("touch-cycle-$cycle") == true
+                event("Touch cycle $cycle/5: PAUSED sent=$paused events=${t.events} uibc=${t.stage}")
+                main.postDelayed({
+                    if (!active) return@postDelayed
+                    val resent = controlServer?.resendResumed("touch-cycle-$cycle") == true
+                    encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                    event("Touch cycle $cycle/5: RESUMED sent=$resent events=${mutableTouch.value.events}")
+                    main.postDelayed({ touchCycle(cycle + 1) }, 4500)
+                }, 700)
+            }
+            main.postDelayed({ touchCycle(1) }, 4000)
         } catch (error: Exception) { stopStream("START_${error.javaClass.simpleName}") }
     }
 
