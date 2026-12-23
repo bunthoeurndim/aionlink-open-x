@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.146-research — 2026-12-23
+
+Mini-app touch after launch / leave-and-return stuck fix: the
+service holds one mini display, so opening another app released
+the first and returning touched a dead display. Re-show now
+re-asks the service (reuse + refocus, or recreate), launch is
+repeated once to give input focus, and touch injection result
+is logged in diagnostics. Shell start check: if Developer
+options or Wireless debugging is off, a popup explains the
+steps with an Open Developer options button instead of a
+silent retry loop.
+
 ## 0.42.0.145-research — 2026-12-23
 
 Mini-app launch -12 retry: when the shell-context launch is

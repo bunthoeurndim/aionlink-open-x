@@ -29,4 +29,6 @@ interface IShizukuAudioService {
     void injectTouch(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
     /** Build 101: grant WRITE_SECURE_SETTINGS + RECORD_AUDIO appop. */
     String prepareBankMode(String pkg);
+    /** Build 146: injectTouch with result for diagnostics (appended last). */
+    String injectTouchResult(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
 }

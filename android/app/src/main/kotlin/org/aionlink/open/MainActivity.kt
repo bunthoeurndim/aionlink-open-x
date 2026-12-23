@@ -1780,15 +1780,44 @@ class MainActivity : ComponentActivity() {
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
             var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
+            var shellSetupMsg by remember { mutableStateOf<String?>(null) }
+            shellSetupMsg?.let { msg ->
+                AlertDialog(
+                    onDismissRequest = { shellSetupMsg = null },
+                    title = { Text("Shell setup needed") },
+                    text = { Text(msg) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            shellSetupMsg = null
+                            try {
+                                context.startActivity(android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Exception) {
+                                try { context.startActivity(android.content.Intent(
+                                    android.provider.Settings.ACTION_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                catch (_: Exception) { }
+                            }
+                        }) { Text("Open Developer options") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { shellSetupMsg = null }) { Text("Later") }
+                    })
+            }
             OutlinedButton(onClick = {
-                ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus)
+                val problem = ShellService.setupProblem(context)
+                if (problem != null) shellSetupMsg = problem
+                else { ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell") }
             OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
             OutlinedButton(onClick = {
-                ShellService.start(context) { spikeStatus = it; model.event(it) }
+                val problem = if (ShellService.service == null) ShellService.setupProblem(context) else null
+                if (problem != null) shellSetupMsg = problem
+                else ShellService.start(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
             OutlinedButton(onClick = {
                 ShellService.soundTest(context) { spikeStatus = it; model.event(it) }

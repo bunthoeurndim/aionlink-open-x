@@ -357,7 +357,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 if (keepAlive) startKeepAwake()
                 val id = existing.display.displayId
                 val path = launchMiniApp(ctx, pkg, id)
-                if (path != null) return "$id|path=reuse+$path"
+                if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus" }
             } catch (_: Exception) { }
             // Reuse failed: fall through to a fresh display.
         }
@@ -386,7 +386,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake()
         val path = launchMiniApp(ctx, pkg, displayId)
-        if (path != null) return "$displayId|path=$path"
+        // Build 146: second launch brings the activity to front /
+        // gives the display input focus; first launch alone left
+        // touch dead on the owner's phone (path=atm, no -12).
+        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus" }
         releaseMiniAppDisplay()
         return "-12|all launch paths refused (see log)"
     }
@@ -453,8 +456,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * .injectInputEvent are hidden APIs, reached by reflection.
      */
     override fun injectTouch(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long) {
-        val ctx = context ?: return
-        if (ids == null || xs == null || ys == null || ids.isEmpty()) return
+        injectTouchResult(displayId, action, ids, xs, ys, downTime)
+    }
+
+    override fun injectTouchResult(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long): String {
+        val ctx = context ?: return "no-context"
+        if (ids == null || xs == null || ys == null || ids.isEmpty()) return "bad-input"
         try {
             val props = Array(ids.size) { i ->
                 MotionEvent.PointerProperties().apply {
@@ -472,11 +479,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     .invoke(event, displayId)
             } catch (_: Exception) { }
             val inputManager = ctx.getSystemService(android.hardware.input.InputManager::class.java)
-            inputManager.javaClass.getMethod("injectInputEvent",
+            val ok = inputManager.javaClass.getMethod("injectInputEvent",
                 android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
                 .invoke(inputManager, event, 0)
             event.recycle()
-        } catch (_: Exception) { }
+            return "inject=$ok display=$displayId"
+        } catch (e: Exception) {
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            return "inject-error ${cause.javaClass.simpleName}: ${cause.message}"
+        }
     }
 
     /**

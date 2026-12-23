@@ -42,7 +42,7 @@ object MiniApp {
  */
 class MiniAppHost(
     private val context: Context,
-    private val surface: Surface,
+    private var surface: Surface,
     private val pkg: String,
     private val width: Int = MiniApp.WIDTH,
     private val height: Int = MiniApp.HEIGHT,
@@ -91,15 +91,33 @@ class MiniAppHost(
 
     /** Build 87: forward a touch event to the service for injection. */
     fun touch(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>, downTime: Long) {
-        val svc = service ?: return
+        val svc = service
+        if (svc == null) { MiniAppLog.add("touch no-service display=$displayId"); return }
+        val isDown = action and android.view.MotionEvent.ACTION_MASK ==
+            android.view.MotionEvent.ACTION_DOWN
         Thread {
             try {
-                svc.injectTouch(displayId, action,
+                val r = svc.injectTouchResult(displayId, action,
                     pointers.map { it.first }.toIntArray(),
                     pointers.map { it.second }.toFloatArray(),
                     pointers.map { it.third }.toFloatArray(), downTime)
-            } catch (_: Exception) { }
+                if (isDown) MiniAppLog.add("touch result $r")
+            } catch (e: Exception) {
+                if (isDown) MiniAppLog.add("touch error ${e.javaClass.simpleName}: ${e.message}")
+            }
         }.start()
+    }
+
+    /** Build 146: re-show after leave/return. The service holds ONE
+     * mini display, so opening another app released this one; the
+     * old displayId was dead and touch went nowhere (stuck app).
+     * Re-ask the service: reuse+refocus if still ours, recreate
+     * if taken. */
+    fun reshow(newSurface: Surface) {
+        surface = newSurface
+        val svc = service
+        if (svc == null) { start(); return }
+        connection.onServiceConnected(null, svc.asBinder())
     }
 
     fun start() {
@@ -196,7 +214,9 @@ class MiniAppSurfaceView(
         isClickable = true
         isEnabled = true
         MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
-        holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
+        holder.surface?.takeIf { it.isValid }?.let {
+            if (host == null) startHost(it) else host?.reshow(it)
+        }
     }
 
     /** Hide but keep the app alive for instant return (build 90). */

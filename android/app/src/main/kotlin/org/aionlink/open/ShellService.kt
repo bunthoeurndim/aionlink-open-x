@@ -32,7 +32,26 @@ object ShellService {
     }
     fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
 
-    fun start(context: Context, onResult: (String) -> Unit) { ensureWifiOrHotspot(context) { startInner(context, onResult) } }
+    /** Build 146: plain-words setup problem, or null when shell
+     * can start. Checked before any start attempt (no retry loop
+     * against a switched-off setting). */
+    fun setupProblem(context: Context): String? {
+        val r = context.contentResolver
+        val dev = android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0)
+        val wifi = android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)
+        return when {
+            dev == 0 -> "Developer options are OFF.\n\n1. Tap Open Developer options below (or Settings > About phone > tap Build number 7 times first if you do not see it).\n2. Turn Developer options ON.\n3. Turn Wireless debugging ON.\n4. Come back and tap Start shell service."
+            wifi == 0 -> "Wireless debugging is OFF.\n\n1. Tap Open Developer options below.\n2. Turn Wireless debugging ON.\n3. Come back and tap Start shell service.\n\n(If Bank mode is ON, turn Bank mode OFF in AionLink instead — it turns wireless debugging back on for you.)"
+            else -> null
+        }
+    }
+
+    fun start(context: Context, onResult: (String) -> Unit) {
+        if (service == null) setupProblem(context)?.let {
+            status = "Shell service: setup needed"; onResult(it); return
+        }
+        ensureWifiOrHotspot(context) { startInner(context, onResult) }
+    }
     private fun startInner(context: Context, onResult: (String) -> Unit) {
         if (service != null && service!!.asBinder().pingBinder()) { onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
