@@ -1083,6 +1083,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
+        appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
+        appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
@@ -1500,7 +1502,7 @@ class MainActivity : ComponentActivity() {
                     ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active"
                     ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
-                },
+                } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,
                 wifiOn, "Open settings") {
                 context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })

@@ -18,28 +18,46 @@ object ShellService {
     @Volatile private var starting = false
     private val pending = mutableListOf<(String) -> Unit>()
     private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
-    /** Build 155: Wi-Fi states for shell start + checklist. Wi-Fi ON but
-     * not connected used to count as "Wi-Fi present" (a p2p interface is
-     * up whenever Wi-Fi is on), so no hotspot started and the shell
-     * binder timed out in Preview. Only a real Wi-Fi network (wlan), a
-     * real P2P network (car session) or a running hotspot counts. */
+    /** Build 156: Wi-Fi state from ConnectivityManager, not interface
+     * presence. Build 155 counted any p2p interface in allNetworks as a
+     * live car session; on the owner's phone that interface exists with
+     * Wi-Fi on and no connection, so hotspot never fired in Preview and
+     * the binder timed out with zero hotspot log lines. Now: CONNECTED
+     * needs a real Wi-Fi network (activeNetwork/allNetworks TRANSPORT_WIFI
+     * on wlan), P2P_ACTIVE needs a p2p network WITH an IPv4 link address
+     * (real car session), hotspot needs reservation/ap interface. */
     enum class WifiState { OFF, ON_NO_CONNECTION, CONNECTED, P2P_ACTIVE, HOTSPOT_ACTIVE }
 
-    fun classifyWifi(wifiEnabled: Boolean, wifiNetworkInterfaces: List<String>, apUp: Boolean): WifiState = when {
-        wifiNetworkInterfaces.any { it.startsWith("p2p") } -> WifiState.P2P_ACTIVE
-        wifiNetworkInterfaces.any { it.startsWith("wlan") } -> WifiState.CONNECTED
+    @Volatile var wifiDetail: String = "wifi: not checked yet"
+    @Volatile var hotspotDetail: String = "hotspot: not requested yet"
+    private val logLines = mutableListOf<String>()
+    fun log(msg: String) { synchronized(logLines) { logLines.add(msg); while (logLines.size > 30) logLines.removeAt(0) } }
+    fun logSnapshot(): String = synchronized(logLines) { logLines.joinToString("\n") }
+
+    fun classifyWifi(wifiEnabled: Boolean, connectedWifi: Boolean, p2pWithIp: Boolean, apUp: Boolean): WifiState = when {
         apUp -> WifiState.HOTSPOT_ACTIVE
+        p2pWithIp -> WifiState.P2P_ACTIVE
+        connectedWifi -> WifiState.CONNECTED
         wifiEnabled -> WifiState.ON_NO_CONNECTION
         else -> WifiState.OFF
     }
 
     fun wifiState(context: Context): WifiState {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val ifaces = cm?.allNetworks?.mapNotNull { n ->
-            val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
-            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) null
-            else cm.getLinkProperties(n)?.interfaceName
-        } ?: emptyList()
+        var connectedWifi = false; var p2pWithIp = false; var ip: String? = null; var validated = false
+        val active = cm?.activeNetwork
+        val nets = (cm?.allNetworks?.toList() ?: emptyList()).let { if (active != null && active !in it) it + active else it }
+        for (n in nets) {
+            val caps = cm?.getNetworkCapabilities(n) ?: continue
+            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue
+            val lp = cm.getLinkProperties(n); val iface = lp?.interfaceName ?: continue
+            val v4 = lp.linkAddresses.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress
+            when {
+                iface.startsWith("p2p") -> if (v4 != null) p2pWithIp = true
+                iface.startsWith("wlan") -> { connectedWifi = true; ip = v4
+                    if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) validated = true }
+            }
+        }
         val apUp = hotspotReservation != null || try {
             java.net.NetworkInterface.getNetworkInterfaces().toList().any {
                 it.isUp && (it.name.startsWith("ap") || it.name.startsWith("swlan")) &&
@@ -49,29 +67,38 @@ object ShellService {
         val enabled = try {
             context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
         } catch (_: Exception) { false }
-        return classifyWifi(enabled, ifaces, apUp)
+        val state = classifyWifi(enabled, connectedWifi, p2pWithIp, apUp)
+        wifiDetail = "wifi switch=${if (enabled) "ON" else "OFF"} connected=$connectedWifi ip=${ip ?: "none"} internetValidated=$validated p2pCar=$p2pWithIp hotspot=$apUp state=$state"
+        return state
     }
 
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
-        // Build 150: never hotspot while car Wi-Fi Direct session is live
-        // (Android "Turn off Wi-Fi Direct?" popup). Build 155: Wi-Fi on
-        // but unconnected = no Wi-Fi -> hotspot fallback, like Wi-Fi off.
-        when (wifiState(context)) {
+        // Never hotspot while car Wi-Fi Direct / connected Wi-Fi / hotspot
+        // live. Wi-Fi off OR on-unconnected -> local hotspot fallback.
+        val state = wifiState(context)
+        log("Shell wifi check: $wifiDetail")
+        when (state) {
             WifiState.CONNECTED, WifiState.P2P_ACTIVE, WifiState.HOTSPOT_ACTIVE -> {
-                status = "Shell service: Wi-Fi present (${wifiState(context)}), no hotspot"; onReady(); return
+                hotspotDetail = "hotspot: skipped, $state present"
+                log("Shell hotspot: skipped ($state)"); onReady(); return
             }
             WifiState.OFF, WifiState.ON_NO_CONNECTION -> Unit
         }
         status = "Shell service: no Wi-Fi connection, starting local hotspot for wireless debugging"
+        log("Shell hotspot: requesting local-only hotspot (state=$state)")
+        var done = false
+        fun finish(msg: String) { if (!done) { done = true; hotspotDetail = msg; log(msg); onReady() } }
         try {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
-                    hotspotReservation = res; onReady()
+                    hotspotReservation = res; finish("hotspot: started OK")
                 }
-                override fun onFailed(reason: Int) { onReady() }
+                override fun onFailed(reason: Int) { finish("hotspot: FAILED reason=$reason (1=no channel,2=generic,3=incompatible mode,4=tethering disallowed)") }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (_: Exception) { onReady() }
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                { finish("hotspot: no callback in 10s, continuing without it") }, 10_000)
+        } catch (e: Exception) { finish("hotspot: FAILED ${e.javaClass.simpleName}: ${e.message}") }
     }
     fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
 
@@ -145,7 +172,7 @@ object ShellService {
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 20s (paired? Wi-Fi/wireless debugging on?)"
-            status = msg; releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
 
@@ -173,7 +200,7 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
 }

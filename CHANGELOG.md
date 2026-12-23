@@ -1,5 +1,20 @@
 # Changes
 
+## 0.42.0.156-research — 2026-12-23
+
+Wi-Fi/hotspot root fix: build 155 counted any p2p interface
+as a live car session, so with Wi-Fi on but no connection the
+local hotspot never fired in Preview and the shell binder
+timed out. State now comes from ConnectivityManager: real
+Wi-Fi network = connected, p2p network with IPv4 = car
+session, reservation/ap = hotspot; Wi-Fi off or
+on-unconnected starts local hotspot, never during car
+Wi-Fi Direct / connected Wi-Fi / hotspot. Every shell start
+logs Wi-Fi switch/connected/IP/internet-validated, classifier
+and hotspot result/failure reason (incl. 10s no-callback) to
+diagnostics and the connect checklist. Preview, Connect,
+Start shell and Bank ON all share this path.
+
 ## 0.42.0.155-research — 2026-12-23
 
 Mini-app no longer pops over dashboard pages: Google home
