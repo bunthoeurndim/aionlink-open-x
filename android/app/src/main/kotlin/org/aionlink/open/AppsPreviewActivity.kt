@@ -91,12 +91,6 @@ class AppsPreviewActivity : ComponentActivity() {
                     .show()
             }
         }
-                    .setNegativeButton("Later", null)
-                    .show()
-            } else {
-                ShellService.start(this) { msg -> MiniAppLog.add("preview shell: $msg") }
-            }
-        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
