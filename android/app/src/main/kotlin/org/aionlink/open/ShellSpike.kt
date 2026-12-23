@@ -100,14 +100,47 @@ object ShellSpike {
         }.apply { isDaemon = true; name = "shell-spike-pair" }.start()
     }
 
-    /** Auto-discover adbd (TLS connect), connect, run `id`, report output. */
+    /** Build 157: last ADB discovery/connect result, never silent.
+     * exec used to swallow every exception, so binder timeouts gave
+     * no clue whether adbd was unpaired, undiscovered or unreachable. */
+    @Volatile var lastExecDetail: String = "adb: not tried yet"
+    @Volatile var adbConnected: Boolean? = null
+    @Volatile var authFailed: Boolean = false
+
+    /** Pairing key presence (validity itself is only proven by a
+     * successful authenticated connect; authFailed records that). */
+    fun keyState(context: Context): String {
+        val dir = File(context.filesDir, "shell-spike")
+        val k = File(dir, "adbkey.pk8"); val c = File(dir, "adbkey.cert")
+        return when {
+            !k.exists() || !c.exists() -> "absent"
+            k.length() == 0L || c.length() == 0L -> "empty"
+            else -> "present"
+        }
+    }
+
+    /** Auto-discover adbd (TLS connect), connect, run command. */
     fun exec(context: Context, command: String) {
         Thread {
             try {
                 val m = manager(context)
-                if (!m.isConnected) m.autoConnect(context.applicationContext, 15000)
+                if (!m.isConnected) {
+                    val ok = m.autoConnect(context.applicationContext, 15000)
+                    adbConnected = ok
+                    lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${m.isConnected}"
+                    if (!ok) { ShellService.log("Shell $lastExecDetail"); return@Thread }
+                } else { adbConnected = true; lastExecDetail = "adb already connected" }
                 m.openStream("shell:$command")
-            } catch (_: Exception) { }
+                authFailed = false
+                lastExecDetail += " stream opened"
+            } catch (e: Exception) {
+                adbConnected = false
+                val msg = "${e.javaClass.simpleName}: ${e.message}"
+                authFailed = msg.contains("auth", true) || msg.contains("pair", true) ||
+                    msg.contains("unauthorized", true) || msg.contains("certificate", true)
+                lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
+                ShellService.log("Shell $lastExecDetail")
+            }
         }.apply { isDaemon = true }.start()
     }
 

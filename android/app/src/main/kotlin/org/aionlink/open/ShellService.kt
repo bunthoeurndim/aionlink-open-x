@@ -44,7 +44,11 @@ object ShellService {
 
     fun wifiState(context: Context): WifiState {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val enabled = try {
+            context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
+        } catch (_: Exception) { false }
         var connectedWifi = false; var p2pWithIp = false; var ip: String? = null; var validated = false
+        var apNetwork = false
         val active = cm?.activeNetwork
         val nets = (cm?.allNetworks?.toList() ?: emptyList()).let { if (active != null && active !in it) it + active else it }
         for (n in nets) {
@@ -54,18 +58,20 @@ object ShellService {
             val v4 = lp.linkAddresses.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress
             when {
                 iface.startsWith("p2p") -> if (v4 != null) p2pWithIp = true
+                iface.startsWith("ap") || iface.startsWith("swlan") || iface.startsWith("softap") -> apNetwork = true
+                // Build 157: manual hotspot AP shows as wlan TRANSPORT_WIFI
+                // with an IP while the Wi-Fi switch is OFF — that is the
+                // hotspot itself, NOT a connected Wi-Fi network.
+                iface.startsWith("wlan") && !enabled -> apNetwork = true
                 iface.startsWith("wlan") -> { connectedWifi = true; ip = v4
                     if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) validated = true }
             }
         }
-        val apUp = hotspotReservation != null || try {
+        val apUp = apNetwork || hotspotReservation != null || try {
             java.net.NetworkInterface.getNetworkInterfaces().toList().any {
                 it.isUp && (it.name.startsWith("ap") || it.name.startsWith("swlan")) &&
                     it.inetAddresses.toList().any { a -> a is java.net.Inet4Address }
             }
-        } catch (_: Exception) { false }
-        val enabled = try {
-            context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
         } catch (_: Exception) { false }
         val state = classifyWifi(enabled, connectedWifi, p2pWithIp, apUp)
         wifiDetail = "wifi switch=${if (enabled) "ON" else "OFF"} connected=$connectedWifi ip=${ip ?: "none"} internetValidated=$validated p2pCar=$p2pWithIp hotspot=$apUp state=$state"
@@ -102,6 +108,51 @@ object ShellService {
     }
     fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
 
+    /** Build 157: exact shell blocker, from logged evidence instead
+     * of guessing. Hotspot started OK yet binder timed out and no
+     * log said whether wireless debugging was on, pairing was
+     * valid, or adbd was even discovered. */
+    enum class Blocker { READY, DEV_OPTIONS_OFF, WIRELESS_OFF, UNPAIRED, PORT_NOT_FOUND, BINDER_TIMEOUT, STARTING }
+
+    fun classifyBlocker(devOn: Boolean, wirelessOn: Boolean, keyPresent: Boolean,
+                        authFailed: Boolean, adbConnected: Boolean?, binderReady: Boolean): Blocker = when {
+        binderReady -> Blocker.READY
+        !devOn -> Blocker.DEV_OPTIONS_OFF
+        !wirelessOn -> Blocker.WIRELESS_OFF
+        !keyPresent || authFailed -> Blocker.UNPAIRED
+        adbConnected == false -> Blocker.PORT_NOT_FOUND
+        adbConnected == true -> Blocker.BINDER_TIMEOUT
+        else -> Blocker.STARTING
+    }
+
+    fun blocker(context: Context): Blocker {
+        val r = context.contentResolver
+        return classifyBlocker(
+            android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0) != 0,
+            android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0) != 0,
+            ShellSpike.keyState(context) == "present",
+            ShellSpike.authFailed, ShellSpike.adbConnected,
+            service != null && service!!.asBinder().pingBinder())
+    }
+
+    fun diagnoseDetail(context: Context): String {
+        val r = context.contentResolver
+        return "devOptions=${android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0)}" +
+            " adb_wifi_enabled=${android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)}" +
+            " pairingKey=${ShellSpike.keyState(context)} authFailed=${ShellSpike.authFailed}" +
+            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)}"
+    }
+
+    fun blockerText(b: Blocker): String = when (b) {
+        Blocker.READY -> "Shell ready."
+        Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
+        Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
+        Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
+        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — wireless debugging is on and paired, but mDNS discovery/connect failed. Toggle Wireless debugging OFF then ON, stay on this Wi-Fi/hotspot, try again."
+        Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
+        Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
+    }
+
     /** Build 146: plain-words setup problem, or null when shell
      * can start. Checked before any start attempt (no retry loop
      * against a switched-off setting). */
@@ -131,11 +182,19 @@ object ShellService {
             }
         }
         onStep("Waiting: checking wireless debugging…")
-        setupProblem(context)?.let { onResult(it); return }
+        log("Shell diagnose ($source): ${diagnoseDetail(context)}")
+        setupProblem(context)?.let { onResult(it + "\n\n" + blockerText(blocker(context))); return }
         onStep("Waiting: shell starting (pairing / binder)…")
         start(context) { msg ->
             if (service != null) onStep("Ready: shell + sound route")
-            if (service == null) onResult(msg + "\n\nCheck pairing: tap Pair AionLink shell once (Wi-Fi needed), keep Wireless debugging ON, then try again. ($source)")
+            if (service == null) {
+                val b = blocker(context)
+                log("Shell diagnose after start ($source): ${diagnoseDetail(context)}")
+                // Auto re-pair flow when pairing is the blocker — phone
+                // screens only, never pop Settings during car connect.
+                if (b == Blocker.UNPAIRED && source != "connect") ShellPairing.start(context)
+                onResult(msg + "\n\n" + blockerText(b) + " ($source)")
+            }
             else onResult("$msg ($source)")
         }
     }
@@ -171,7 +230,7 @@ object ShellService {
                     " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
-                      else "Shell service: binder not received in 20s (paired? Wi-Fi/wireless debugging on?)"
+                      else "Shell service: binder not received in 20s — ${diagnoseDetail(context)}"
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }

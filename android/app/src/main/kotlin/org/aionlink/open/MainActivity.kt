@@ -1084,6 +1084,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
         appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
+        appendLine("Shell diagnose: ${ShellService.diagnoseDetail(getApplication())}")
         appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
@@ -1512,14 +1513,18 @@ class MainActivity : ComponentActivity() {
             // for wireless debugging / car connect, each with its fix button.
             add(SetupItem("Bank mode OFF", "Bank ON blocks wireless debugging; connect turns it off",
                 !BankMode.isOn(context), "Turn off") { BankMode.onCarConnected(context); resumeTick++ })
-            add(SetupItem("Wireless debugging", "Developer options → Wireless debugging ON (shell + sound)",
+            add(SetupItem("Wireless debugging", "Developer options → Wireless debugging ON (shell + sound) · " + ShellService.diagnoseDetail(context),
                 ShellService.setupProblem(context) == null, "Open Developer options") {
                 try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
-            add(SetupItem("Shell paired + running", "Pair once on Wi-Fi, then shell starts for sound + mini-apps",
-                ShellService.service != null, "Start shell") {
-                ShellService.ensureReady(context, "checklist") { resumeTick++ }
+            val shellBlocker = ShellService.blocker(context)
+            add(SetupItem("Shell paired + running",
+                ShellService.blockerText(shellBlocker),
+                ShellService.service != null,
+                if (shellBlocker == ShellService.Blocker.UNPAIRED) "Pair shell" else "Start shell") {
+                if (shellBlocker == ShellService.Blocker.UNPAIRED) ShellPairing.start(context)
+                else ShellService.ensureReady(context, "checklist") { resumeTick++ }
             })
             add(SetupItem("Sound to car", "Shell sound route ready before video starts",
                 ShizukuAudio.ready(context), "Start shell") {

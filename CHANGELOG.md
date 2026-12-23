@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.157-research — 2026-12-23
+
+Shell blocker diagnosis: hotspot started OK but the shell
+binder timed out, and no log said why — ADB exec swallowed
+every exception. Now every shell start logs Developer
+options, adb_wifi_enabled value, pairing key state, adbd
+mDNS discovery/connect result and the exact blocker
+(wireless off / unpaired / port not found / binder timeout)
+to diagnostics and the connect checklist. Manual hotspot AP
+(wlan with IP while Wi-Fi switch OFF) no longer misread as
+connected Wi-Fi. Unpaired blocker auto-opens the re-pair
+flow on phone screens (Preview/Start/checklist), never
+during car connect; checklist button becomes Pair shell.
+
 ## 0.42.0.156-research — 2026-12-23
 
 Wi-Fi/hotspot root fix: build 155 counted any p2p interface
