@@ -62,11 +62,22 @@ object ShellService {
     /** Build 148: ONE shared pre-check for Connect, Preview and
      * Start shell button: Bank mode, Developer options, Wireless
      * debugging, hotspot/Wi-Fi sequence, binder wait, pairing hint. */
-    fun ensureReady(context: Context, source: String, onResult: (String) -> Unit) {
-        if (service != null && service!!.asBinder().pingBinder()) { onResult("Shell service: already running ($source)"); return }
-        if (BankMode.isOn(context)) { onResult("Bank mode is ON.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return }
+    fun ensureReady(context: Context, source: String, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        // Build 151 (owner rule): WAIT until everything is ready before
+        // car connect / Preview. Bank ON turns OFF first, then wireless
+        // debugging, then shell binder (pairing) — only then proceed.
+        if (service != null && service!!.asBinder().pingBinder()) { onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
+        if (BankMode.isOn(context)) {
+            onStep("Waiting: turning Bank mode OFF (wireless debugging on)…")
+            if (!BankMode.onCarConnected(context)) {
+                onResult("Bank mode is ON and could not be turned off.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return
+            }
+        }
+        onStep("Waiting: checking wireless debugging…")
         setupProblem(context)?.let { onResult(it); return }
+        onStep("Waiting: shell starting (pairing / binder)…")
         start(context) { msg ->
+            if (service != null) onStep("Ready: shell + sound route")
             if (service == null) onResult(msg + "\n\nCheck pairing: tap Pair AionLink shell once (Wi-Fi needed), keep Wireless debugging ON, then try again. ($source)")
             else onResult("$msg ($source)")
         }

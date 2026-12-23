@@ -390,7 +390,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // advertises AAC (see streamerAudioRequested): the phone was
             // muted and the car heard nothing.
             val streamer = TsRtpStreamer(send, audio = streamerAudioRequested(
-                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted || shizukuAudio, audioFromBridge))
+                play.audioCodec == WfdFormats.AAC_48K_STEREO, audioPermitted || shizukuAudio || quality.shizukuSound.value, audioFromBridge))
             val audioState = when {
                 audioFromBridge -> "AAC_PUENTE_OPEN_HEADUNIT"
                 shizukuAudio -> if (route == SoundRoute.SHIZUKU_APPS) "AAC_SHIZUKU_APPS" else "AAC_SHIZUKU_ALL"
@@ -486,6 +486,46 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // when the stream could use capture audio at all.
             if (carMode && granted == null && !shizukuAudio && play.audioCodec == WfdFormats.AAC_48K_STEREO && audioPermitted && !audioFromBridge)
                 pendingAudioStreamer = streamer
+            // Build 151 safety: gate should make shell ready before video,
+            // but if shell becomes ready after video start (e.g. wireless
+            // debugging connects late), switch sound to shell/car instead
+            // of staying on Bluetooth/phone for the whole session.
+            if (!shizukuAudio && !audioFromBridge && quality.shizukuSound.value &&
+                play.audioCodec == WfdFormats.AAC_48K_STEREO) {
+                event("Audio route: shell not ready at video start ($audioState); watching for shell to switch sound to car")
+                Thread {
+                    for (i in 1..30) {
+                        Thread.sleep(2000)
+                        if (!active || shizukuCapture != null || audioCapture != null) break
+                        if (ShizukuAudio.ready(context)) {
+                            val lateRoute = effectiveSoundRoute(true, quality.shizukuSoundMode.value, true)
+                            val uids = if (lateRoute == SoundRoute.SHIZUKU_APPS) quality.shizukuSoundApps.value.mapNotNull { pkg ->
+                                try { context.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
+                            }.toIntArray() else intArrayOf()
+                            if (lateRoute == SoundRoute.SHIZUKU_APPS && uids.isEmpty()) {
+                                event("Audio route: shell ready late but no chosen app found; staying $audioState"); break
+                            }
+                            try {
+                                ShizukuAudioCapture(context, uids, { frame, ptsUs -> streamer.onAudioFrame(frame, ptsUs) }, { error ->
+                                    mutableStream.value = mutableStream.value.copy(audio = error); event("Shizuku audio stopped: $error")
+                                }, onLevel = { level -> logAudioLevel(level) },
+                                    reduceClipping = { quality.reduceClipping.value },
+                                    onStarted = { ok ->
+                                        if (ok) {
+                                            pendingAudioStreamer = null
+                                            mutableStream.value = mutableStream.value.copy(audio =
+                                                if (lateRoute == SoundRoute.SHIZUKU_APPS) "AAC_SHIZUKU_APPS" else "AAC_SHIZUKU_ALL")
+                                            event("Audio route: switched $audioState -> shell/car (shell ready late)")
+                                        } else { shizukuCapture = null; event("Audio route: late shell sound failed to start; staying $audioState") }
+                                    }).also { shizukuCapture = it; it.start() }
+                            } catch (error: Exception) {
+                                event("Audio route: late shell sound error ${error.javaClass.simpleName}; staying $audioState")
+                            }
+                            break
+                        }
+                    }
+                }.apply { isDaemon = true; name = "late-shell-audio" }.start()
+            }
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }

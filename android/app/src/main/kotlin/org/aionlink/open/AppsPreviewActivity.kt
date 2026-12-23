@@ -77,20 +77,36 @@ class AppsPreviewActivity : ComponentActivity() {
         // shell check/start sequence (setup popup + Developer options
         // button when needed); only BLE/P2P/video-to-car are skipped.
         MiniAppLog.add("preview open shell=${ShellService.service != null} bank=${BankMode.isOn(this)}")
-        ShellService.ensureReady(this, "preview") { msg ->
+        // Build 151: gate — waiting screen until shell/sound ready,
+        // dashboard only after (same rule as car connect).
+        val waiting = TextView(this).apply {
+            text = "Waiting: shell + sound ready before Preview…"
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 20f
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xFF0B0F14.toInt())
+        }
+        setContentView(waiting)
+        ShellService.ensureReady(this, "preview",
+            onStep = { step -> runOnUiThread { waiting.text = step } }) { msg ->
             MiniAppLog.add("preview shell: $msg")
-            if (ShellService.service == null) runOnUiThread {
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Shell setup needed")
-                    .setMessage(msg)
-                    .setPositiveButton("Open Developer options") { _, _ ->
-                        try { startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-                        catch (_: Exception) { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
-                    }
-                    .setNegativeButton("Later", null)
-                    .show()
+            runOnUiThread {
+                if (ShellService.service == null) {
+                    waiting.text = "Shell not ready — Preview held.\n\n$msg"
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Shell setup needed")
+                        .setMessage(msg)
+                        .setPositiveButton("Open Developer options") { _, _ ->
+                            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                            catch (_: Exception) { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
+                        }
+                        .setNegativeButton("Close Preview") { _, _ -> finish() }
+                        .show()
+                } else initPreview()
             }
         }
+    }
+
+    private fun initPreview() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
@@ -366,6 +382,7 @@ class AppsPreviewActivity : ComponentActivity() {
         androidx.core.view.WindowCompat.getInsetsController(window, root)
             .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     }
+
 
     /** Load a GNav URL, unless the view already shows it (same rule as the car
      * host: re-showing GNav must not yank the user back to the page's start). */

@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.151-research — 2026-12-23
+
+Owner rule: WAIT everything ready before connecting.
+Car connect and Preview gate on shell running + wireless
+debugging + pairing + sound route, showing each waiting
+step; Bank ON turns OFF first; only then BLE/P2P/video
+(Preview: dashboard). Not ready = held, no late shell
+start after video. Safety: shell ready late still switches
+sound to shell/car, route transitions logged.
+
 ## 0.42.0.150-research — 2026-12-23
 
 Blue overlay root fix: car declares uibc_encrypted=true but

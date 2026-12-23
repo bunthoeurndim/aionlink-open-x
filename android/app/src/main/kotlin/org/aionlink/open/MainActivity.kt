@@ -586,12 +586,21 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         // the hotspot off and the shell binder timed out (x4). Wait
         // for the shell result (hotspot released in its callback)
         // before any BLE/P2P connect work.
-        if (!readOnly && projection.quality.mode() == ProjectionMode.DASHBOARD &&
-            !BankMode.isOn(getApplication()) && ShellService.service == null) {
-            event("Starting shell service before car connect (hotspot released before Wi-Fi Direct)")
-            ShellService.ensureReady(getApplication(), "connect") { msg ->
+        if (!readOnly && projection.quality.mode() != ProjectionMode.LITE) {
+            // Build 151: gate — shell/sound ready BEFORE BLE/P2P/video.
+            // Bank ON is turned off inside ensureReady. Not ready = no
+            // connect (no late shell start after video, sound to phone).
+            mutableConnectionNotice.value = "Waiting: shell + sound ready before connecting…"
+            event("Pre-connect gate: waiting shell/sound ready")
+            ShellService.ensureReady(getApplication(), "connect",
+                onStep = { step -> mutableConnectionNotice.value = step; event("Pre-connect gate: $step") }) { msg ->
                 event("Pre-connect shell: $msg")
-                prepareHandler.post { prepareConnectionInternal(peerId, readOnly, skipQuick) }
+                prepareHandler.post {
+                    if (ShellService.service == null) {
+                        mutableConnectionNotice.value = "Shell not ready — connect held. Fix shell setup, then connect again."
+                        event("Pre-connect gate: HELD, shell not ready; car connect not started")
+                    } else prepareConnectionInternal(peerId, readOnly, skipQuick)
+                }
             }
             return
         }
