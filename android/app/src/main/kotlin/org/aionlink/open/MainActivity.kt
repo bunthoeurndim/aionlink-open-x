@@ -1087,7 +1087,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Savings: minimum brightness=${savings.enabled.value}; settings permission=${savings.canWrite}; battery: ${savings.summary()}")
         appendLine("Audio: ${video.audio}; AAC frames=${video.audioFrames}")
         val touch = projection.touch.value
-        appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
+        appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; rawBytes=${touch.rawBytes}; decryptFailures=${touch.decryptFailures}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
         val cable = usb.state.value
         appendLine(MiniAppLog.snapshot())
         appendLine("USB: stage=${cable.stage}; accessories=${cable.accessories.size}; host-mode devices=${cable.hostDevices}; reported USB power=${cable.usbPower}")
@@ -1380,6 +1380,8 @@ class MainActivity : ComponentActivity() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var shizukuStatus by remember { mutableStateOf(ShizukuAudio.status(context)) }
     var showSoundAppPicker by remember { mutableStateOf(false) }
+    // Build 150: shell can start while this screen is open; refresh label.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); shizukuStatus = ShizukuAudio.status(context) } }
     // Refresh Shizuku state when returning to the app (install/activate/grant happen outside).
     val shizukuLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(shizukuLifecycleOwner) {
@@ -1709,7 +1711,7 @@ class MainActivity : ComponentActivity() {
             Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
-                ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not paired yet. Pair it below (one time, Wi-Fi needed), then car sound needs no share-screen ask."
+                ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not running yet. Tap Start shell service below (wireless debugging must be on). Pair only if starting fails."
                 ShizukuStatus.NOT_RUNNING -> "AionLink shell service is not running. Tap Start shell service below (wireless debugging must be on). Until then, connections use the share-screen ask."
                 ShizukuStatus.NO_PERMISSION -> "Shell service needs pairing. Tap Pair AionLink shell below."
                 ShizukuStatus.READY -> "AionLink shell is ready. When the toggle is on, connecting asks no share-screen for sound (mirror still asks, for the picture)."

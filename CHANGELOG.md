@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.150-research — 2026-12-23
+
+Blue overlay root fix: car declares uibc_encrypted=true but
+M4 reply omitted it (reference echoes it; car sink logs
+"Source do not support uibc encprted"), so touch layer could
+stay disabled with video playing. M4 now echoes it; UIBC raw
+bytes/decrypt failures in diagnostics. Shell start no longer
+starts hotspot while car Wi-Fi Direct is up (no "Turn off
+Wi-Fi Direct?" popup). Stale "not paired" shell label fixed.
+
 ## 0.42.0.149-research — 2026-12-23
 
 Blue transparent overlay / touch dead on connect (Dashboard,

@@ -145,7 +145,7 @@ class WfdSource(
                     audioCodec = WfdFormats.chooseAudio(values["wfd_audio_codecs"])
                     audioCodec?.let { append("wfd_audio_codecs: ").append(it).append("\r\n") }
                     uibc = WfdFormats.sinkSupportsUibc(values["wfd_uibc_capability"])
-                    if (uibc) append("wfd_uibc_capability: ").append(WfdFormats.UIBC_CAPABILITY).append("\r\n")
+                    if (uibc) append("wfd_uibc_capability: ").append(WfdFormats.uibcCapability(values["wfd_uibc_capability"])).append("\r\n")
                     append("wfd_presentation_URL: rtsp://${local.hostAddress}/wfd1.0/streamid=0 none\r\n")
                     append("wfd_client_rtp_ports: ").append(values.getValue("wfd_client_rtp_ports")).append("\r\n")
                 }

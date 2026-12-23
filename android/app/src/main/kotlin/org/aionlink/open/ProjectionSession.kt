@@ -34,7 +34,8 @@ data class StreamStatus(val stage: String = "IDLE", val detail: String = "", val
                         val datagrams: Long = 0, val audioFrames: Long = 0, val audio: String = "IDLE",
                         val fps: Long = 0, val slowWrites: Int = 0)
 data class TouchStatus(val stage: String = "IDLE", val events: Int = 0, val injected: Int = 0, val outside: Int = 0,
-                        val frameWidth: Int = 0, val frameHeight: Int = 0, val keys: Int = 0, val customKeys: Int = 0)
+                        val frameWidth: Int = 0, val frameHeight: Int = 0, val keys: Int = 0, val customKeys: Int = 0,
+                        val rawBytes: Long = 0, val decryptFailures: Int = 0)
 
 /**
  * Post-AUTH session observed in Samsung: phone-side CONTROL listener (57219), passive MEDIA (57229) and
@@ -151,7 +152,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             UibcServer(local, onEvent = ::onUibc, onStatus = { stage ->
                 if (mutableTouch.value.stage != stage) event("UIBC touch: $stage")
                 mutableTouch.value = mutableTouch.value.copy(stage = stage)
-            }, decrypt = { data -> uibcKey?.let { key -> try { ExperimentalAuthCrypto.sessionOpen(key, data) } catch (_: Exception) { null } } })
+            }, decrypt = { data -> uibcKey?.let { key -> try { ExperimentalAuthCrypto.sessionOpen(key, data) } catch (_: Exception) { null } } },
+                onRaw = { bytes, fails -> mutableTouch.value = mutableTouch.value.copy(rawBytes = bytes, decryptFailures = fails) })
                 .also { it.start(); uibcServer = it }
         } catch (_: java.io.IOException) { mutableTouch.value = TouchStatus("BIND_FAILED") }
         try {
@@ -494,7 +496,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 if (active && t.events == eventsAtStart) {
                     val resent = controlServer?.resendResumed("no-touch-after-video") == true
                     encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
-                    event("Touch handshake: no UIBC events 4s after video; resumedResent=$resent uibc=${t.stage} frame=${t.frameWidth}x${t.frameHeight} video=${videoWidth}x$videoHeight")
+                    event("Touch handshake: no UIBC events 4s after video; resumedResent=$resent uibc=${t.stage} rawBytes=${t.rawBytes} decryptFailures=${t.decryptFailures} frame=${t.frameWidth}x${t.frameHeight} video=${videoWidth}x$videoHeight")
                 } else event("Touch handshake: OK events=${t.events} frame=${t.frameWidth}x${t.frameHeight}")
             }, 4000)
         } catch (error: Exception) { stopStream("START_${error.javaClass.simpleName}") }

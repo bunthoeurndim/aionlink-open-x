@@ -20,8 +20,18 @@ object ShellService {
     private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val wifi = cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
-        if (wifi) { onReady(); return }
+        // Build 150: car Wi-Fi Direct is not the active network, so the old
+        // activeNetwork check thought "no Wi-Fi" and started a hotspot while
+        // the car session was live -> Android "Turn off Wi-Fi Direct?" popup.
+        // Any Wi-Fi transport (incl. P2P) or a p2p interface up: no hotspot.
+        val wifi = cm?.allNetworks?.any {
+            cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        } == true || try {
+            java.net.NetworkInterface.getNetworkInterfaces().toList().any {
+                it.isUp && it.name.startsWith("p2p")
+            }
+        } catch (_: Exception) { false }
+        if (wifi) { status = "Shell service: Wi-Fi/Wi-Fi Direct present, no hotspot"; onReady(); return }
         status = "Shell service: no Wi-Fi, starting local hotspot for wireless debugging"
         try {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)

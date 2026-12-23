@@ -75,13 +75,16 @@ object UibcMapper {
 class UibcServer(
     private val local: InetAddress, private val port: Int = PORT,
     private val onEvent: (UibcEvent) -> Unit, private val onStatus: (String) -> Unit,
-    private val decrypt: ((ByteArray) -> ByteArray?)? = null
+    private val decrypt: ((ByteArray) -> ByteArray?)? = null,
+    private val onRaw: (Long, Int) -> Unit = { _, _ -> }
 ) : AutoCloseable {
     companion object { const val PORT = 4321 }
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Socket? = null
     @Volatile private var closed = false
     @Volatile var events = 0; private set
+    @Volatile var rawBytes = 0L; private set
+    @Volatile var decryptFailures = 0; private set
 
     fun start() {
         val listener = ServerSocket()
@@ -110,7 +113,12 @@ class UibcServer(
                     val count = input.read(buffer)
                     if (count < 0) { onStatus("CLOSED_BY_RECEIVER"); break }
                     var data = buffer.copyOf(count)
-                    if (data.isNotEmpty() && data[0] != '{'.code.toByte()) decrypt?.invoke(data)?.let { data = it }
+                    rawBytes += count
+                    if (data.isNotEmpty() && data[0] != '{'.code.toByte()) {
+                        val plain = decrypt?.invoke(data)
+                        if (plain != null) data = plain else decryptFailures++
+                    }
+                    onRaw(rawBytes, decryptFailures)
                     parser.feed(String(data, Charsets.UTF_8)).forEach { events++; onEvent(it) }
                 }
                 try { socket.close() } catch (_: IOException) { }

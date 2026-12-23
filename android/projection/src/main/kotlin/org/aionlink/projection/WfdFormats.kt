@@ -59,6 +59,13 @@ object WfdFormats {
     const val UIBC_CAPABILITY = "input_category_list=GENERIC,HIDC;generic_cap_list=SingleTouch, MultiTouch;" +
         "hidc_cap_list=Keyboard/USB, Keyboard/BT;port=4321"
 
+    /** Build 150: sink declares uibc_encrypted=true (i60 M3); Samsung echoes
+     * ";uibc_encrypted=true" in M4 and decrypts with session key. We omitted
+     * it; car sink logs "Source do not support uibc encprted" and touch layer
+     * can stay disabled (blue overlay, events=0) while video plays. */
+    fun uibcCapability(sinkValue: String?): String =
+        if (sinkValue?.contains("uibc_encrypted=true") == true) "$UIBC_CAPABILITY;uibc_encrypted=true" else UIBC_CAPABILITY
+
     fun sinkSupportsUibc(sinkValue: String?): Boolean =
         sinkValue?.trim()?.let { it.isNotEmpty() && !it.equals("none", true) } ?: false
 
