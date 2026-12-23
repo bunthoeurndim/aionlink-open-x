@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.153-research — 2026-12-23
+
+Light/dark fixed in Preview and car: WebView algorithmic
+darkening disabled (Preview follows phone night mode, car
+display does not — it repainted the light theme dark),
+display mode persisted in native prefs shared by Preview
+and car (localStorage is per-origin), color-scheme set.
+All dashboard+phone settings audited in both Preview and
+car paths (same page, same bridge, same prefs).
+
 ## 0.42.0.152-research — 2026-12-23
 
 Notification Clear all works: rows hide and badge resets

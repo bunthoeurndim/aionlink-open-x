@@ -80,6 +80,13 @@ object AppsWebView {
         return WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Build 153: never let WebView algorithmic darkening repaint the
+            // dashboard's own light theme dark (Preview follows phone night
+            // mode, car display does not — that divergence broke light mode).
+            try {
+                settings.javaClass.getMethod("setAlgorithmicDarkeningAllowed", Boolean::class.javaPrimitiveType)
+                    .invoke(settings, false)
+            } catch (_: Exception) {}
             settings.allowUniversalAccessFromFileURLs = true
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -120,6 +127,13 @@ object AppsWebView {
         return WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Build 153: never let WebView algorithmic darkening repaint the
+            // dashboard's own light theme dark (Preview follows phone night
+            // mode, car display does not — that divergence broke light mode).
+            try {
+                settings.javaClass.getMethod("setAlgorithmicDarkeningAllowed", Boolean::class.javaPrimitiveType)
+                    .invoke(settings, false)
+            } catch (_: Exception) {}
             settings.allowUniversalAccessFromFileURLs = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.setSupportZoom(false)
@@ -190,6 +204,13 @@ object AppsWebView {
         return WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Build 153: never let WebView algorithmic darkening repaint the
+            // dashboard's own light theme dark (Preview follows phone night
+            // mode, car display does not — that divergence broke light mode).
+            try {
+                settings.javaClass.getMethod("setAlgorithmicDarkeningAllowed", Boolean::class.javaPrimitiveType)
+                    .invoke(settings, false)
+            } catch (_: Exception) {}
             settings.useWideViewPort = false
             settings.loadWithOverviewMode = false
             settings.setSupportZoom(true)

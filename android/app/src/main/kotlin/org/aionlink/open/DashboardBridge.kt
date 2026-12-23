@@ -398,6 +398,20 @@ class DashboardBridge(
             .edit().putString("homeMapMode", if (mode == "google") "google" else "osm").apply()
     }
 
+    /** Build 153: display mode in native prefs so Preview and car share it
+     *  even if the dashboard origin/port differs (localStorage is per-origin). */
+    @JavascriptInterface
+    fun getDisplayMode(): String =
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .getString("displayMode", "") ?: ""
+
+    @JavascriptInterface
+    fun setDisplayMode(mode: String) {
+        val ok = if (mode in listOf("light", "dark", "system")) mode else "dark"
+        appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
+            .edit().putString("displayMode", ok).apply()
+    }
+
     @JavascriptInterface
     fun appInstalled(pkg: String): Boolean =
         pkg.isNotBlank() && pkg.length <= 200 && try { appContext.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }

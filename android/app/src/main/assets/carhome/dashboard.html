@@ -72,6 +72,7 @@ else if(__m==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: li
    reads on light surfaces in every accent. --mint/--grn-bright stay light:
    they only ever sit on dark chips that stay dark. */
 :root[data-theme="light"]{
+  color-scheme:light;
   --bg:#f1f1f3; --panel:#ffffff; --card:#ffffff; --card-2:#f4f5f3;
   --line:rgba(20,22,20,.12); --line-soft:rgba(20,22,20,.07);
   --txt:#17191a; --mut:#5b615c; --dim:#8b908b;
@@ -2710,6 +2711,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
+    getDisplayMode: function(){ if (nativeBridge && nativeBridge.getDisplayMode){ try { return nativeBridge.getDisplayMode()||''; } catch(e){} } return ''; },
+    setDisplayMode: function(mode){ if (nativeBridge && nativeBridge.setDisplayMode){ try { nativeBridge.setDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
     openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
     miniAppShow: function(pkg, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(pkg, x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
@@ -3489,6 +3492,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       else if(systemMedia.addListener) systemMedia.addListener(onChange);
     }
     applyDisplayTheme();
+    if(window.PhoneBridge && PhoneBridge.setDisplayMode) PhoneBridge.setDisplayMode(mode);
     syncSettingsUI();
     saveSession();
     applyMapTheme();
@@ -3510,7 +3514,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     syncRouteColor();
     saveSession();
   }
-  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode(savedSettings().displayMode||'dark');
+  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
   /* Language (build 68): the native bridge is the source of truth —
      English is the default (getLanguage() returns 'en' with no saved
      choice); Khmer only when explicitly picked, and the switch below
