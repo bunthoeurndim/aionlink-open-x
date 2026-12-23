@@ -49,6 +49,19 @@ object ShellService {
         }
     }
 
+    /** Build 148: ONE shared pre-check for Connect, Preview and
+     * Start shell button: Bank mode, Developer options, Wireless
+     * debugging, hotspot/Wi-Fi sequence, binder wait, pairing hint. */
+    fun ensureReady(context: Context, source: String, onResult: (String) -> Unit) {
+        if (service != null && service!!.asBinder().pingBinder()) { onResult("Shell service: already running ($source)"); return }
+        if (BankMode.isOn(context)) { onResult("Bank mode is ON.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return }
+        setupProblem(context)?.let { onResult(it); return }
+        start(context) { msg ->
+            if (service == null) onResult(msg + "\n\nCheck pairing: tap Pair AionLink shell once (Wi-Fi needed), keep Wireless debugging ON, then try again. ($source)")
+            else onResult("$msg ($source)")
+        }
+    }
+
     fun start(context: Context, onResult: (String) -> Unit) {
         if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return

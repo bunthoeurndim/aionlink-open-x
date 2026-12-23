@@ -589,7 +589,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         if (!readOnly && projection.quality.mode() == ProjectionMode.DASHBOARD &&
             !BankMode.isOn(getApplication()) && ShellService.service == null) {
             event("Starting shell service before car connect (hotspot released before Wi-Fi Direct)")
-            ShellService.start(getApplication()) { msg ->
+            ShellService.ensureReady(getApplication(), "connect") { msg ->
                 event("Pre-connect shell: $msg")
                 prepareHandler.post { prepareConnectionInternal(peerId, readOnly, skipQuick) }
             }
@@ -1831,9 +1831,10 @@ class MainActivity : ComponentActivity() {
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
             OutlinedButton(onClick = {
-                val problem = if (ShellService.service == null) ShellService.setupProblem(context) else null
-                if (problem != null) shellSetupMsg = problem
-                else ShellService.start(context) { spikeStatus = it; model.event(it) }
+                ShellService.ensureReady(context, "start-button") { msg ->
+                    if (ShellService.service == null) shellSetupMsg = msg
+                    spikeStatus = msg; model.event(msg)
+                }
             }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
             OutlinedButton(onClick = {
                 ShellService.soundTest(context) { spikeStatus = it; model.event(it) }

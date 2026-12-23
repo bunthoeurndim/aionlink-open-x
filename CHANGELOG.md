@@ -6,7 +6,9 @@ Preview works like Connect car, without the car: same shell
 check/start sequence (setup popup + Developer options button),
 dashboard, mini-apps with keep-alive, music/Google home.
 Only BLE/Wi-Fi Direct/video-to-car are skipped. Preview mode
-logged in diagnostics.
+logged in diagnostics. Start shell button, Connect and Preview
+share one pre-check: Bank mode, Developer options, Wireless
+debugging, hotspot/Wi-Fi, binder wait, pairing hint, popup.
 
 ## 0.42.0.147-research — 2026-12-23
 
