@@ -156,6 +156,51 @@ class DashboardBridge(
 
     fun stop() {
         try { locationManager?.removeUpdates(locationListener) } catch (_: Exception) { }
+        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) { }
+        tts = null; ttsReady = false
+    }
+
+    /** Build 152: phone TTS for the Read-notifications-aloud setting. */
+    @Volatile private var tts: android.speech.tts.TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    private val pendingSpeech = ArrayDeque<String>()
+
+    @JavascriptInterface
+    fun speak(text: String): Boolean {
+        val clean = text.trim().take(300)
+        if (clean.isEmpty()) return false
+        val engine = tts
+        if (engine != null && ttsReady) {
+            return engine.speak(clean, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "aionlink-notif") ==
+                android.speech.tts.TextToSpeech.SUCCESS
+        }
+        synchronized(pendingSpeech) { pendingSpeech.addLast(clean); while (pendingSpeech.size > 5) pendingSpeech.removeFirst() }
+        if (engine == null) {
+            tts = android.speech.tts.TextToSpeech(appContext) { status ->
+                ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+                if (ttsReady) {
+                    val queued = synchronized(pendingSpeech) { pendingSpeech.toList().also { pendingSpeech.clear() } }
+                    queued.forEach { line ->
+                        tts?.speak(line, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "aionlink-notif")
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Build 152: the dashboard Auto-mute toggle was a dead pref (saved,
+     * never applied). It now reads/writes the same native setting the
+     * phone UI uses (mute phone while connected), so both stay in sync.
+     */
+    @JavascriptInterface
+    fun getAutoMute(): Boolean = VideoQuality(appContext).mutePhoneWhenConnected.value
+
+    @JavascriptInterface
+    fun setAutoMute(on: Boolean): Boolean {
+        VideoQuality(appContext).setMutePhoneWhenConnected(on)
+        return VideoQuality(appContext).mutePhoneWhenConnected.value == on
     }
 
     private fun hasLocationPermission() =
@@ -511,7 +556,11 @@ class DashboardBridge(
 
     /** Clear every captured notification (also cancels them on the phone). */
     @JavascriptInterface
-    fun clearNotifications(): Boolean = CarInfoListener.clearNotifications()
+    fun clearNotifications(): Boolean {
+        val ok = CarInfoListener.clearNotifications()
+        if (!ok) CarInfoListener.requestRebind(appContext)
+        return ok
+    }
 
     /**
      * Recent calls, newest first (max 30): [{name, number, when, type, dur}].

@@ -106,12 +106,20 @@ class VideoQuality(context: Context) {
      * Mirror-mode car sound still needs a car test to confirm the audio capture does not
      * follow the speaker volume.
      */
-    private val mutableMutePhoneWhenConnected = MutableStateFlow(preferences.getBoolean("mute_phone_when_connected", true))
-    val mutePhoneWhenConnected = mutableMutePhoneWhenConnected.asStateFlow()
+    // Build 152: shared across instances — the dashboard bridge and the
+    // projection session hold different VideoQuality objects, so an
+    // instance flow made the dashboard Auto-mute toggle write the pref
+    // while the live session kept the old value.
+    val mutePhoneWhenConnected = sharedMutePhoneWhenConnected.asStateFlow()
+
+    init {
+        sharedMutePhoneWhenConnected.value =
+            preferences.getBoolean("mute_phone_when_connected", true)
+    }
 
     fun setMutePhoneWhenConnected(value: Boolean) {
         preferences.edit().putBoolean("mute_phone_when_connected", value).apply()
-        mutableMutePhoneWhenConnected.value = value
+        sharedMutePhoneWhenConnected.value = value
     }
 
     /**
@@ -152,5 +160,9 @@ class VideoQuality(context: Context) {
     /** Re-read the watch flag (the background service can turn it off from a notification action). */
     fun refreshAutoWatch() {
         mutableAutoWatch.value = preferences.getBoolean("auto_watch", false)
+    }
+
+    companion object {
+        private val sharedMutePhoneWhenConnected = MutableStateFlow(true)
     }
 }

@@ -50,6 +50,20 @@ class DashboardBridgeDataTest {
         assertFalse(shouldKeepNotification("com.example.chat", false, "Ada", "", "org.aionlink.open", false))
     }
 
+    // --- cleared re-post suppression (build 152) ---
+
+    @Test
+    fun clearedRepostAtSameOrOlderTimeIsSuppressed() {
+        assertTrue(isClearedRepost(2000L, 2000L))
+        assertTrue(isClearedRepost(2000L, 1000L))
+    }
+
+    @Test
+    fun newerPostAfterClearShowsAgain() {
+        assertFalse(isClearedRepost(2000L, 3000L))
+        assertFalse(isClearedRepost(null, 3000L))
+    }
+
     // --- merge / dedupe / cap ---
 
     @Test

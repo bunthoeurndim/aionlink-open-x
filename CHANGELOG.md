@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.152-research — 2026-12-23
+
+Notification Clear all works: rows hide and badge resets
+immediately, each key cancelled individually plus cancel-all,
+cleared keys suppressed if apps re-post them, listener rebind
+requested if disconnected. Google-home music card is now the
+same card as OSM (art, source chip, progress, times, play
+state) in the strip below the map; google-home chrome
+self-heals if lost on mini-app return. All settings audited:
+dead Auto-mute and Read-notifications-aloud toggles now work
+(native mute setting + phone TTS), Settings resyncs language/
+home-map on open, Bank/report labels refresh on resume.
+
 ## 0.42.0.151-research — 2026-12-23
 
 Owner rule: WAIT everything ready before connecting.

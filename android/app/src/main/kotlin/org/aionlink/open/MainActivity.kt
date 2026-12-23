@@ -1783,8 +1783,10 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()) {
                 Text(if (soundTest.isEmpty()) "Test shell sound (no car needed)" else soundTest)
             }
-            var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
-            var bankManual by remember { mutableStateOf(BankMode.manualOverride(context)) }
+            // Build 152: re-read on resume — auto Bank mode can flip while
+            // the app is backgrounded and the label used to stay stale.
+            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
+            var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
                     if (BankMode.setManual(context, false)) {
@@ -1969,7 +1971,7 @@ class MainActivity : ComponentActivity() {
                 } }
             }
             OutlinedButton(enabled = !operationBusy, onClick = { if (model.captureExport()) export.launch("aionlink-diagnostics.txt") }) { Text("Save diagnostics") }
-            var reportsOn by remember { mutableStateOf(ReportUploader.enabled(context)) }
+            var reportsOn by remember(resumeTick) { mutableStateOf(ReportUploader.enabled(context)) }
             OutlinedButton(onClick = { reportsOn = !reportsOn; ReportUploader.setEnabled(context, reportsOn) }) {
                 Text(if (reportsOn) "Auto report upload: ON — tap to turn off" else "Auto report upload: OFF")
             }

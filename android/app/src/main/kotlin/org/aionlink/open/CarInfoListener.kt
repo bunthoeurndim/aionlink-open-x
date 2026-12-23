@@ -326,19 +326,62 @@ class CarInfoListener : NotificationListenerService() {
 
         fun recentNotifications(): List<NotificationItem> = mutableInfo.value.notifications
 
+        /**
+         * Build 152: keys the driver cleared, with their post time. Android
+         * cancel is async and apps re-post/update the same notification, so
+         * a cleared row used to re-enter the list (and the badge) seconds
+         * after Clear all. A re-post of the same key at the same/older post
+         * time is suppressed; a genuinely newer post still shows.
+         */
+        private val clearedKeys = mutableMapOf<String, Long>()
+
+        @Synchronized private fun markCleared(items: List<NotificationItem>) {
+            items.forEach { clearedKeys[it.key] = maxOf(clearedKeys[it.key] ?: 0L, it.postTimeMs) }
+            while (clearedKeys.size > 200) clearedKeys.remove(clearedKeys.keys.first())
+        }
+
+        @Synchronized fun wasCleared(key: String, postTimeMs: Long): Boolean =
+            isClearedRepost(clearedKeys[key], postTimeMs)
+
         /** Dismiss one notification, on the phone as well as in the local list. False when unknown. */
         fun dismissNotification(key: String): Boolean {
-            if (mutableInfo.value.notifications.none { it.key == key }) return false
+            val item = mutableInfo.value.notifications.firstOrNull { it.key == key } ?: return false
+            markCleared(listOf(item))
             try { instance?.cancelNotification(key) } catch (_: Exception) { }
             updateNotifications { removeNotification(it, key) }
+            return instance != null
+        }
+
+        /**
+         * Clear every captured notification, on the phone as well as locally.
+         * Cancels each key individually plus cancel-all (some Samsung/group
+         * rows survive cancel-all alone). False when the listener is not
+         * connected (permission revoked / not yet rebound after an update):
+         * the page then hides rows locally and the badge still resets, and
+         * a rebind is requested so the next clear reaches the phone.
+         */
+        fun clearNotifications(): Boolean {
+            val items = mutableInfo.value.notifications
+            markCleared(items)
+            val listener = instance
+            if (listener == null) {
+                FallbackLog.add("clearNotifications: listener not connected, ${items.size} hidden locally, rebind requested")
+                updateNotifications { emptyList() }
+                return false
+            }
+            items.forEach { item -> try { listener.cancelNotification(item.key) } catch (_: Exception) { } }
+            try { listener.cancelAllNotifications() } catch (_: Exception) { }
+            updateNotifications { emptyList() }
+            FallbackLog.add("clearNotifications: cleared ${items.size}")
             return true
         }
 
-        /** Clear every captured notification, on the phone as well as locally. */
-        fun clearNotifications(): Boolean {
-            try { instance?.cancelAllNotifications() } catch (_: Exception) { }
-            updateNotifications { emptyList() }
-            return true
+        /** Ask Android to rebind the listener (after an update switched it off). */
+        fun requestRebind(context: Context) {
+            try {
+                NotificationListenerService.requestRebind(
+                    ComponentName(context, CarInfoListener::class.java))
+            } catch (_: Exception) { }
         }
 
         /** Replace the notification list, bumping the version only when it actually changed. */
@@ -475,6 +518,7 @@ class CarInfoListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         if (!shouldKeepNotification(notification.packageName, notification.isOngoing, title, text, packageName, false)) return
+        if (wasCleared(notification.key, notification.postTime)) return
         val app = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(notification.packageName, 0)).toString()
         } catch (_: Exception) { notification.packageName }

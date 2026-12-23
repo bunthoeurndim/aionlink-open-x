@@ -41,6 +41,14 @@ const val MAX_NOTIFICATIONS = 20
  * never ongoing (persistent status / foreground-service rows), never the
  * app's own, and never a row with no title or no body to show.
  */
+/**
+ * Build 152: a notification the driver cleared must not re-enter the list
+ * when the app re-posts/updates it at the same (or an older) post time;
+ * a genuinely newer post of the same key is a new notification.
+ */
+fun isClearedRepost(clearedPostTimeMs: Long?, postTimeMs: Long): Boolean =
+    clearedPostTimeMs != null && clearedPostTimeMs >= postTimeMs
+
 fun shouldKeepNotification(
     packageName: String,
     isOngoing: Boolean,
