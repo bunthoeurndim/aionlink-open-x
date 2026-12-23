@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.148-research — 2026-12-23
+
+Preview works like Connect car, without the car: same shell
+check/start sequence (setup popup + Developer options button),
+dashboard, mini-apps with keep-alive, music/Google home.
+Only BLE/Wi-Fi Direct/video-to-car are skipped. Preview mode
+logged in diagnostics.
+
 ## 0.42.0.147-research — 2026-12-23
 
 Hotspot/shell sequence: shell starts first (single-flight, no

@@ -160,6 +160,7 @@ object MiniAppLog {
 
 class MiniAppSurfaceView(
     context: Context,
+    private val keepAlive: Boolean = true,
     private val onStatus: (String) -> Unit = {},
 ) : android.view.SurfaceView(context) {
 
@@ -238,7 +239,7 @@ class MiniAppSurfaceView(
         if (host != null) return
         onStatus("Opening app…")
         hostW = displayW; hostH = displayH
-        val h = MiniAppHost(context, surface, pkg, displayW, displayH) { id, error ->
+        val h = MiniAppHost(context, surface, pkg, displayW, displayH, keepAlive) { id, error ->
             MiniAppLog.add("host result id=$id error=$error")
             if (error != null || id < 0) onStatus(error ?: "App could not open")
             else { displayId = id; onStatus("") }

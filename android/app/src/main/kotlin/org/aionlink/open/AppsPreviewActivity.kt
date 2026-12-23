@@ -73,6 +73,27 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Build 148: Preview = Connect car, no car. Same pre-connect
+        // shell check/start sequence (setup popup + Developer options
+        // button when needed); only BLE/P2P/video-to-car are skipped.
+        MiniAppLog.add("preview open shell=${ShellService.service != null} bank=${BankMode.isOn(this)}")
+        if (!BankMode.isOn(this) && ShellService.service == null) {
+            val problem = ShellService.setupProblem(this)
+            if (problem != null) {
+                MiniAppLog.add("preview shell setup needed")
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Shell setup needed")
+                    .setMessage(problem)
+                    .setPositiveButton("Open Developer options") { _, _ ->
+                        try { startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+                        catch (_: Exception) { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            } else {
+                ShellService.start(this) { msg -> MiniAppLog.add("preview shell: $msg") }
+            }
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
