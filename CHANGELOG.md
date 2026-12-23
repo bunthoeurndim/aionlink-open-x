@@ -1013,3 +1013,5 @@ First release from main since build 58. It brings the whole `feature/native-yout
 - Modular Android Kotlin base, StateFlow, tests, Compose, and Bluetooth discovery.
 - Unverified AION profile and exportable diagnostics without names or addresses.
 - Documentation of limits, evidence, and stationary test procedure.
+
+<!-- CI retrigger: JVM test step failed without log access, checking flake -->
