@@ -20,6 +20,7 @@ object ReportUploader {
     private const val ENDPOINT = "https://reports.bunthoeurn-dim.site/report"
     private const val UPLOAD_KEY = "XBBhUxU_AFntkWj0ux2Xe075Dyl3X_lbLtmnvBplhxM"
     @Volatile private var flushing = false
+    @Volatile private var crashHandlerInstalled = false
 
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences("aionlink_reports", Context.MODE_PRIVATE)
@@ -74,6 +75,7 @@ object ReportUploader {
 
     /** Save crash report, then chain to the previous handler. */
     fun installCrashHandler(context: Context) {
+        if (crashHandlerInstalled) return; crashHandlerInstalled = true
         val app = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -86,8 +88,15 @@ object ReportUploader {
                     appendLine("thread=" + thread.name)
                     appendLine(error.stackTraceToString())
                 }
-                if (enabled(app)) File(dir(app), "crash-" + System.currentTimeMillis() + ".txt")
-                    .writeText(text.take(500_000))
+                if (enabled(app)) {
+                    // Dedupe: same stack already queued (double upload seen 2026-12-23).
+                    val stack = error.stackTraceToString()
+                    val dup = dir(app).listFiles()?.any {
+                        try { it.readText().contains(stack.take(500)) } catch (_: Exception) { false }
+                    } == true
+                    if (!dup) File(dir(app), "crash-" + System.currentTimeMillis() + ".txt")
+                        .writeText(text.take(500_000))
+                }
             } catch (_: Exception) { }
             previous?.uncaughtException(thread, error)
         }

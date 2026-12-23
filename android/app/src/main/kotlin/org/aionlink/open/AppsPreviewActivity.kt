@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
  * exits. Android back still finishes the preview too.
  */
 class AppsPreviewActivity : ComponentActivity() {
+    private var shellDialog: android.app.AlertDialog? = null
     private var webView: WebView? = null
     private var bridge: DashboardBridge? = null
     private var homeOverlay: TextView? = null
@@ -90,6 +91,7 @@ class AppsPreviewActivity : ComponentActivity() {
             onStep = { step -> runOnUiThread { waiting.text = step } }) { msg ->
             MiniAppLog.add("preview shell: $msg")
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (ShellService.service == null) {
                     waiting.text = "Shell not ready — Preview held.\n\n$msg"
                     android.app.AlertDialog.Builder(this)
@@ -100,7 +102,7 @@ class AppsPreviewActivity : ComponentActivity() {
                             catch (_: Exception) { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
                         }
                         .setNegativeButton("Close Preview") { _, _ -> finish() }
-                        .show()
+                        .create().also { shellDialog = it; if (!isFinishing && !isDestroyed) it.show() }
                 } else initPreview()
             }
         }
@@ -494,6 +496,7 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        try { shellDialog?.dismiss() } catch (_: Exception) { }; shellDialog = null
         miniAppHost?.close(); miniAppHost = null
         miniViews.values.forEach { it.destroy() }
         miniView?.destroy()

@@ -1488,7 +1488,7 @@ class MainActivity : ComponentActivity() {
     val linkPermissions = remember { (model.discovery.requiredPermissions() + model.network.requiredPermissions()).distinct().toTypedArray() }
     val linkPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
     val wifiOn by model.wifiOn.collectAsStateWithLifecycle()
-    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn) {
+    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
         buildList {
             // Build 71, issue 3: Wi-Fi state on the connection screen —
             // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
@@ -1499,6 +1499,23 @@ class MainActivity : ComponentActivity() {
             })
             add(SetupItem("Bluetooth and nearby devices", "To find the car and create its Wi-Fi Direct network",
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
+            // Build 154: live pending checklist like Preview — every blocker
+            // for wireless debugging / car connect, each with its fix button.
+            add(SetupItem("Bank mode OFF", "Bank ON blocks wireless debugging; connect turns it off",
+                !BankMode.isOn(context), "Turn off") { BankMode.onCarConnected(context); resumeTick++ })
+            add(SetupItem("Wireless debugging", "Developer options → Wireless debugging ON (shell + sound)",
+                ShellService.setupProblem(context) == null, "Open Developer options") {
+                try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            })
+            add(SetupItem("Shell paired + running", "Pair once on Wi-Fi, then shell starts for sound + mini-apps",
+                ShellService.service != null, "Start shell") {
+                ShellService.ensureReady(context, "checklist") { resumeTick++ }
+            })
+            add(SetupItem("Sound to car", "Shell sound route ready before video starts",
+                ShizukuAudio.ready(context), "Start shell") {
+                ShellService.ensureReady(context, "checklist-sound") { resumeTick++ }
+            })
             add(SetupItem("Car touch", "Accessibility → AionLink: touch the car screen",
                 TouchInjectionService.instance != null, "Enable") {
                 context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1543,7 +1560,7 @@ class MainActivity : ComponentActivity() {
                     Text(shown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (setup.any { !it.done }) SetupCard(setup)
+            if (setup.any { !it.done } || connecting) SetupCard(setup)
             Text("Projection mode", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val currentMode = when {

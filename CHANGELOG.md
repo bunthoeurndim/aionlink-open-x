@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.154-research — 2026-12-23
+
+Touch family: first car entry auto-cycles PAUSED→RESUMED
+(simulates exit/enter, max 5, logged) until UIBC touch
+events arrive — no manual exit/enter for blue overlay.
+Connect screen: live pending checklist (Bank, wireless
+debugging, shell pairing, sound, Bluetooth/BLE, Wi-Fi,
+Car touch) each with fix button, shown while connecting;
+wait-ready gate unchanged. Notifications: banner shows
+real app icon (initials fallback only); Clear all/badge/
+read-aloud from 152 kept. Crash: Preview shell dialog
+guarded against closed screen + dismissed on destroy,
+YouTube dialogs guarded, identical crash upload deduped.
+
 ## 0.42.0.153-research — 2026-12-23
 
 Light/dark fixed in Preview and car: WebView algorithmic

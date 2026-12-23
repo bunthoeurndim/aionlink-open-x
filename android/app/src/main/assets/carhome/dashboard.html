@@ -7179,8 +7179,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(!n) return;
     notifBannerCurrent=n;
     var b=$('notifBanner');
-    $('nbIc').textContent=notifInitials(n.app);
-    $('nbIc').style.background=notifAppColor(n.app);
+    /* Build 154: real app icon in banner (bridge sends n.icon), initials only as fallback. */
+    if(n.icon){ $('nbIc').innerHTML='<img class="app-ic" src="'+n.icon+'" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">'; $('nbIc').style.background='transparent'; }
+    else { $('nbIc').textContent=notifInitials(n.app); $('nbIc').style.background=notifAppColor(n.app); }
     $('nbApp').textContent=n.app||'Notification';
     $('nbSender').textContent=n.sender||n.app||'Notification';
     $('nbText').textContent=n.text||'';

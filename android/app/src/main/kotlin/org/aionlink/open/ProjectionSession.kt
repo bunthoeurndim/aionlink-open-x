@@ -529,16 +529,31 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }
-            // Blue overlay check: video up but car sends no UIBC touch shortly after -> re-send handshake once.
+            // Build 154 blue overlay: first entry touch fails, manual exit/enter
+            // fixes it. Auto-cycle PAUSED->RESUMED (simulate exit/enter) bounded,
+            // until UIBC events arrive; each cycle logged.
             val eventsAtStart = mutableTouch.value.events
-            main.postDelayed({
+            fun touchCycle(cycle: Int) {
+                if (!active) return
                 val t = mutableTouch.value
-                if (active && t.events == eventsAtStart) {
-                    val resent = controlServer?.resendResumed("no-touch-after-video") == true
+                if (t.events > eventsAtStart) {
+                    event("Touch handshake: OK cycle=$cycle events=${t.events} frame=${t.frameWidth}x${t.frameHeight}"); return
+                }
+                if (cycle > 5) {
+                    event("Touch handshake: still no UIBC events after 5 cycles uibc=${t.stage} rawBytes=${t.rawBytes} decryptFailures=${t.decryptFailures} frame=${t.frameWidth}x${t.frameHeight}")
+                    return
+                }
+                val paused = controlServer?.sendPaused("touch-cycle-$cycle") == true
+                event("Touch cycle $cycle/5: PAUSED sent=$paused events=${t.events} uibc=${t.stage}")
+                main.postDelayed({
+                    if (!active) return@postDelayed
+                    val resent = controlServer?.resendResumed("touch-cycle-$cycle") == true
                     encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
-                    event("Touch handshake: no UIBC events 4s after video; resumedResent=$resent uibc=${t.stage} rawBytes=${t.rawBytes} decryptFailures=${t.decryptFailures} frame=${t.frameWidth}x${t.frameHeight} video=${videoWidth}x$videoHeight")
-                } else event("Touch handshake: OK events=${t.events} frame=${t.frameWidth}x${t.frameHeight}")
-            }, 4000)
+                    event("Touch cycle $cycle/5: RESUMED sent=$resent events=${mutableTouch.value.events}")
+                    main.postDelayed({ touchCycle(cycle + 1) }, 4500)
+                }, 700)
+            }
+            main.postDelayed({ touchCycle(1) }, 4000)
         } catch (error: Exception) { stopStream("START_${error.javaClass.simpleName}") }
     }
 

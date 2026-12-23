@@ -713,7 +713,10 @@ class YouTubeScreenView(
         val dialog = builder.create()
         dialog.setOnDismissListener { if (activeDialog === dialog) activeDialog = null }
         activeDialog = dialog
-        dialog.show()
+        val act = context as? android.app.Activity
+        if (act == null || (!act.isFinishing && !act.isDestroyed)) {
+            try { dialog.show() } catch (_: Exception) { }
+        }
         return dialog
     }
     private fun dismissActiveDialog() {

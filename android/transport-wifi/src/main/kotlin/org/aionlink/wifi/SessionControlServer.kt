@@ -196,6 +196,18 @@ class SessionControlServer(
         } catch (_: Exception) { false }
     }
 
+    /** Build 154: PAUSED half of exit/enter cycle (RESUMED follows via resendResumed). */
+    fun sendPaused(reason: String): Boolean {
+        val out = outputRef ?: return false; val id = lastInvokeId ?: return false
+        if (closed) return false
+        return try {
+            send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
+                METHOD_APP_STATE_CHANGED, CarAppMessages.appPaused(id, lastDisplayMode))
+            onSent("app_state_changed PAUSED cycle ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
+            true
+        } catch (_: Exception) { false }
+    }
+
     private fun heartbeatLoop(output: OutputStream) {
         var configRequested = false
         try {

@@ -167,6 +167,9 @@ class SessionControlServerTest {
         assertEquals(3L, fields(CarAppMessages.appState(UCarFrameWriter.varintField(3, 4))!!)[4])
         assertNull(CarAppMessages.appState(UCarFrameWriter.varintField(3, 9)))
         assertNull(CarAppMessages.appState(byteArrayOf(0x12, 0x7F)))
+        // Build 154 exit/enter cycle: PAUSED hides, RESUMED shows again.
+        assertEquals(mapOf(1 to 2L, 3 to -1L, 4 to 2L), fields(CarAppMessages.appPaused(2, -1)))
+        assertEquals(mapOf(1 to 2L, 2 to 1L, 3 to -1L, 4 to 3L), fields(CarAppMessages.appResumed(2, -1)))
     }
 
     @Test fun passiveChannelDoesNotAnswerAppRequests() {

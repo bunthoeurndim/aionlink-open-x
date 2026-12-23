@@ -65,6 +65,11 @@ object CarAppMessages {
     fun appResumed(id: Long, displayMode: Long): ByteArray =
         message { number(1, id); number(2, 1); number(3, displayMode); number(4, STATE_RESUMED) }
 
+    /** PAUSED + hide (state 2, as answered to invokeState=2): first half of the
+     * build-154 exit/enter cycle when first-entry touch never arrives. */
+    fun appPaused(id: Long, displayMode: Long): ByteArray =
+        message { number(1, id); number(3, displayMode); number(4, 2) }
+
     private class Writer(val out: ByteArrayOutputStream) {
         /** Proto3 omits default values. */
         fun number(field: Int, value: Long) { if (value != 0L) out.write(UCarFrameWriter.varintField(field, value)) }
