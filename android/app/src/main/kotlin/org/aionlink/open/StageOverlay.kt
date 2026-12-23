@@ -132,6 +132,12 @@ class StageOverlay(
         // and showing black; park it fully off-screen instead.
         view.alpha = 0f
         view.translationX = -20000f
+        // Build 155: SurfaceView alpha/translation alone did not hide the
+        // surface on Preview (Maps popped over Settings). Shrink to 1x1
+        // parked off-screen too; show() recomputes the real layout.
+        view.layoutParams = FrameLayout.LayoutParams(1, 1).apply {
+            leftMargin = -20000; topMargin = -20000
+        }
         view.isClickable = false
         view.isEnabled = false
         onHide()

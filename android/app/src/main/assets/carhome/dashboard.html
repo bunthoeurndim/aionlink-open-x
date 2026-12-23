@@ -3056,6 +3056,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
   function refreshHomeMini(){
+    /* Build 155: retry timers (blocked 3s / rect 600ms) and the Settings
+       home-map toggle used to re-show Google Maps over Settings/Media/etc.
+       Home mini-app only ever shows on Home. */
+    if(typeof currentScreen==='string' && currentScreen!=='home') return;
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
@@ -3377,6 +3381,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function closeAllScreens(){ var mp=$('miniPick'); if(mp) mp.hidden=true;
     document.body.classList.remove('google-home');
     document.body.classList.remove('mini-full');
+    PhoneBridge.miniAppHide();
     hideGNav();
     endCall();
     $('mediaScreen').hidden=true;

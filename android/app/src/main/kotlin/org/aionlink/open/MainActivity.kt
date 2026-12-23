@@ -1493,7 +1493,14 @@ class MainActivity : ComponentActivity() {
             // Build 71, issue 3: Wi-Fi state on the connection screen —
             // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
             // missing step with a button straight to Wi-Fi settings.
-            add(SetupItem("Wi-Fi", "Direct Wi-Fi to the car — turn it on before connecting",
+            val wifiState = ShellService.wifiState(context)
+            add(SetupItem("Wi-Fi", when (wifiState) {
+                    ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
+                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — shell uses local hotspot, car uses Wi-Fi Direct"
+                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active"
+                    ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
+                    ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
+                },
                 wifiOn, "Open settings") {
                 context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })

@@ -225,6 +225,9 @@ class MiniAppSurfaceView(
         wanted = false
         alpha = 0f
         translationX = -20000f
+        layoutParams = android.widget.FrameLayout.LayoutParams(1, 1).apply {
+            leftMargin = -20000; topMargin = -20000
+        }
         isClickable = false
         isEnabled = false
     }

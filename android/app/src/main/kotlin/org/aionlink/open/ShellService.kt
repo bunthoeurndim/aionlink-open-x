@@ -18,21 +18,51 @@ object ShellService {
     @Volatile private var starting = false
     private val pending = mutableListOf<(String) -> Unit>()
     private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
-    fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
+    /** Build 155: Wi-Fi states for shell start + checklist. Wi-Fi ON but
+     * not connected used to count as "Wi-Fi present" (a p2p interface is
+     * up whenever Wi-Fi is on), so no hotspot started and the shell
+     * binder timed out in Preview. Only a real Wi-Fi network (wlan), a
+     * real P2P network (car session) or a running hotspot counts. */
+    enum class WifiState { OFF, ON_NO_CONNECTION, CONNECTED, P2P_ACTIVE, HOTSPOT_ACTIVE }
+
+    fun classifyWifi(wifiEnabled: Boolean, wifiNetworkInterfaces: List<String>, apUp: Boolean): WifiState = when {
+        wifiNetworkInterfaces.any { it.startsWith("p2p") } -> WifiState.P2P_ACTIVE
+        wifiNetworkInterfaces.any { it.startsWith("wlan") } -> WifiState.CONNECTED
+        apUp -> WifiState.HOTSPOT_ACTIVE
+        wifiEnabled -> WifiState.ON_NO_CONNECTION
+        else -> WifiState.OFF
+    }
+
+    fun wifiState(context: Context): WifiState {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        // Build 150: car Wi-Fi Direct is not the active network, so the old
-        // activeNetwork check thought "no Wi-Fi" and started a hotspot while
-        // the car session was live -> Android "Turn off Wi-Fi Direct?" popup.
-        // Any Wi-Fi transport (incl. P2P) or a p2p interface up: no hotspot.
-        val wifi = cm?.allNetworks?.any {
-            cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
-        } == true || try {
+        val ifaces = cm?.allNetworks?.mapNotNull { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
+            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) null
+            else cm.getLinkProperties(n)?.interfaceName
+        } ?: emptyList()
+        val apUp = hotspotReservation != null || try {
             java.net.NetworkInterface.getNetworkInterfaces().toList().any {
-                it.isUp && it.name.startsWith("p2p")
+                it.isUp && (it.name.startsWith("ap") || it.name.startsWith("swlan")) &&
+                    it.inetAddresses.toList().any { a -> a is java.net.Inet4Address }
             }
         } catch (_: Exception) { false }
-        if (wifi) { status = "Shell service: Wi-Fi/Wi-Fi Direct present, no hotspot"; onReady(); return }
-        status = "Shell service: no Wi-Fi, starting local hotspot for wireless debugging"
+        val enabled = try {
+            context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
+        } catch (_: Exception) { false }
+        return classifyWifi(enabled, ifaces, apUp)
+    }
+
+    fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
+        // Build 150: never hotspot while car Wi-Fi Direct session is live
+        // (Android "Turn off Wi-Fi Direct?" popup). Build 155: Wi-Fi on
+        // but unconnected = no Wi-Fi -> hotspot fallback, like Wi-Fi off.
+        when (wifiState(context)) {
+            WifiState.CONNECTED, WifiState.P2P_ACTIVE, WifiState.HOTSPOT_ACTIVE -> {
+                status = "Shell service: Wi-Fi present (${wifiState(context)}), no hotspot"; onReady(); return
+            }
+            WifiState.OFF, WifiState.ON_NO_CONNECTION -> Unit
+        }
+        status = "Shell service: no Wi-Fi connection, starting local hotspot for wireless debugging"
         try {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {

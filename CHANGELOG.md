@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.155-research — 2026-12-23
+
+Mini-app no longer pops over dashboard pages: Google home
+mini-app only shows on Home (retry timers + Settings home-map
+toggle re-showed Maps over Settings), every page switch hides
+mini-apps, parked surface shrinks 1x1 off-screen (SurfaceView
+alpha/translation alone did not hide it in Preview); restore
+on return, Preview + car. Wi-Fi on but no connection now
+counts as no Wi-Fi: shell start uses local hotspot fallback
+instead of binder timeout; real Wi-Fi, car Wi-Fi Direct and
+running hotspot still skip hotspot. Checklist Wi-Fi row
+shows on/no-connection state.
+
 ## 0.42.0.154-research — 2026-12-23
 
 Touch family: first car entry auto-cycles PAUSED→RESUMED
