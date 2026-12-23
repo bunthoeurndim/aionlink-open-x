@@ -10,13 +10,12 @@ started, and never re-advertised on the new hotspot interface.
 Now AionLink restarts wireless debugging (adb_wifi_enabled
 off/on, permission already granted for Bank mode) right after
 the local hotspot starts or when a manual hotspot is already
-up — never during car Wi-Fi Direct or connected Wi-Fi — then
-retries mDNS discovery up to 3 times, single-flight, each
-attempt logged, with a 50s binder wait. If adbd still does
-not advertise over local-only hotspot, a Wi-Fi watcher
-auto-starts the shell the moment real Wi-Fi connects, and
-the blocker text says so plainly. Preview, Connect, Start
-shell and Bank share this path.
+up — never during car Wi-Fi Direct or connected Wi-Fi — with
+a 50s binder wait and repeated discovery attempts, each
+logged. If adbd still does not advertise over local-only
+hotspot, the blocker text says plainly that connecting to
+real Wi-Fi once is the reliable path. Preview, Connect,
+Start shell and Bank share this path.
 
 ## 0.42.0.157-research — 2026-12-23
 
@@ -1014,4 +1013,3 @@ First release from main since build 58. It brings the whole `feature/native-yout
 - Unverified AION profile and exportable diagnostics without names or addresses.
 - Documentation of limits, evidence, and stationary test procedure.
 
-<!-- CI retrigger: JVM test step failed without log access, checking flake -->
