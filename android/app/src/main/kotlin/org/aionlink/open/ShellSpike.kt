@@ -119,45 +119,8 @@ object ShellSpike {
         }
     }
 
-    /** Build 159 road route: fixed localhost ADB port first (no
-     * Wi-Fi needed once armed), mDNS TLS discovery second. Plain
-     * TCP connect via reflection: libadb method name varies by
-     * version (connectTcp/connect), reflection keeps one build
-     * working and the log says which was used. */
-    private fun connectLocalhost(m: Manager): Boolean {
-        // Quick socket probe first: if nothing listens on 5555
-        // (never armed, or reboot reset it), fail fast instead of
-        // hanging in the ADB handshake.
-        try {
-            java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", ShellService.ROAD_PORT), 1500) }
-        } catch (e: Exception) {
-            ShellService.log("Shell road port 127.0.0.1:${ShellService.ROAD_PORT} not listening (${e.javaClass.simpleName}) — not armed or reboot reset it")
-            return false
-        }
-        for (name in listOf("connectTcp", "connect")) {
-            try {
-                val method = m.javaClass.methods.firstOrNull {
-                    it.name == name && it.parameterTypes.size == 2 &&
-                        it.parameterTypes[0] == String::class.java && it.parameterTypes[1] == Int::class.java
-                } ?: continue
-                val ok = method.invoke(m, "127.0.0.1", ShellService.ROAD_PORT) as? Boolean ?: m.isConnected
-                ShellService.log("Shell road port connect via $name(127.0.0.1:${ShellService.ROAD_PORT})=$ok connected=${m.isConnected}")
-                if (ok || m.isConnected) return true
-            } catch (e: Exception) {
-                val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-                ShellService.log("Shell road port connect via $name FAILED ${cause.javaClass.simpleName}: ${cause.message}")
-            }
-        }
-        return false
-    }
-
     private fun ensureConnected(context: Context, m: Manager): Boolean {
         if (m.isConnected) { adbConnected = true; lastExecDetail = "adb already connected"; return true }
-        if (connectLocalhost(m)) {
-            adbConnected = true; authFailed = false
-            lastExecDetail = "adb road port 127.0.0.1:${ShellService.ROAD_PORT} connected (no Wi-Fi needed)"
-            ShellService.log("Shell $lastExecDetail"); return true
-        }
         val ok = m.autoConnect(context.applicationContext, 15000)
         adbConnected = ok
         lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${m.isConnected}"
@@ -172,8 +135,7 @@ object ShellSpike {
             msg.contains("unauthorized", true) || msg.contains("certificate", true)
         lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
         ShellService.log("Shell $lastExecDetail")
-        // Stale connection (adbd restarted for road-port arming):
-        // drop it so the next attempt reconnects via localhost.
+        // Stale connection: drop it so next attempt reconnects.
         try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
             ?.invoke(manager) } catch (_: Exception) {}
     }

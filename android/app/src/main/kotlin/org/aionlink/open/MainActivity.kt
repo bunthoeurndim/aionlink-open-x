@@ -596,7 +596,16 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 onStep = { step -> mutableConnectionNotice.value = step; event("Pre-connect gate: $step") }) { msg ->
                 event("Pre-connect shell: $msg")
                 prepareHandler.post {
-                    if (ShellService.service == null) {
+                    if (ShellService.service == null &&
+                        ShellService.wifiState(getApplication()) == ShellService.WifiState.ON_NO_CONNECTION) {
+                        // Build 160 road route: no Wi-Fi, shell dead.
+                        // Do not hold the car: connect P2P first, shell
+                        // starts over car Wi-Fi Direct (network collect
+                        // hook), late-shell watcher switches sound.
+                        mutableConnectionNotice.value = "Road mode: connecting car first, shell starts over car Wi-Fi Direct…"
+                        event("Pre-connect gate: road mode, shell dead + no Wi-Fi; proceeding to car P2P")
+                        prepareConnectionInternal(peerId, readOnly, skipQuick)
+                    } else if (ShellService.service == null) {
                         mutableConnectionNotice.value = "Shell not ready — connect held. Fix shell setup, then connect again."
                         event("Pre-connect gate: HELD, shell not ready; car connect not started")
                     } else prepareConnectionInternal(peerId, readOnly, skipQuick)
@@ -1132,6 +1141,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } }
         viewModelScope.launch { network.state.collect {
             event("Network: ${it.stage}; ${it.message}")
+            // Build 160 road route: car P2P up + shell dead -> start
+            // shell over P2P (wireless restart + discovery inside
+            // ShellService; running shell is protected, never restarted).
+            if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P &&
+                ShellService.service == null && projection.quality.mode() != ProjectionMode.LITE) {
+                event("Road route: car P2P connected, starting shell over P2P")
+                ShellService.start(getApplication()) { msg -> event("Road route shell: $msg") }
+            }
             if (network.state.value == it && quickPending) {
                 if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P) {
                     quickPending = false
@@ -1499,7 +1516,7 @@ class MainActivity : ComponentActivity() {
             val wifiState = ShellService.wifiState(context)
             add(SetupItem("Wi-Fi", when (wifiState) {
                     ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
-                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — shell tries localhost road port 5555 first (armed on Wi-Fi/car once, resets on reboot), then hotspot/P2P"
+                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell starts over car Wi-Fi Direct, sound switches to car"
                     ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active — shell can start over car P2P, sound switches to car"
                     ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"

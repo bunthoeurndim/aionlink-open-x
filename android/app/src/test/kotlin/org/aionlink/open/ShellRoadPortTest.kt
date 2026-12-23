@@ -2,12 +2,14 @@ package org.aionlink.open
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-/** Build 159: road port arming is per-boot; P2P restart allowed. */
+/** Build 160: no road-port arm; fast blocker + P2P restart rules. */
 class ShellRoadPortTest {
-    @Test fun armedOnlySameBoot() {
-        assertTrue(ShellService.isArmed(7, 7))
-        assertFalse(ShellService.isArmed(6, 7)) // reboot reset
-        assertFalse(ShellService.isArmed(-1, 7)) // never armed
+    @Test fun fastBlockerOnlyNoNetwork() {
+        assertTrue(ShellService.noNetworkBlocker(ShellService.WifiState.OFF))
+        assertTrue(ShellService.noNetworkBlocker(ShellService.WifiState.ON_NO_CONNECTION))
+        assertFalse(ShellService.noNetworkBlocker(ShellService.WifiState.CONNECTED))
+        assertFalse(ShellService.noNetworkBlocker(ShellService.WifiState.P2P_ACTIVE))
+        assertFalse(ShellService.noNetworkBlocker(ShellService.WifiState.HOTSPOT_ACTIVE))
     }
     @Test fun restartOnP2pAndHotspotNeverConnected() {
         assertTrue(ShellService.shouldRestartWireless(ShellService.WifiState.P2P_ACTIVE))

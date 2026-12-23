@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.160-research — 2026-12-24
+
+Road-port arm removed: owner log proved Samsung blocks
+setprop service.adb.tcp.port and the arm attempt's adbd
+restart killed the running shell. Running shell is now
+protected — never restarted on Wi-Fi loss, Preview or car
+connect; only Bank ON stops it, with a warning log. Road
+route: shell dead + no Wi-Fi no longer holds the car —
+connect proceeds, shell starts over car Wi-Fi Direct
+(wireless-debugging restart + discovery on P2P), and the
+late-shell watcher switches sound to the car. Preview and
+phone screens with no Wi-Fi connection fail fast with the
+exact blocker instead of a 50 s hotspot wait (Android
+blocks wireless debugging over local hotspot, proven
+156-159). Checklist text updated; diagnostics no longer
+mention the road port.
+
 ## 0.42.0.159-research — 2026-12-24
 
 Road shell start with no Wi-Fi (owner: connect car on the
