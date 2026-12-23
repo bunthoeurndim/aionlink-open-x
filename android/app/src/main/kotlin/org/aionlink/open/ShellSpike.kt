@@ -119,42 +119,20 @@ object ShellSpike {
         }
     }
 
-    private val execRunning = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    /** Auto-discover adbd (TLS connect), connect, run command.
-     * Build 158: single-flight + discovery retries. After a hotspot
-     * start + wireless-debugging restart, adbd needs seconds to
-     * re-advertise via mDNS; one 15s attempt raced it and every
-     * re-exec spawned a competing thread. Now: one exec at a time,
-     * up to 3 discovery attempts, each logged. */
+    /** Auto-discover adbd (TLS connect), connect, run command. */
     fun exec(context: Context, command: String) {
-        if (!execRunning.compareAndSet(false, true)) {
-            ShellService.log("Shell adb exec skipped: discovery already running"); return
-        }
         Thread {
             try {
                 val m = manager(context)
                 if (!m.isConnected) {
-                    var ok = false
-                    for (attempt in 1..3) {
-                        try {
-                            ok = m.autoConnect(context.applicationContext, 12000)
-                        } catch (e: Exception) {
-                            ShellService.log("Shell adb discovery attempt $attempt/3 FAILED ${e.javaClass.simpleName}: ${e.message}")
-                            if (attempt == 3) throw e
-                        }
-                        ShellService.log("Shell adb discovery attempt $attempt/3 autoConnect=$ok connected=${m.isConnected}")
-                        if (ok && m.isConnected) break
-                        if (attempt < 3) Thread.sleep(3000)
-                    }
-                    adbConnected = ok && m.isConnected
+                    val ok = m.autoConnect(context.applicationContext, 15000)
+                    adbConnected = ok
                     lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${m.isConnected}"
-                    if (!adbConnected) { ShellService.log("Shell $lastExecDetail"); return@Thread }
+                    if (!ok) { ShellService.log("Shell $lastExecDetail"); return@Thread }
                 } else { adbConnected = true; lastExecDetail = "adb already connected" }
                 m.openStream("shell:$command")
                 authFailed = false
                 lastExecDetail += " stream opened"
-                ShellService.log("Shell $lastExecDetail")
             } catch (e: Exception) {
                 adbConnected = false
                 val msg = "${e.javaClass.simpleName}: ${e.message}"
@@ -162,7 +140,7 @@ object ShellSpike {
                     msg.contains("unauthorized", true) || msg.contains("certificate", true)
                 lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
                 ShellService.log("Shell $lastExecDetail")
-            } finally { execRunning.set(false) }
+            }
         }.apply { isDaemon = true }.start()
     }
 
