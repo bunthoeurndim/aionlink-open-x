@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.149-research — 2026-12-23
+
+Blue transparent overlay / touch dead on connect (Dashboard,
+Lite and Mirror): re-send app RESUMED handshake on car
+foreground and once if no UIBC touch events 4s after video
+start, with handshake state in diagnostics. UIBC server now
+accepts reconnects instead of one connection per session.
+Declared touch frame recorded in every mode.
+
 ## 0.42.0.148-research — 2026-12-23
 
 Preview works like Connect car, without the car: same shell

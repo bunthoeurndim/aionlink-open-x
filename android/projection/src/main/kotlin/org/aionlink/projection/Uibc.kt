@@ -97,18 +97,24 @@ class UibcServer(
     private fun run(listener: ServerSocket) {
         try {
             listener.soTimeout = 60000
-            val socket = listener.accept()
-            client = socket
-            onStatus("CONNECTED")
-            val parser = UibcParser()
-            val input = socket.getInputStream()
-            val buffer = ByteArray(3000)
+            // Accept loop: the car may drop and reconnect UIBC (blue-overlay exit/enter); a single
+            // accept left the reconnect unanswered and touch dead for the session.
             while (!closed) {
-                val count = input.read(buffer)
-                if (count < 0) { onStatus("CLOSED_BY_RECEIVER"); break }
-                var data = buffer.copyOf(count)
-                if (data.isNotEmpty() && data[0] != '{'.code.toByte()) decrypt?.invoke(data)?.let { data = it }
-                parser.feed(String(data, Charsets.UTF_8)).forEach { events++; onEvent(it) }
+                val socket = listener.accept()
+                client = socket
+                onStatus("CONNECTED")
+                val parser = UibcParser()
+                val input = socket.getInputStream()
+                val buffer = ByteArray(3000)
+                while (!closed) {
+                    val count = input.read(buffer)
+                    if (count < 0) { onStatus("CLOSED_BY_RECEIVER"); break }
+                    var data = buffer.copyOf(count)
+                    if (data.isNotEmpty() && data[0] != '{'.code.toByte()) decrypt?.invoke(data)?.let { data = it }
+                    parser.feed(String(data, Charsets.UTF_8)).forEach { events++; onEvent(it) }
+                }
+                try { socket.close() } catch (_: IOException) { }
+                if (!closed) onStatus("LISTENING")
             }
         } catch (_: java.net.SocketTimeoutException) { if (!closed) onStatus("NO_CONNECTION_60S") }
         catch (_: IOException) { if (!closed) onStatus("IO_FAILURE") }

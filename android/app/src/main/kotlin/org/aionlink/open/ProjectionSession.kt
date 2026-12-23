@@ -132,7 +132,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 if (frame.category == UCarFrameWriter.CATEGORY_CONTROL) when (frame.method) {
                     // Samsung lb/g.G: disconnect → notifyDisplayError(23); foreground → resumeDisplay.
                     SessionControlServer.METHOD_DISCONNECT -> main.post { stop(CAR_REQUESTED_DISCONNECT) }
-                    SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe(); main.post { openLauncherOnce() } }
+                    SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                        // Blue overlay: car foreground but touch layer inactive. Re-send RESUMED handshake.
+                        val resent = controlServer?.resendResumed("foreground") == true
+                        event("Touch handshake: foreground; resumedResent=$resent uibc=${mutableTouch.value.stage} events=${mutableTouch.value.events} frame=${mutableTouch.value.frameWidth}x${mutableTouch.value.frameHeight}")
+                        main.post { openLauncherOnce() } }
                     // The car sends its own keys (steering wheel next/previous is the suspect) as CONTROL
                     // custom_key_event, not as UIBC keys; the payload is logged in SessionControlServer.
                     SessionControlServer.METHOD_CUSTOM_KEY_EVENT -> mutableTouch.value = mutableTouch.value.copy(customKeys = mutableTouch.value.customKeys + 1)
@@ -172,7 +176,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     private fun onUibc(input: UibcEvent) {
-        val counted = mutableTouch.value.copy(events = mutableTouch.value.events + 1)
+        val counted = if (input is UibcEvent.Touch && input.width > 0)
+            mutableTouch.value.copy(events = mutableTouch.value.events + 1, frameWidth = input.width, frameHeight = input.height)
+            else mutableTouch.value.copy(events = mutableTouch.value.events + 1)
         mutableTouch.value = counted
         main.post {
             if (input is UibcEvent.Key) {
@@ -481,6 +487,16 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }
+            // Blue overlay check: video up but car sends no UIBC touch shortly after -> re-send handshake once.
+            val eventsAtStart = mutableTouch.value.events
+            main.postDelayed({
+                val t = mutableTouch.value
+                if (active && t.events == eventsAtStart) {
+                    val resent = controlServer?.resendResumed("no-touch-after-video") == true
+                    encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                    event("Touch handshake: no UIBC events 4s after video; resumedResent=$resent uibc=${t.stage} frame=${t.frameWidth}x${t.frameHeight} video=${videoWidth}x$videoHeight")
+                } else event("Touch handshake: OK events=${t.events} frame=${t.frameWidth}x${t.frameHeight}")
+            }, 4000)
         } catch (error: Exception) { stopStream("START_${error.javaClass.simpleName}") }
     }
 

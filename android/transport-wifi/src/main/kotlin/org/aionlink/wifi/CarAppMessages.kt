@@ -61,6 +61,10 @@ object CarAppMessages {
         return message { number(1, id); number(2, if (show) 1 else 0); number(3, displayMode); number(4, state) }
     }
 
+    /** RESUMED + isNeedShow for a previously invoked app (foreground return / touch handshake retry). */
+    fun appResumed(id: Long, displayMode: Long): ByteArray =
+        message { number(1, id); number(2, 1); number(3, displayMode); number(4, STATE_RESUMED) }
+
     private class Writer(val out: ByteArrayOutputStream) {
         /** Proto3 omits default values. */
         fun number(field: Int, value: Long) { if (value != 0L) out.write(UCarFrameWriter.varintField(field, value)) }

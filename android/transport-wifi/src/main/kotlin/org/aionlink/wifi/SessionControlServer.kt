@@ -82,6 +82,10 @@ class SessionControlServer(
     @Volatile private var closed = false
     @Volatile private var stage = "IDLE"
     @Volatile private var carConfig = "no response"
+    @Volatile private var outputRef: OutputStream? = null
+    @Volatile private var lastInvokeId: Long? = null
+    @Volatile private var lastDisplayMode = 0L
+    @Volatile var invokeCount = 0; private set
 
     private fun publish(next: String? = null) {
         if (next != null) stage = next
@@ -108,7 +112,7 @@ class SessionControlServer(
             client = peer
             peer.tcpNoDelay = true; peer.keepAlive = true
             publish("CONNECTED")
-            val output = peer.getOutputStream()
+            val output = peer.getOutputStream(); outputRef = output
             if (active) {
                 // Samsung r5/f.onConnect: BluetoothMacInfo{op=ADD(0), mac=""} when no adapter address is available.
                 send(output, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC), 22, ByteArray(0))
@@ -169,13 +173,27 @@ class SessionControlServer(
                 send(output, pbResponse, METHOD_GET_APP_DETAIL_RESPONSE, CarAppMessages.appDetail(), sequence)
             // UCarAdapter.startApp pauses the cast unless STARTED or RESUMED arrives within 3 s. The car's parser only
             // accepts SEND_SYNC here and acknowledges it, so a later ACK shows that its handler took the message.
-            method == METHOD_INVOKE_APP -> CarAppMessages.appState(plain)?.let {
+            method == METHOD_INVOKE_APP -> { invokeCount++
+                ProtoScan.walk(plain, onVarint = { f, v -> when (f) { 1 -> lastInvokeId = v; 4 -> lastDisplayMode = v } })
+                CarAppMessages.appState(plain)?.let {
                 val fields = mutableListOf<String>()
                 ProtoScan.walk(it, onVarint = { field, value -> fields += "$field=$value" })
                 send(output, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC), METHOD_APP_STATE_CHANGED, it)
                 onSent("app_state_changed; type=3; fields=$fields")
-            }
+            } }
         }
+    }
+
+    /** Re-send RESUMED for the last invoked app only (never unrequested: diagnostic 27). Returns sent. */
+    fun resendResumed(reason: String): Boolean {
+        val out = outputRef ?: return false; val id = lastInvokeId ?: return false
+        if (closed) return false
+        return try {
+            send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
+                METHOD_APP_STATE_CHANGED, CarAppMessages.appResumed(id, lastDisplayMode))
+            onSent("app_state_changed RESUMED resend ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
+            true
+        } catch (_: Exception) { false }
     }
 
     private fun heartbeatLoop(output: OutputStream) {
