@@ -107,33 +107,6 @@ object ShellService {
         }
     }
 
-    @Volatile private var wifiWatcher: android.net.ConnectivityManager.NetworkCallback? = null
-    /** Build 158 alternative if ADB truly cannot run over local-only
-     * hotspot: the moment real Wi-Fi connects, start the shell by
-     * itself so it is already alive before the next car/Preview. */
-    fun watchForWifi(context: Context) {
-        if (wifiWatcher != null || service != null) return
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
-        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {
-                val caps = cm.getNetworkCapabilities(network) ?: return
-                if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) return
-                if (wifiState(context) != WifiState.CONNECTED) return
-                log("Shell wifi watcher: real Wi-Fi connected, auto-starting shell")
-                try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
-                wifiWatcher = null
-                start(context) { msg -> log("Shell wifi watcher start result: $msg") }
-            }
-        }
-        wifiWatcher = cb
-        try {
-            cm.registerNetworkCallback(
-                android.net.NetworkRequest.Builder()
-                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), cb)
-            log("Shell wifi watcher: armed, will auto-start shell when Wi-Fi connects")
-        } catch (e: Exception) { wifiWatcher = null; log("Shell wifi watcher FAILED: ${e.javaClass.simpleName}: ${e.message}") }
-    }
-
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
         // Never hotspot while car Wi-Fi Direct / connected Wi-Fi / hotspot
         // live. Wi-Fi off OR on-unconnected -> local hotspot fallback.
@@ -295,7 +268,6 @@ object ShellService {
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
-            if (service == null) watchForWifi(context)
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
