@@ -1,5 +1,25 @@
 # Changes
 
+## 0.42.0.159-research — 2026-12-24
+
+Road shell start with no Wi-Fi (owner: connect car on the
+road). Android blocks adbd advertising over local-only
+hotspot (proven 156-158), so two routes now: (1) while the
+shell is alive on real Wi-Fi or car P2P, AionLink arms a
+fixed ADB TCP port (service.adb.tcp.port=5555, adbd restart;
+shell auto-restarts via localhost if the restart kills it).
+Every later shell start tries 127.0.0.1:5555 first — no
+Wi-Fi, hotspot or mDNS needed. The port resets on reboot
+and re-arms on the next successful shell start; Bank ON
+stops adbd so the listener dies with it, property kept and
+re-armed on Bank OFF, all logged. (2) Car P2P route: shell
+not ready but car Wi-Fi Direct connected restarts wireless
+debugging so adbd advertises on the P2P network, shell
+starts, and the late-shell watcher (now 120s) switches
+sound to the car. Preview, Connect, Start shell, checklist
+and Bank share this path; diagnostics show road-port state
+and which route connected.
+
 ## 0.42.0.158-research — 2026-12-24
 
 Shell over local hotspot: owner log proved Wi-Fi on with no

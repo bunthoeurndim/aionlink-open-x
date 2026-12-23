@@ -1499,8 +1499,8 @@ class MainActivity : ComponentActivity() {
             val wifiState = ShellService.wifiState(context)
             add(SetupItem("Wi-Fi", when (wifiState) {
                     ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
-                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — shell uses local hotspot, car uses Wi-Fi Direct"
-                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active"
+                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — shell tries localhost road port 5555 first (armed on Wi-Fi/car once, resets on reboot), then hotspot/P2P"
+                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active — shell can start over car P2P, sound switches to car"
                     ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
                 } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,

@@ -494,7 +494,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 play.audioCodec == WfdFormats.AAC_48K_STEREO) {
                 event("Audio route: shell not ready at video start ($audioState); watching for shell to switch sound to car")
                 Thread {
-                    for (i in 1..30) {
+                    // Build 159: P2P/road shell start can take >60s.
+                    for (i in 1..60) {
                         Thread.sleep(2000)
                         if (!active || shizukuCapture != null || audioCapture != null) break
                         if (ShizukuAudio.ready(context)) {

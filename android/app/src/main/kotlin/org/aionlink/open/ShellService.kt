@@ -34,6 +34,74 @@ object ShellService {
     fun log(msg: String) { synchronized(logLines) { logLines.add(msg); while (logLines.size > 30) logLines.removeAt(0) } }
     fun logSnapshot(): String = synchronized(logLines) { logLines.joinToString("\n") }
 
+    /** Build 159 road route (owner: car on the road, no Wi-Fi).
+     * Android blocks adbd advertising over local-only hotspot
+     * (proven builds 156-158), so while the shell is alive on
+     * real Wi-Fi / car P2P we arm a fixed ADB TCP port:
+     * service.adb.tcp.port=5555 + adbd restart. Later shell
+     * starts connect 127.0.0.1:5555 first — no Wi-Fi, no
+     * hotspot, no mDNS. The property resets on reboot, so
+     * arming is tracked per boot count and re-armed on the
+     * next successful shell start. Bank ON stops adbd
+     * (adb_wifi=0), so the 5555 listener dies with it; the
+     * property stays and re-arms when Bank turns OFF — logged,
+     * never silent. */
+    const val ROAD_PORT = 5555
+    @Volatile var roadPortDetail: String = "road port 5555: not checked yet"
+    @Volatile private var suppressAutoRestart = false
+    @Volatile private var arming = false
+
+    fun isArmed(armedBoot: Int, currentBoot: Int): Boolean = armedBoot >= 0 && armedBoot == currentBoot
+
+    private fun bootCount(context: Context): Int = try {
+        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) { -1 }
+
+    fun armRoadPort(context: Context, why: String) {
+        val prefs = context.getSharedPreferences("shellroad", Context.MODE_PRIVATE)
+        val boot = bootCount(context)
+        if (isArmed(prefs.getInt("armedBoot", -1), boot)) {
+            roadPortDetail = "road port $ROAD_PORT: armed this boot (resets on reboot)"
+            return
+        }
+        if (arming) return; arming = true
+        Thread {
+            try {
+                val cur = ShellSpike.execSync(context, "getprop service.adb.tcp.port")
+                log("Shell road port arm ($why): current service.adb.tcp.port=${cur ?: "unknown"}")
+                if (cur == ROAD_PORT.toString()) {
+                    prefs.edit().putInt("armedBoot", boot).apply()
+                    roadPortDetail = "road port $ROAD_PORT: already armed this boot (resets on reboot)"
+                    log("Shell $roadPortDetail"); return@Thread
+                }
+                val set = ShellSpike.execSync(context,
+                    "setprop service.adb.tcp.port $ROAD_PORT; getprop service.adb.tcp.port")
+                log("Shell road port arm ($why): setprop result=${set ?: "FAILED"}")
+                if (set != ROAD_PORT.toString()) {
+                    roadPortDetail = "road port $ROAD_PORT: arm FAILED (setprop=$set), road start will use hotspot/P2P route"
+                    log("Shell $roadPortDetail"); return@Thread
+                }
+                prefs.edit().putInt("armedBoot", boot).apply()
+                roadPortDetail = "road port $ROAD_PORT: armed, restarting adbd (shell may restart via localhost; resets on reboot)"
+                log("Shell $roadPortDetail")
+                // Delayed restart so this command returns first.
+                // adbd restart may kill the shell service process;
+                // binder-death auto-restart brings it back via
+                // 127.0.0.1:5555 (suppressed only for Bank stop).
+                ShellSpike.execSync(context, "(sleep 1; stop adbd; start adbd) >/dev/null 2>&1 & echo restarting")
+            } finally { arming = false }
+        }.apply { isDaemon = true; name = "shell-road-arm" }.start()
+    }
+
+    /** Bank ON: adbd stops with adb_wifi=0 so the 5555 listener
+     * dies too; property remains and re-arms on Bank OFF. */
+    fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
+
+    fun onBankOn() {
+        roadPortDetail = "road port $ROAD_PORT: listener stops with adbd (Bank ON), property kept, re-arms when Bank OFF / shell starts"
+        log("Shell $roadPortDetail")
+    }
+
     fun classifyWifi(wifiEnabled: Boolean, connectedWifi: Boolean, p2pWithIp: Boolean, apUp: Boolean): WifiState = when {
         apUp -> WifiState.HOTSPOT_ACTIVE
         p2pWithIp -> WifiState.P2P_ACTIVE
@@ -86,7 +154,8 @@ object ShellService {
      * up forces adbd to listen/advertise again. Only on hotspot
      * paths: never during car P2P or connected Wi-Fi (working). */
     fun shouldRestartWireless(state: WifiState): Boolean =
-        state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION
+        state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION ||
+            state == WifiState.P2P_ACTIVE
 
     fun restartWirelessDebugging(context: Context, why: String) {
         val r = context.contentResolver
@@ -99,7 +168,7 @@ object ShellService {
                 Thread.sleep(1500)
                 try {
                     android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", 1)
-                    log("Shell wireless restart ($why): adb_wifi_enabled=1, adbd should re-advertise on hotspot")
+                    log("Shell wireless restart ($why): adb_wifi_enabled=1, adbd should re-advertise on current network")
                 } catch (e: Exception) { log("Shell wireless restart FAILED turning ON: ${e.javaClass.simpleName}: ${e.message}") }
             }.apply { isDaemon = true }.start()
         } catch (e: Exception) {
@@ -116,8 +185,17 @@ object ShellService {
             WifiState.CONNECTED, WifiState.P2P_ACTIVE, WifiState.HOTSPOT_ACTIVE -> {
                 hotspotDetail = "hotspot: skipped, $state present"
                 log("Shell hotspot: skipped ($state)")
-                // Manual hotspot already up: adbd may predate it.
-                if (shouldRestartWireless(state)) restartWirelessDebugging(context, "hotspot already active")
+                // Manual hotspot / car P2P already up: adbd may
+                // predate that interface (build 159 P2P route:
+                // restart wireless debugging so adbd advertises
+                // on the car Wi-Fi Direct network, then discovery
+                // + shell start; late-shell audio switch follows).
+                // Never when shell already running — restarting
+                // adbd could kill the live shell service.
+                if (shouldRestartWireless(state) && service == null)
+                    restartWirelessDebugging(context, if (state == WifiState.P2P_ACTIVE) "car P2P connected, shell not ready" else "hotspot already active")
+                else if (state == WifiState.P2P_ACTIVE)
+                    log("Shell P2P route: shell already running, wireless debugging left alone")
                 onReady(); return
             }
             WifiState.OFF, WifiState.ON_NO_CONNECTION -> Unit
@@ -174,7 +252,7 @@ object ShellService {
         return "devOptions=${android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0)}" +
             " adb_wifi_enabled=${android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)}" +
             " pairingKey=${ShellSpike.keyState(context)} authFailed=${ShellSpike.authFailed}" +
-            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)}"
+            " ${ShellSpike.lastExecDetail} $roadPortDetail blocker=${blocker(context)}"
     }
 
     fun blockerText(b: Blocker): String = when (b) {
@@ -182,7 +260,7 @@ object ShellService {
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
         Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
-        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — wireless debugging is on and paired, hotspot started and wireless debugging was auto-restarted, but adbd still did not advertise. AionLink will auto-start the shell when real Wi-Fi connects; connecting to Wi-Fi once, then Preview/Connect, is the reliable path. Save diagnostics so the attempt log can be checked."
+        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — localhost road port $ROAD_PORT was tried first (armed on Wi-Fi/car once, resets on reboot), then hotspot/P2P discovery, but adbd did not advertise. Connect to real Wi-Fi or the car once so the shell starts and arms the road port; after that Preview/Connect work on the road with no Wi-Fi until reboot. Save diagnostics so the attempt log can be checked."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
     }
@@ -208,7 +286,7 @@ object ShellService {
         // Build 151 (owner rule): WAIT until everything is ready before
         // car connect / Preview. Bank ON turns OFF first, then wireless
         // debugging, then shell binder (pairing) — only then proceed.
-        if (service != null && service!!.asBinder().pingBinder()) { onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
+        if (service != null && service!!.asBinder().pingBinder()) { armRoadPort(context, "ensureReady $source"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
         if (BankMode.isOn(context)) {
             onStep("Waiting: turning Bank mode OFF (wireless debugging on)…")
             if (!BankMode.onCarConnected(context)) {
@@ -234,6 +312,11 @@ object ShellService {
     }
 
     fun start(context: Context, onResult: (String) -> Unit) {
+        suppressAutoRestart = false
+        if (service != null && service!!.asBinder().pingBinder()) {
+            armRoadPort(context, "shell already running")
+            onResult("Shell service: already running"); return
+        }
         if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
         }
@@ -273,6 +356,8 @@ object ShellService {
     }
 
     fun stop(context: Context) {
+        suppressAutoRestart = true
+        onBankOn()
         try { service?.stop() } catch (_: Exception) { }
         ShellSpike.exec(context, "pkill -f ShellServiceMain")
         service = null; status = "Shell service: stopped (Bank mode)"
@@ -305,8 +390,19 @@ class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
-            try { binder.linkToDeath({ ShellService.service = null; ShellService.status = "Shell service: died, restart needed" }, 0) } catch (_: Exception) {}
+        val app = context.applicationContext
+        try { binder.linkToDeath({
+            ShellService.service = null; ShellService.status = "Shell service: died, restart needed"
+            // Build 159: adbd restart for road-port arming can
+            // kill the shell process; bring it back via
+            // localhost fixed port. Bank stop suppresses this.
+            if (!ShellService.suppressAutoRestartFlag()) {
+                ShellService.log("Shell binder died, auto-restart via road port/localhost")
+                ShellService.start(app) { ShellService.log("Shell auto-restart result: $it") }
+            } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
+        }, 0) } catch (_: Exception) {}
         ShellService.status = "Shell service: binder received"
+        ShellService.armRoadPort(app, "binder received")
     }
 }
 

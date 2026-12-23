@@ -9,8 +9,7 @@ class ShellHotspotTest {
         assertTrue(ShellService.shouldRestartWireless(ShellService.WifiState.OFF))
         assertTrue(ShellService.shouldRestartWireless(ShellService.WifiState.ON_NO_CONNECTION))
     }
-    @Test fun neverRestartWorkingPaths() {
+    @Test fun neverRestartConnectedWifi() {
         assertFalse(ShellService.shouldRestartWireless(ShellService.WifiState.CONNECTED))
-        assertFalse(ShellService.shouldRestartWireless(ShellService.WifiState.P2P_ACTIVE))
     }
 }
