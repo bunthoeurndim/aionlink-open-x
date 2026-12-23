@@ -42,7 +42,7 @@ object MiniApp {
  */
 class MiniAppHost(
     private val context: Context,
-    private var surface: Surface,
+    private val surface: Surface,
     private val pkg: String,
     private val width: Int = MiniApp.WIDTH,
     private val height: Int = MiniApp.HEIGHT,
@@ -75,7 +75,6 @@ class MiniAppHost(
                 }
                 val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
                 val reason = raw?.substringAfter('|', "")?.takeIf { it.isNotBlank() }
-                if (displayId >= 0 && reason != null) MiniAppLog.add("launch $pkg display=$displayId $reason")
                 main.post {
                     if (displayId >= 0) onResult(displayId, null)
                     else onResult(-1, "Maps could not open (code $displayId) ${reason ?: ""} — screenshot this for Muse")
@@ -91,33 +90,15 @@ class MiniAppHost(
 
     /** Build 87: forward a touch event to the service for injection. */
     fun touch(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>, downTime: Long) {
-        val svc = service
-        if (svc == null) { MiniAppLog.add("touch no-service display=$displayId"); return }
-        val isDown = action and android.view.MotionEvent.ACTION_MASK ==
-            android.view.MotionEvent.ACTION_DOWN
+        val svc = service ?: return
         Thread {
             try {
-                val r = svc.injectTouchResult(displayId, action,
+                svc.injectTouch(displayId, action,
                     pointers.map { it.first }.toIntArray(),
                     pointers.map { it.second }.toFloatArray(),
                     pointers.map { it.third }.toFloatArray(), downTime)
-                if (isDown) MiniAppLog.add("touch result $r")
-            } catch (e: Exception) {
-                if (isDown) MiniAppLog.add("touch error ${e.javaClass.simpleName}: ${e.message}")
-            }
+            } catch (_: Exception) { }
         }.start()
-    }
-
-    /** Build 146: re-show after leave/return. The service holds ONE
-     * mini display, so opening another app released this one; the
-     * old displayId was dead and touch went nowhere (stuck app).
-     * Re-ask the service: reuse+refocus if still ours, recreate
-     * if taken. */
-    fun reshow(newSurface: Surface) {
-        surface = newSurface
-        val svc = service
-        if (svc == null) { start(); return }
-        connection.onServiceConnected(null, svc.asBinder())
     }
 
     fun start() {
@@ -160,7 +141,6 @@ object MiniAppLog {
 
 class MiniAppSurfaceView(
     context: Context,
-    private val keepAlive: Boolean = true,
     private val onStatus: (String) -> Unit = {},
 ) : android.view.SurfaceView(context) {
 
@@ -215,9 +195,7 @@ class MiniAppSurfaceView(
         isClickable = true
         isEnabled = true
         MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
-        holder.surface?.takeIf { it.isValid }?.let {
-            if (host == null) startHost(it) else host?.reshow(it)
-        }
+        holder.surface?.takeIf { it.isValid }?.let { if (host == null) startHost(it) }
     }
 
     /** Hide but keep the app alive for instant return (build 90). */
@@ -225,9 +203,6 @@ class MiniAppSurfaceView(
         wanted = false
         alpha = 0f
         translationX = -20000f
-        layoutParams = android.widget.FrameLayout.LayoutParams(1, 1).apply {
-            leftMargin = -20000; topMargin = -20000
-        }
         isClickable = false
         isEnabled = false
     }
@@ -242,7 +217,7 @@ class MiniAppSurfaceView(
         if (host != null) return
         onStatus("Opening app…")
         hostW = displayW; hostH = displayH
-        val h = MiniAppHost(context, surface, pkg, displayW, displayH, keepAlive) { id, error ->
+        val h = MiniAppHost(context, surface, pkg, displayW, displayH) { id, error ->
             MiniAppLog.add("host result id=$id error=$error")
             if (error != null || id < 0) onStatus(error ?: "App could not open")
             else { displayId = id; onStatus("") }

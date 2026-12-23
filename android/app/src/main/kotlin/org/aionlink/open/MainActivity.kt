@@ -500,12 +500,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun captureExport(): Boolean {
         if (operationBusy()) { event("Export postponed: wait for the result or tap Stop"); return false }
         event("Export requested: snapshot before the Android picker")
-        val text = export()
-        exportCapture.capture { text }
-        // Build 144: Save diagnostics also uploads the same text (semi-auto).
-        ReportUploader.enqueue(getApplication(), "diagnostics", text)
-        if (ReportUploader.enabled(getApplication()))
-            event("Diagnostics also uploading to reports server")
+        exportCapture.capture { export() }
         return true
     }
     fun consumeExport() = exportCapture.consume()
@@ -580,42 +575,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
-        // Build 147: shell FIRST, car second. With no Wi-Fi the shell
-        // start holds a local hotspot for wireless debugging; starting
-        // car Wi-Fi Direct at the same time made Android ask to turn
-        // the hotspot off and the shell binder timed out (x4). Wait
-        // for the shell result (hotspot released in its callback)
-        // before any BLE/P2P connect work.
-        if (!readOnly && projection.quality.mode() != ProjectionMode.LITE) {
-            // Build 151: gate — shell/sound ready BEFORE BLE/P2P/video.
-            // Bank ON is turned off inside ensureReady. Not ready = no
-            // connect (no late shell start after video, sound to phone).
-            mutableConnectionNotice.value = "Waiting: shell + sound ready before connecting…"
-            event("Pre-connect gate: waiting shell/sound ready")
-            ShellService.ensureReady(getApplication(), "connect",
-                onStep = { step -> mutableConnectionNotice.value = step; event("Pre-connect gate: $step") }) { msg ->
-                event("Pre-connect shell: $msg")
-                prepareHandler.post {
-                    if (ShellService.service == null &&
-                        ShellService.wifiState(getApplication()) == ShellService.WifiState.ON_NO_CONNECTION) {
-                        // Build 160 road route: no Wi-Fi, shell dead.
-                        // Do not hold the car: connect P2P first, shell
-                        // starts over car Wi-Fi Direct (network collect
-                        // hook), late-shell watcher switches sound.
-                        mutableConnectionNotice.value = "Road mode: connecting car first, shell starts over car Wi-Fi Direct…"
-                        event("Pre-connect gate: road mode, shell dead + no Wi-Fi; proceeding to car P2P")
-                        prepareConnectionInternal(peerId, readOnly, skipQuick)
-                    } else if (ShellService.service == null) {
-                        mutableConnectionNotice.value = "Shell not ready — connect held. Fix shell setup, then connect again."
-                        event("Pre-connect gate: HELD, shell not ready; car connect not started")
-                    } else prepareConnectionInternal(peerId, readOnly, skipQuick)
-                }
-            }
-            return
-        }
-        prepareConnectionInternal(peerId, readOnly, skipQuick)
-    }
-    private fun prepareConnectionInternal(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
+        // Pre-connect shell check: ensure shell working before car session
+        if (projection.quality.mode() == ProjectionMode.DASHBOARD && !BankMode.isOn(getApplication())) ShellService.start(getApplication()) { event("Pre-connect shell: $it") }
         event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {
@@ -1092,9 +1053,6 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
-        appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
-        appendLine("Shell diagnose: ${ShellService.diagnoseDetail(getApplication())}")
-        appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
@@ -1108,7 +1066,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Savings: minimum brightness=${savings.enabled.value}; settings permission=${savings.canWrite}; battery: ${savings.summary()}")
         appendLine("Audio: ${video.audio}; AAC frames=${video.audioFrames}")
         val touch = projection.touch.value
-        appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; rawBytes=${touch.rawBytes}; decryptFailures=${touch.decryptFailures}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
+        appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
         val cable = usb.state.value
         appendLine(MiniAppLog.snapshot())
         appendLine("USB: stage=${cable.stage}; accessories=${cable.accessories.size}; host-mode devices=${cable.hostDevices}; reported USB power=${cable.usbPower}")
@@ -1141,14 +1099,6 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } }
         viewModelScope.launch { network.state.collect {
             event("Network: ${it.stage}; ${it.message}")
-            // Build 160 road route: car P2P up + shell dead -> start
-            // shell over P2P (wireless restart + discovery inside
-            // ShellService; running shell is protected, never restarted).
-            if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P &&
-                ShellService.service == null && projection.quality.mode() != ProjectionMode.LITE) {
-                event("Road route: car P2P connected, starting shell over P2P")
-                ShellService.start(getApplication()) { msg -> event("Road route shell: $msg") }
-            }
             if (network.state.value == it && quickPending) {
                 if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P) {
                     quickPending = false
@@ -1285,8 +1235,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var diagnostics: DiagnosticsViewModel
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ReportUploader.installCrashHandler(this)
-        ReportUploader.flush(this)
         diagnostics = ViewModelProvider(this)[DiagnosticsViewModel::class.java]
         setContent { AionLinkTheme { AionLinkScreen(diagnostics) } }
         if (intent?.action == AutoConnectService.ACTION_AUTO_CONNECT) diagnostics.onAutoConnectIntent()
@@ -1409,8 +1357,6 @@ class MainActivity : ComponentActivity() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var shizukuStatus by remember { mutableStateOf(ShizukuAudio.status(context)) }
     var showSoundAppPicker by remember { mutableStateOf(false) }
-    // Build 150: shell can start while this screen is open; refresh label.
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); shizukuStatus = ShizukuAudio.status(context) } }
     // Refresh Shizuku state when returning to the app (install/activate/grant happen outside).
     val shizukuLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(shizukuLifecycleOwner) {
@@ -1508,45 +1454,17 @@ class MainActivity : ComponentActivity() {
     val linkPermissions = remember { (model.discovery.requiredPermissions() + model.network.requiredPermissions()).distinct().toTypedArray() }
     val linkPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
     val wifiOn by model.wifiOn.collectAsStateWithLifecycle()
-    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
+    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn) {
         buildList {
             // Build 71, issue 3: Wi-Fi state on the connection screen —
             // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
             // missing step with a button straight to Wi-Fi settings.
-            val wifiState = ShellService.wifiState(context)
-            add(SetupItem("Wi-Fi", when (wifiState) {
-                    ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
-                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell starts over car Wi-Fi Direct, sound switches to car"
-                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active — shell can start over car P2P, sound switches to car"
-                    ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
-                    ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
-                } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,
+            add(SetupItem("Wi-Fi", "Direct Wi-Fi to the car — turn it on before connecting",
                 wifiOn, "Open settings") {
                 context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })
             add(SetupItem("Bluetooth and nearby devices", "To find the car and create its Wi-Fi Direct network",
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
-            // Build 154: live pending checklist like Preview — every blocker
-            // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Bank mode OFF", "Bank ON blocks wireless debugging; connect turns it off",
-                !BankMode.isOn(context), "Turn off") { BankMode.onCarConnected(context); resumeTick++ })
-            add(SetupItem("Wireless debugging", "Developer options → Wireless debugging ON (shell + sound) · " + ShellService.diagnoseDetail(context),
-                ShellService.setupProblem(context) == null, "Open Developer options") {
-                try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            })
-            val shellBlocker = ShellService.blocker(context)
-            add(SetupItem("Shell paired + running",
-                ShellService.blockerText(shellBlocker),
-                ShellService.service != null,
-                if (shellBlocker == ShellService.Blocker.UNPAIRED) "Pair shell" else "Start shell") {
-                if (shellBlocker == ShellService.Blocker.UNPAIRED) ShellPairing.start(context)
-                else ShellService.ensureReady(context, "checklist") { resumeTick++ }
-            })
-            add(SetupItem("Sound to car", "Shell sound route ready before video starts",
-                ShizukuAudio.ready(context), "Start shell") {
-                ShellService.ensureReady(context, "checklist-sound") { resumeTick++ }
-            })
             add(SetupItem("Car touch", "Accessibility → AionLink: touch the car screen",
                 TouchInjectionService.instance != null, "Enable") {
                 context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1591,7 +1509,7 @@ class MainActivity : ComponentActivity() {
                     Text(shown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (setup.any { !it.done } || connecting) SetupCard(setup)
+            if (setup.any { !it.done }) SetupCard(setup)
             Text("Projection mode", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val currentMode = when {
@@ -1768,7 +1686,7 @@ class MainActivity : ComponentActivity() {
             Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
-                ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not running yet. Tap Start shell service below (wireless debugging must be on). Pair only if starting fails."
+                ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not paired yet. Pair it below (one time, Wi-Fi needed), then car sound needs no share-screen ask."
                 ShizukuStatus.NOT_RUNNING -> "AionLink shell service is not running. Tap Start shell service below (wireless debugging must be on). Until then, connections use the share-screen ask."
                 ShizukuStatus.NO_PERMISSION -> "Shell service needs pairing. Tap Pair AionLink shell below."
                 ShizukuStatus.READY -> "AionLink shell is ready. When the toggle is on, connecting asks no share-screen for sound (mirror still asks, for the picture)."
@@ -1831,10 +1749,8 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()) {
                 Text(if (soundTest.isEmpty()) "Test shell sound (no car needed)" else soundTest)
             }
-            // Build 152: re-read on resume — auto Bank mode can flip while
-            // the app is backgrounded and the label used to stay stale.
-            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
-            var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
+            var bankMode by remember { mutableStateOf(BankMode.isOn(context)) }
+            var bankManual by remember { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
                     if (BankMode.setManual(context, false)) {
@@ -1857,46 +1773,20 @@ class MainActivity : ComponentActivity() {
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
             var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
-            var shellSetupMsg by remember { mutableStateOf<String?>(null) }
-            shellSetupMsg?.let { msg ->
-                AlertDialog(
-                    onDismissRequest = { shellSetupMsg = null },
-                    title = { Text("Shell setup needed") },
-                    text = { Text(msg) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            shellSetupMsg = null
-                            try {
-                                context.startActivity(android.content.Intent(
-                                    android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                            } catch (_: Exception) {
-                                try { context.startActivity(android.content.Intent(
-                                    android.provider.Settings.ACTION_SETTINGS)
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                catch (_: Exception) { }
-                            }
-                        }) { Text("Open Developer options") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { shellSetupMsg = null }) { Text("Later") }
-                    })
-            }
             OutlinedButton(onClick = {
-                val problem = ShellService.setupProblem(context)
-                if (problem != null) shellSetupMsg = problem
-                else { ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus) }
+                ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus)
             }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell") }
             OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
             OutlinedButton(onClick = {
-                ShellService.ensureReady(context, "start-button") { msg ->
-                    if (ShellService.service == null) shellSetupMsg = msg
-                    spikeStatus = msg; model.event(msg)
-                }
+                ShellService.start(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
+            OutlinedButton(onClick = {
+                ShellSpike.exec(context, "setprop service.adb.tcp.port 15555; setprop persist.adb.tcp.port 15555; settings put global adb_allowed_connection_time 0; echo tcp=\$(getprop service.adb.tcp.port) persist=\$(getprop persist.adb.tcp.port)")
+                spikeStatus = "No-WiFi shell: legacy TCP 15555 requested (check diagnostics)"
+            }, modifier = Modifier.fillMaxWidth()) { Text("Enable no-WiFi shell (legacy TCP)") }
             OutlinedButton(onClick = {
                 ShellService.soundTest(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Test sound via shell service") }
@@ -2019,11 +1909,6 @@ class MainActivity : ComponentActivity() {
                 } }
             }
             OutlinedButton(enabled = !operationBusy, onClick = { if (model.captureExport()) export.launch("aionlink-diagnostics.txt") }) { Text("Save diagnostics") }
-            var reportsOn by remember(resumeTick) { mutableStateOf(ReportUploader.enabled(context)) }
-            OutlinedButton(onClick = { reportsOn = !reportsOn; ReportUploader.setEnabled(context, reportsOn) }) {
-                Text(if (reportsOn) "Auto report upload: ON — tap to turn off" else "Auto report upload: OFF")
-            }
-            Text("Save diagnostics uploads the log; a crash uploads on next start. No location or personal data.", style = MaterialTheme.typography.bodySmall)
             Text("Wired connection", style = MaterialTheme.typography.titleLarge)
             Text("USB: ${cable.stage} • AOA accessories: ${cable.accessories.size}")
             Text("Reported USB power: ${cable.usbPower} • Host-mode devices: ${cable.hostDevices}")

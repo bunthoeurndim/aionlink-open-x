@@ -50,8 +50,6 @@ object BankMode {
         val r = context.contentResolver
         return try {
             if (on) {
-                // Build 160: Bank ON is the only shell stop path;
-                // ShellService.stop() logs the warning.
                 Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0)
                 // Wireless off stops adbd and the Shizuku server;
                 // ABA blocks while Shizuku runs, so this is required.

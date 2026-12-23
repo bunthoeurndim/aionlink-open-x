@@ -100,66 +100,14 @@ object ShellSpike {
         }.apply { isDaemon = true; name = "shell-spike-pair" }.start()
     }
 
-    /** Build 157: last ADB discovery/connect result, never silent.
-     * exec used to swallow every exception, so binder timeouts gave
-     * no clue whether adbd was unpaired, undiscovered or unreachable. */
-    @Volatile var lastExecDetail: String = "adb: not tried yet"
-    @Volatile var adbConnected: Boolean? = null
-    @Volatile var authFailed: Boolean = false
-
-    /** Pairing key presence (validity itself is only proven by a
-     * successful authenticated connect; authFailed records that). */
-    fun keyState(context: Context): String {
-        val dir = File(context.filesDir, "shell-spike")
-        val k = File(dir, "adbkey.pk8"); val c = File(dir, "adbkey.cert")
-        return when {
-            !k.exists() || !c.exists() -> "absent"
-            k.length() == 0L || c.length() == 0L -> "empty"
-            else -> "present"
-        }
-    }
-
-    private fun ensureConnected(context: Context, m: Manager): Boolean {
-        if (m.isConnected) { adbConnected = true; lastExecDetail = "adb already connected"; return true }
-        val ok = m.autoConnect(context.applicationContext, 15000)
-        adbConnected = ok
-        lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${m.isConnected}"
-        if (!ok) ShellService.log("Shell $lastExecDetail")
-        return ok
-    }
-
-    private fun noteFailure(e: Exception) {
-        adbConnected = false
-        val msg = "${e.javaClass.simpleName}: ${e.message}"
-        authFailed = msg.contains("auth", true) || msg.contains("pair", true) ||
-            msg.contains("unauthorized", true) || msg.contains("certificate", true)
-        lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
-        ShellService.log("Shell $lastExecDetail")
-        // Stale connection: drop it so next attempt reconnects.
-        try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
-            ?.invoke(manager) } catch (_: Exception) {}
-    }
-
-    /** Run command, return output (null on failure). Blocking. */
-    fun execSync(context: Context, command: String): String? = try {
-        val m = manager(context)
-        if (!ensureConnected(context, m)) null
-        else {
-            val out = m.openStream("shell:$command").openInputStream().bufferedReader().readText().trim()
-            authFailed = false; out
-        }
-    } catch (e: Exception) { noteFailure(e); null }
-
-    /** Auto-discover adbd (TLS connect), connect, run command. */
+    /** Auto-discover adbd (TLS connect), connect, run `id`, report output. */
     fun exec(context: Context, command: String) {
         Thread {
             try {
                 val m = manager(context)
-                if (!ensureConnected(context, m)) return@Thread
+                if (!m.isConnected) m.autoConnect(context.applicationContext, 15000)
                 m.openStream("shell:$command")
-                authFailed = false
-                lastExecDetail += " stream opened"
-            } catch (e: Exception) { noteFailure(e) }
+            } catch (_: Exception) { }
         }.apply { isDaemon = true }.start()
     }
 

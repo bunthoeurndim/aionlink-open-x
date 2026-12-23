@@ -72,7 +72,6 @@ else if(__m==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: li
    reads on light surfaces in every accent. --mint/--grn-bright stay light:
    they only ever sit on dark chips that stay dark. */
 :root[data-theme="light"]{
-  color-scheme:light;
   --bg:#f1f1f3; --panel:#ffffff; --card:#ffffff; --card-2:#f4f5f3;
   --line:rgba(20,22,20,.12); --line-soft:rgba(20,22,20,.07);
   --txt:#17191a; --mut:#5b615c; --dim:#8b908b;
@@ -144,23 +143,9 @@ body.google-home #searchPill,body.google-home #maneuverCard,body.google-home .sp
 
 .gcard small{display:block;font-size:19px;font-weight:400;opacity:.7;margin-top:3px;overflow:hidden;text-overflow:ellipsis}
 .gcard .gic{font-size:34px;flex:none}
-/* Build 145: iOS-style music card. Long titles ellipsize inside
-   their own box and can never slide over the controls. */
-.gcard.music{flex:2.2;min-width:0;border-radius:32px;background:rgba(28,28,32,.55);border:1px solid rgba(255,255,255,.16);box-shadow:0 18px 44px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.18);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);font-family:-apple-system,'SF Pro Display','Segoe UI',Roboto,sans-serif;letter-spacing:-.01em}
-.gcard.music{flex-direction:column;align-items:stretch;justify-content:center;gap:7px;padding:10px 22px}
-.gm-top{display:flex;align-items:center;gap:14px;min-width:0}
-.gm-meta{min-width:0;flex:1}
-.gm-from{display:inline-block;font-size:15px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--grn,#2fbf9a);background:rgba(47,191,154,.16);border-radius:7px;padding:2px 9px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.gm-prog{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:700;color:var(--mut)}
-.gm-bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
-#gProgFill{height:100%;width:0%;background:var(--grn,#2fbf9a);border-radius:3px}
-.gcard.music>span{min-width:0}
-#gMusicTxt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.gcard.music small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gctl{margin-left:auto;display:flex;gap:10px;flex:none;position:relative;z-index:2}
-.gctl button{width:56px;height:56px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.14);color:inherit;font-size:20px;box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22);backdrop-filter:blur(14px);cursor:pointer}
-.gctl button:active{transform:scale(.94);background:rgba(255,255,255,.24)}
-#gPlay{width:64px;height:64px;background:rgba(255,255,255,.92);color:#111;font-size:23px}
+.gcard.music{flex:2.2}
+.gctl{margin-left:auto;display:flex;gap:10px;flex:none}
+.gctl button{width:52px;height:52px;border-radius:50%;border:0;background:var(--fade-soft,rgba(255,255,255,.08));color:inherit;font-size:20px}
 .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -1335,7 +1320,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
       <div id="gHomeStrip">
         <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
-        <div class="gcard music"><span class="gm-top"><span class="gic" id="gArtWrap"><img id="gArt" alt="" hidden style="width:56px;height:56px;border-radius:14px;object-fit:cover"><span id="gArtIdle">♪</span></span><span class="gm-meta"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small><span class="gm-from" id="gFrom">Phone media session</span></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></span><span class="gm-prog"><span id="gCur">0:00</span><span class="gm-bar"><span id="gProgFill" style="display:block"></span></span><span id="gDur">0:00</span></span></div>
+        <div class="gcard music"><span class="gic" id="gArtWrap"><img id="gArt" alt="" hidden style="width:64px;height:64px;border-radius:14px;object-fit:cover"><span id="gArtIdle">♪</span></span><span style="min-width:0"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></div>
         <div class="gcard"><span class="gic">🕐</span><span><span id="gClockTxt">--:--</span><small id="gDateTxt">Home map · Google</small></span></div>
         <button class="gcard" id="gMapBack" type="button"><span class="gic">🗺️</span><span>Google<small>Tap: OpenStreetMap</small></span></button>
       </div>
@@ -2711,8 +2696,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
-    getDisplayMode: function(){ if (nativeBridge && nativeBridge.getDisplayMode){ try { return nativeBridge.getDisplayMode()||''; } catch(e){} } return ''; },
-    setDisplayMode: function(mode){ if (nativeBridge && nativeBridge.setDisplayMode){ try { nativeBridge.setDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
     openMiniApp: function(pkg){ if (nativeBridge && nativeBridge.openMiniApp){ try { return !!nativeBridge.openMiniApp(pkg); } catch(e){} } return false; },
     miniAppShow: function(pkg, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.miniAppShow){ try { nativeBridge.miniAppShow(pkg, x, y, w, h, scale, stageX, stageY); return true; } catch(e){} } return false; },
@@ -2795,18 +2778,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     },
     clearNotifications: function(){
       if (nativeBridge && nativeBridge.clearNotifications){ try { return !!nativeBridge.clearNotifications(); } catch(e){} }
-      return false;
-    },
-    speak: function(text){
-      if (nativeBridge && nativeBridge.speak){ try { return !!nativeBridge.speak(String(text||'')); } catch(e){} }
-      return false;
-    },
-    getAutoMute: function(){
-      if (nativeBridge && nativeBridge.getAutoMute){ try { return !!nativeBridge.getAutoMute(); } catch(e){} }
-      return null;
-    },
-    setAutoMute: function(on){
-      if (nativeBridge && nativeBridge.setAutoMute){ try { return !!nativeBridge.setAutoMute(!!on); } catch(e){} }
       return false;
     },
     /* Per-notification dismissal and open-the-app are real bridge
@@ -3056,10 +3027,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
   function refreshHomeMini(){
-    /* Build 155: retry timers (blocked 3s / rect 600ms) and the Settings
-       home-map toggle used to re-show Google Maps over Settings/Media/etc.
-       Home mini-app only ever shows on Home. */
-    if(typeof currentScreen==='string' && currentScreen!=='home') return;
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
@@ -3086,23 +3053,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('setHomeGoogle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
   syncHomeMapSeg();
   $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
-  $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
+  $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
   markRail('home'); setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
-  var lastGoogleHeal=0;
   setInterval(function(){
-    /* Build 152: if Google is the home map and Home is showing but the
-       google-home chrome was lost (mini-app return, screen switch), the
-       OSM pill/strip/speed card painted over the Google map. Heal it. */
-    if(!document.body.classList.contains('google-home')){
-      if(homeMapMode==='google' && currentScreen==='home' && Date.now()-lastGoogleHeal>3000){
-        lastGoogleHeal=Date.now(); refreshHomeMini();
-      }
-      return;
-    }
+    if(!document.body.classList.contains('google-home')) return;
     $('gWxTxt').textContent=$('wxTemp').textContent;
     $('gWxSub').textContent=$('wxCond').textContent;
     $('gClockTxt').textContent=$('clockTxt').textContent;
@@ -3111,12 +3069,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(pa && !pa.hidden && pa.src){ if(ga.src!==pa.src) ga.src=pa.src; ga.hidden=false; $('gArtIdle').hidden=true; }
     else { ga.hidden=true; $('gArtIdle').hidden=false; }
     $('gMusicSub').textContent=$('pillSub').textContent;
-    /* Build 152: same card as OSM — source chip, progress, times, play state. */
-    $('gFrom').textContent=$('pillFrom').textContent;
-    $('gCur').textContent=$('pillCur').textContent;
-    $('gDur').textContent=$('pillDur').textContent;
-    $('gProgFill').style.width=$('pillSpPlayed').style.width||'0%';
-    $('gPlay').innerHTML=$('pillPlay').innerHTML;
     $('gDateTxt').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
   }, 1000);
   function gnavSendRect(force){
@@ -3381,7 +3333,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function closeAllScreens(){ var mp=$('miniPick'); if(mp) mp.hidden=true;
     document.body.classList.remove('google-home');
     document.body.classList.remove('mini-full');
-    PhoneBridge.miniAppHide();
     hideGNav();
     endCall();
     $('mediaScreen').hidden=true;
@@ -3497,7 +3448,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       else if(systemMedia.addListener) systemMedia.addListener(onChange);
     }
     applyDisplayTheme();
-    if(window.PhoneBridge && PhoneBridge.setDisplayMode) PhoneBridge.setDisplayMode(mode);
     syncSettingsUI();
     saveSession();
     applyMapTheme();
@@ -3519,7 +3469,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     syncRouteColor();
     saveSession();
   }
-  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
+  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode(savedSettings().displayMode||'dark');
   /* Language (build 68): the native bridge is the source of truth —
      English is the default (getLanguage() returns 'en' with no saved
      choice); Khmer only when explicitly picked, and the switch below
@@ -7165,10 +7115,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      screen itself is open the live row is the alert, so no banner. */
   var notifBannerQueue=[], notifBannerCurrent=null, notifBannerTimer=null;
   function queueNotifBanner(n){
-    /* Build 152: Read notifications aloud actually speaks now. */
-    if(typeof prefs!=='undefined' && prefs.readAloud){
-      PhoneBridge.speak(((n.sender||n.app||'Notification') + '. ' + (n.text||'')).slice(0,300));
-    }
     if(!n || !n.id) return;
     if(notifBannerCurrent && notifBannerCurrent.id===n.id) return;
     var i, queued=false;
@@ -7184,9 +7130,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     if(!n) return;
     notifBannerCurrent=n;
     var b=$('notifBanner');
-    /* Build 154: real app icon in banner (bridge sends n.icon), initials only as fallback. */
-    if(n.icon){ $('nbIc').innerHTML='<img class="app-ic" src="'+n.icon+'" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">'; $('nbIc').style.background='transparent'; }
-    else { $('nbIc').textContent=notifInitials(n.app); $('nbIc').style.background=notifAppColor(n.app); }
+    $('nbIc').textContent=notifInitials(n.app);
+    $('nbIc').style.background=notifAppColor(n.app);
     $('nbApp').textContent=n.app||'Notification';
     $('nbSender').textContent=n.sender||n.app||'Notification';
     $('nbText').textContent=n.text||'';
@@ -7342,17 +7287,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     row.addEventListener('pointercancel', end);
   }
   $('notifClear').addEventListener('click', function(){
-    /* Build 152: hide every row locally FIRST and reset the badge at
-       once, whatever the bridge answers. Before, a successful clear
-       wiped notifLocalGone and re-rendered after 150 ms — rows the
-       phone had not finished cancelling (or re-posted) came straight
-       back with the badge. Local-hide now sticks for the session;
-       native also suppresses re-posts of cleared keys. */
-    PhoneBridge.getNotifications().forEach(function(n){ notifLocalGone[n.id]=true; });
-    updateNotifBadge(0);
-    renderAlerts();
-    PhoneBridge.clearNotifications();
-    setTimeout(renderAlerts, 400);
+    if(PhoneBridge.clearNotifications()){ notifLocalGone={}; setTimeout(renderAlerts, 150); }
+    else { PhoneBridge.getNotifications().forEach(function(n){ notifLocalGone[n.id]=true; }); renderAlerts(); }
   });
 
   /* ---------- Voice screen ----------
@@ -7548,8 +7484,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     var sp=savedSettings().prefs;
     if(sp) Object.keys(prefs).forEach(function(k){ if(typeof sp[k]==='boolean') prefs[k]=sp[k]; });
   })();
-  /* Build 152: native is the source of truth for auto-mute. */
-  (function(){ var am=PhoneBridge.getAutoMute(); if(am!==null) prefs.autoMute=am; })();
   function applyPrefsUI(){
     Array.prototype.forEach.call(document.querySelectorAll('[data-pref]'), function(row){
       row.setAttribute('aria-pressed', String(!!prefs[row.getAttribute('data-pref')]));
@@ -7586,10 +7520,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   function showSettings(){
     $('settingsScreen').hidden=false;
     syncSettingsUI();
-    if(typeof syncHomeMapSeg==='function') syncHomeMapSeg();
-    var enB=$('setLangEn'), kmB=$('setLangKm');
-    if(enB){ enB.classList.toggle('on', lang==='en'); enB.setAttribute('aria-pressed', String(lang==='en')); }
-    if(kmB){ kmB.classList.toggle('on', lang==='km'); kmB.setAttribute('aria-pressed', String(lang==='km')); }
     syncFitUI();
     applyPrefsUI();
     buildMenuOrderList();
@@ -7614,10 +7544,6 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       saveSession();
       if(key==='reduceMotion') document.body.classList.toggle('reduce-motion', on);
       if(key==='autoMedia' && on) lastMediaTitle=(PhoneBridge.getMedia().title||'');
-      /* Build 152: autoMute writes the native mute-when-connected
-         setting; readAloud confirms itself out loud when switched on. */
-      if(key==='autoMute') PhoneBridge.setAutoMute(on);
-      if(key==='readAloud' && on) PhoneBridge.speak('Read notifications aloud on');
     });
   });
 
