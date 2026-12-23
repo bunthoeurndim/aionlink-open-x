@@ -1,5 +1,23 @@
 # Changes
 
+## 0.42.0.158-research — 2026-12-24
+
+Shell over local hotspot: owner log proved Wi-Fi on with no
+connection, hotspot started OK, wireless debugging on and
+paired, yet adbd mDNS discovery timed out (PORT_NOT_FOUND) —
+adbd only advertises on the network that existed when it
+started, and never re-advertised on the new hotspot interface.
+Now AionLink restarts wireless debugging (adb_wifi_enabled
+off/on, permission already granted for Bank mode) right after
+the local hotspot starts or when a manual hotspot is already
+up — never during car Wi-Fi Direct or connected Wi-Fi — then
+retries mDNS discovery up to 3 times, single-flight, each
+attempt logged, with a 50s binder wait. If adbd still does
+not advertise over local-only hotspot, a Wi-Fi watcher
+auto-starts the shell the moment real Wi-Fi connects, and
+the blocker text says so plainly. Preview, Connect, Start
+shell and Bank share this path.
+
 ## 0.42.0.157-research — 2026-12-23
 
 Shell blocker diagnosis: hotspot started OK but the shell

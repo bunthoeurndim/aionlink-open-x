@@ -78,6 +78,62 @@ object ShellService {
         return state
     }
 
+    /** Build 158: adbd only advertises wireless debugging on the
+     * network that existed when it started. Owner log: Wi-Fi on, no
+     * connection, hotspot started OK, paired, adb_wifi=1, yet mDNS
+     * PORT_NOT_FOUND — adbd never re-advertised on the new AP
+     * interface. Restarting wireless debugging AFTER the hotspot is
+     * up forces adbd to listen/advertise again. Only on hotspot
+     * paths: never during car P2P or connected Wi-Fi (working). */
+    fun shouldRestartWireless(state: WifiState): Boolean =
+        state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION
+
+    fun restartWirelessDebugging(context: Context, why: String) {
+        val r = context.contentResolver
+        try {
+            val cur = android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)
+            if (cur == 0) { log("Shell wireless restart skipped ($why): adb_wifi_enabled=0"); return }
+            android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", 0)
+            log("Shell wireless restart ($why): adb_wifi_enabled 1->0, waiting to turn back ON")
+            Thread {
+                Thread.sleep(1500)
+                try {
+                    android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", 1)
+                    log("Shell wireless restart ($why): adb_wifi_enabled=1, adbd should re-advertise on hotspot")
+                } catch (e: Exception) { log("Shell wireless restart FAILED turning ON: ${e.javaClass.simpleName}: ${e.message}") }
+            }.apply { isDaemon = true }.start()
+        } catch (e: Exception) {
+            log("Shell wireless restart FAILED ($why): ${e.javaClass.simpleName}: ${e.message} (WRITE_SECURE_SETTINGS granted=${context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == android.content.pm.PackageManager.PERMISSION_GRANTED})")
+        }
+    }
+
+    @Volatile private var wifiWatcher: android.net.ConnectivityManager.NetworkCallback? = null
+    /** Build 158 alternative if ADB truly cannot run over local-only
+     * hotspot: the moment real Wi-Fi connects, start the shell by
+     * itself so it is already alive before the next car/Preview. */
+    fun watchForWifi(context: Context) {
+        if (wifiWatcher != null || service != null) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                val caps = cm.getNetworkCapabilities(network) ?: return
+                if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) return
+                if (wifiState(context) != WifiState.CONNECTED) return
+                log("Shell wifi watcher: real Wi-Fi connected, auto-starting shell")
+                try { cm.unregisterNetworkCallback(this) } catch (_: Exception) {}
+                wifiWatcher = null
+                start(context) { msg -> log("Shell wifi watcher start result: $msg") }
+            }
+        }
+        wifiWatcher = cb
+        try {
+            cm.registerNetworkCallback(
+                android.net.NetworkRequest.Builder()
+                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), cb)
+            log("Shell wifi watcher: armed, will auto-start shell when Wi-Fi connects")
+        } catch (e: Exception) { wifiWatcher = null; log("Shell wifi watcher FAILED: ${e.javaClass.simpleName}: ${e.message}") }
+    }
+
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
         // Never hotspot while car Wi-Fi Direct / connected Wi-Fi / hotspot
         // live. Wi-Fi off OR on-unconnected -> local hotspot fallback.
@@ -86,7 +142,10 @@ object ShellService {
         when (state) {
             WifiState.CONNECTED, WifiState.P2P_ACTIVE, WifiState.HOTSPOT_ACTIVE -> {
                 hotspotDetail = "hotspot: skipped, $state present"
-                log("Shell hotspot: skipped ($state)"); onReady(); return
+                log("Shell hotspot: skipped ($state)")
+                // Manual hotspot already up: adbd may predate it.
+                if (shouldRestartWireless(state)) restartWirelessDebugging(context, "hotspot already active")
+                onReady(); return
             }
             WifiState.OFF, WifiState.ON_NO_CONNECTION -> Unit
         }
@@ -98,7 +157,9 @@ object ShellService {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
-                    hotspotReservation = res; finish("hotspot: started OK")
+                    hotspotReservation = res
+                    restartWirelessDebugging(context, "local hotspot just started")
+                    finish("hotspot: started OK, wireless debugging restarted for adbd re-advertise")
                 }
                 override fun onFailed(reason: Int) { finish("hotspot: FAILED reason=$reason (1=no channel,2=generic,3=incompatible mode,4=tethering disallowed)") }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -148,7 +209,7 @@ object ShellService {
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
         Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
-        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — wireless debugging is on and paired, but mDNS discovery/connect failed. Toggle Wireless debugging OFF then ON, stay on this Wi-Fi/hotspot, try again."
+        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — wireless debugging is on and paired, hotspot started and wireless debugging was auto-restarted, but adbd still did not advertise. AionLink will auto-start the shell when real Wi-Fi connects; connecting to Wi-Fi once, then Preview/Connect, is the reliable path. Save diagnostics so the attempt log can be checked."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
     }
@@ -222,15 +283,19 @@ object ShellService {
             "CLASSPATH=" + context.applicationInfo.sourceDir +
             " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
         Thread {
-            for (i in 1..10) {
+            // Build 158: hotspot path needs hotspot start + wireless
+            // restart + mDNS re-advertise + discovery retries; 20s
+            // was too short. Wait up to ~50s, re-exec each round.
+            for (i in 1..25) {
                 if (service != null) break
                 Thread.sleep(2000)
-                if (service == null) ShellSpike.exec(context,
+                if (service == null && i % 5 == 0) ShellSpike.exec(context,
                     "CLASSPATH=" + context.applicationInfo.sourceDir +
                     " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
-                      else "Shell service: binder not received in 20s — ${diagnoseDetail(context)}"
+                      else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
+            if (service == null) watchForWifi(context)
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
