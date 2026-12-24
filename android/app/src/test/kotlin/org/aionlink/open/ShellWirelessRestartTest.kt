@@ -73,4 +73,50 @@ class ShellWirelessRestartTest {
         assertTrue(done)
         assertFalse(ShellService.isRunning())
     }
+
+    @Test
+    fun restartingFlagTracksToggleWindowAndResetsOnError() {
+        val seen = mutableListOf<Boolean>()
+        var adbWifi = 1
+
+        ShellService.toggleWirelessDebugging(
+            alreadyRunning = false,
+            readEnabled = { adbWifi },
+            writeEnabled = { v -> adbWifi = v },
+            sleepMs = { assertEquals(listOf(true), seen) },
+            spawn = { block -> block() },
+            logMsg = {},
+            onRestartingChanged = { seen += it },
+            why = "car P2P connected, shell not ready",
+            onDone = { assertEquals(listOf(true, false), seen) },
+        )
+        assertEquals(listOf(true, false), seen)
+
+        val errSeen = mutableListOf<Boolean>()
+        ShellService.toggleWirelessDebugging(
+            alreadyRunning = false,
+            readEnabled = { 1 },
+            writeEnabled = { v -> if (v == 0) throw SecurityException("denied") },
+            onRestartingChanged = { errSeen += it },
+            logMsg = {},
+            why = "car P2P",
+            onDone = {},
+        )
+        assertEquals(listOf(true, false), errSeen)
+    }
+
+    @Test
+    fun activeP2pInterfaceRequiresUpAndRoutableIpv4() {
+        val siteLocal = java.net.InetAddress.getByName("192.168.49.10") as java.net.Inet4Address
+        val loopback = java.net.InetAddress.getByName("127.0.0.1") as java.net.Inet4Address
+        val linkLocal = java.net.InetAddress.getByName("169.254.1.2") as java.net.Inet4Address
+
+        assertTrue(ShellService.isActiveP2pInterface("p2p-wlan0-0", true, listOf(siteLocal)))
+        assertFalse(ShellService.isActiveP2pInterface("p2p0", true, emptyList()))
+        assertFalse(ShellService.isActiveP2pInterface("p2p0", true, listOf(loopback)))
+        assertFalse(ShellService.isActiveP2pInterface("p2p0", true, listOf(linkLocal)))
+        assertFalse(ShellService.isActiveP2pInterface("p2p-wlan0-0", false, listOf(siteLocal)))
+        assertFalse(ShellService.isActiveP2pInterface("wlan0", true, listOf(siteLocal)))
+        assertTrue(ShellService.isActiveP2pInterface("wlan_p2p", true, listOf(siteLocal), verifiedName = "wlan_p2p"))
+    }
 }

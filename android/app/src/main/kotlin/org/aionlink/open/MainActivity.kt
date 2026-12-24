@@ -1141,6 +1141,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } }
         viewModelScope.launch { network.state.collect {
             event("Network: ${it.stage}; ${it.message}")
+            ShellService.carP2pInterface = network.activeP2pInterface
             // Build 160 road route: car P2P up + shell dead -> start
             // shell over P2P (wireless restart + discovery inside
             // ShellService; running shell is protected, never restarted).

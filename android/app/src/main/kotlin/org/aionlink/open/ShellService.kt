@@ -44,6 +44,8 @@ object ShellService {
      * restart wireless debugging on the P2P network, discovery,
      * shell start, late-shell audio switch to car. */
     @Volatile private var suppressAutoRestart = false
+    @Volatile var restartingWireless: Boolean = false
+    @Volatile var carP2pInterface: String? = null
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
 
@@ -62,13 +64,43 @@ object ShellService {
         else -> WifiState.OFF
     }
 
+    /** True only for an UP Wi-Fi Direct interface (or the verified car P2P interface) with a
+     * non-loopback, non-link-local IPv4 address — avoids idle p2p0 false positives (Build 155)
+     * while detecting live car P2P groups that Android omits from ConnectivityManager.allNetworks
+     * (proven by route=P2P_SOURCE in Build 160 diagnostics). */
+    fun isActiveP2pInterface(
+        name: String,
+        isUp: Boolean,
+        ipv4Addresses: List<java.net.Inet4Address>,
+        verifiedName: String? = null,
+    ): Boolean = (name.startsWith("p2p") || (verifiedName != null && name == verifiedName)) &&
+        isUp && ipv4Addresses.any { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+
+    private fun detectP2pViaNetworkInterfaces(verifiedName: String?): Pair<String, String>? = try {
+        val candidates = mutableListOf<java.net.NetworkInterface>()
+        if (verifiedName != null) {
+            try { java.net.NetworkInterface.getByName(verifiedName)?.let { candidates.add(it) } } catch (_: Exception) {}
+        }
+        try {
+            java.net.NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { iface ->
+                if (candidates.none { it.name == iface.name }) candidates.add(iface)
+            }
+        } catch (_: Exception) {}
+        candidates.firstOrNull { iface ->
+            val v4s = iface.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>()
+            isActiveP2pInterface(iface.name, iface.isUp, v4s, verifiedName)
+        }?.let { iface ->
+            iface.name to (if (verifiedName != null && iface.name == verifiedName) "verified" else "iface")
+        }
+    } catch (_: Exception) { null }
+
     fun wifiState(context: Context): WifiState {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val enabled = try {
             context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true
         } catch (_: Exception) { false }
         var connectedWifi = false; var p2pWithIp = false; var ip: String? = null; var validated = false
-        var apNetwork = false
+        var apNetwork = false; var p2pIface: String? = null; var p2pSrc = "none"
         val active = cm?.activeNetwork
         val nets = (cm?.allNetworks?.toList() ?: emptyList()).let { if (active != null && active !in it) it + active else it }
         for (n in nets) {
@@ -77,7 +109,7 @@ object ShellService {
             val lp = cm.getLinkProperties(n); val iface = lp?.interfaceName ?: continue
             val v4 = lp.linkAddresses.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress
             when {
-                iface.startsWith("p2p") -> if (v4 != null) p2pWithIp = true
+                iface.startsWith("p2p") -> if (v4 != null) { p2pWithIp = true; p2pIface = iface; p2pSrc = "cm" }
                 iface.startsWith("ap") || iface.startsWith("swlan") || iface.startsWith("softap") -> apNetwork = true
                 // Build 157: manual hotspot AP shows as wlan TRANSPORT_WIFI
                 // with an IP while the Wi-Fi switch is OFF — that is the
@@ -87,6 +119,11 @@ object ShellService {
                     if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) validated = true }
             }
         }
+        if (!p2pWithIp) {
+            detectP2pViaNetworkInterfaces(carP2pInterface)?.let { (iface, src) ->
+                p2pWithIp = true; p2pIface = iface; p2pSrc = src
+            }
+        }
         val apUp = apNetwork || hotspotReservation != null || try {
             java.net.NetworkInterface.getNetworkInterfaces().toList().any {
                 it.isUp && (it.name.startsWith("ap") || it.name.startsWith("swlan")) &&
@@ -94,7 +131,7 @@ object ShellService {
             }
         } catch (_: Exception) { false }
         val state = classifyWifi(enabled, connectedWifi, p2pWithIp, apUp)
-        wifiDetail = "wifi switch=${if (enabled) "ON" else "OFF"} connected=$connectedWifi ip=${ip ?: "none"} internetValidated=$validated p2pCar=$p2pWithIp hotspot=$apUp state=$state"
+        wifiDetail = "wifi switch=${if (enabled) "ON" else "OFF"} connected=$connectedWifi ip=${ip ?: "none"} internetValidated=$validated p2pCar=$p2pWithIp p2pIface=${p2pIface ?: "none"} p2pSrc=$p2pSrc hotspot=$apUp state=$state"
         return state
     }
 
@@ -116,6 +153,7 @@ object ShellService {
         sleepMs: (Long) -> Unit = { Thread.sleep(it) },
         spawn: (() -> Unit) -> Unit = { block -> Thread(block).apply { isDaemon = true }.start() },
         logMsg: (String) -> Unit = { log(it) },
+        onRestartingChanged: (Boolean) -> Unit = { restartingWireless = it },
         why: String,
         onDone: () -> Unit = {},
     ) {
@@ -123,6 +161,7 @@ object ShellService {
         try {
             val cur = readEnabled()
             if (cur == 0) { logMsg("Shell wireless restart skipped ($why): adb_wifi_enabled=0"); onDone(); return }
+            onRestartingChanged(true)
             writeEnabled(0)
             logMsg("Shell wireless restart ($why): adb_wifi_enabled 1->0, waiting to turn back ON")
             spawn {
@@ -133,10 +172,12 @@ object ShellService {
                 } catch (e: Exception) {
                     logMsg("Shell wireless restart FAILED turning ON: ${e.javaClass.simpleName}: ${e.message}")
                 } finally {
+                    onRestartingChanged(false)
                     onDone()
                 }
             }
         } catch (e: Exception) {
+            onRestartingChanged(false)
             logMsg("Shell wireless restart FAILED ($why): ${e.javaClass.simpleName}: ${e.message}")
             onDone()
         }
@@ -176,7 +217,7 @@ object ShellService {
                 // + shell start; late-shell audio switch follows).
                 // Never when shell already running — restarting
                 // adbd could kill the live shell service.
-                if (shouldRestartWireless(state) && service == null) {
+                if (shouldRestartWireless(state) && !isRunning()) {
                     restartWirelessDebugging(context, if (state == WifiState.P2P_ACTIVE) "car P2P connected, shell not ready" else "hotspot already active") {
                         onReady()
                     }
@@ -190,21 +231,27 @@ object ShellService {
         }
         status = "Shell service: no Wi-Fi connection, starting local hotspot for wireless debugging"
         log("Shell hotspot: requesting local-only hotspot (state=$state)")
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         var done = false
-        fun finish(msg: String) { if (!done) { done = true; hotspotDetail = msg; log(msg); onReady() } }
+        var timeoutRunnable: Runnable? = null
+        fun finish(msg: String) {
+            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            if (!done) { done = true; hotspotDetail = msg; log(msg); onReady() }
+        }
+        timeoutRunnable = Runnable { finish("hotspot: no callback in 10s, continuing without it") }
         try {
             val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
+                    timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
                     hotspotReservation = res
                     restartWirelessDebugging(context, "local hotspot just started") {
                         finish("hotspot: started OK, wireless debugging restarted for adbd re-advertise")
                     }
                 }
                 override fun onFailed(reason: Int) { finish("hotspot: FAILED reason=$reason (1=no channel,2=generic,3=incompatible mode,4=tethering disallowed)") }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                { finish("hotspot: no callback in 10s, continuing without it") }, 10_000)
+            }, mainHandler)
+            mainHandler.postDelayed(timeoutRunnable!!, 10_000)
         } catch (e: Exception) { finish("hotspot: FAILED ${e.javaClass.simpleName}: ${e.message}") }
     }
     fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
@@ -340,9 +387,15 @@ object ShellService {
             for (i in 1..25) {
                 if (service != null) break
                 Thread.sleep(2000)
-                if (service == null && i % 5 == 0) ShellSpike.exec(context,
-                    "CLASSPATH=" + context.applicationInfo.sourceDir +
-                    " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
+                if (service == null && i % 5 == 0) {
+                    if (ShellSpike.isExecRunning()) {
+                        log("Shell exec retry skipped: previous discovery still running")
+                    } else {
+                        ShellSpike.exec(context,
+                            "CLASSPATH=" + context.applicationInfo.sourceDir +
+                            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
+                    }
+                }
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
