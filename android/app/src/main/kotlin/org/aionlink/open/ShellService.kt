@@ -109,24 +109,54 @@ object ShellService {
         state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION ||
             state == WifiState.P2P_ACTIVE
 
-    fun restartWirelessDebugging(context: Context, why: String) {
-        if (isRunning()) { log("Shell wireless restart skipped ($why): shell running, protected"); return }
-        val r = context.contentResolver
+    fun toggleWirelessDebugging(
+        alreadyRunning: Boolean,
+        readEnabled: () -> Int,
+        writeEnabled: (Int) -> Unit,
+        sleepMs: (Long) -> Unit = { Thread.sleep(it) },
+        spawn: (() -> Unit) -> Unit = { block -> Thread(block).apply { isDaemon = true }.start() },
+        logMsg: (String) -> Unit = { log(it) },
+        why: String,
+        onDone: () -> Unit = {},
+    ) {
+        if (alreadyRunning) { logMsg("Shell wireless restart skipped ($why): shell running, protected"); onDone(); return }
         try {
-            val cur = android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)
-            if (cur == 0) { log("Shell wireless restart skipped ($why): adb_wifi_enabled=0"); return }
-            android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", 0)
-            log("Shell wireless restart ($why): adb_wifi_enabled 1->0, waiting to turn back ON")
-            Thread {
-                Thread.sleep(1500)
+            val cur = readEnabled()
+            if (cur == 0) { logMsg("Shell wireless restart skipped ($why): adb_wifi_enabled=0"); onDone(); return }
+            writeEnabled(0)
+            logMsg("Shell wireless restart ($why): adb_wifi_enabled 1->0, waiting to turn back ON")
+            spawn {
                 try {
-                    android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", 1)
-                    log("Shell wireless restart ($why): adb_wifi_enabled=1, adbd should re-advertise on current network")
-                } catch (e: Exception) { log("Shell wireless restart FAILED turning ON: ${e.javaClass.simpleName}: ${e.message}") }
-            }.apply { isDaemon = true }.start()
+                    sleepMs(1500)
+                    writeEnabled(1)
+                    logMsg("Shell wireless restart ($why): adb_wifi_enabled=1, adbd should re-advertise on current network")
+                } catch (e: Exception) {
+                    logMsg("Shell wireless restart FAILED turning ON: ${e.javaClass.simpleName}: ${e.message}")
+                } finally {
+                    onDone()
+                }
+            }
         } catch (e: Exception) {
-            log("Shell wireless restart FAILED ($why): ${e.javaClass.simpleName}: ${e.message} (WRITE_SECURE_SETTINGS granted=${context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == android.content.pm.PackageManager.PERMISSION_GRANTED})")
+            logMsg("Shell wireless restart FAILED ($why): ${e.javaClass.simpleName}: ${e.message}")
+            onDone()
         }
+    }
+
+    fun restartWirelessDebugging(context: Context, why: String, onDone: () -> Unit = {}) {
+        val r = context.contentResolver
+        toggleWirelessDebugging(
+            alreadyRunning = isRunning(),
+            readEnabled = { android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0) },
+            writeEnabled = { v -> android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", v) },
+            logMsg = { msg ->
+                val suffix = if (msg.startsWith("Shell wireless restart FAILED ($why)")) {
+                    " (WRITE_SECURE_SETTINGS granted=${context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == android.content.pm.PackageManager.PERMISSION_GRANTED})"
+                } else ""
+                log(msg + suffix)
+            },
+            why = why,
+            onDone = onDone,
+        )
     }
 
     fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
@@ -146,8 +176,12 @@ object ShellService {
                 // + shell start; late-shell audio switch follows).
                 // Never when shell already running — restarting
                 // adbd could kill the live shell service.
-                if (shouldRestartWireless(state) && service == null)
-                    restartWirelessDebugging(context, if (state == WifiState.P2P_ACTIVE) "car P2P connected, shell not ready" else "hotspot already active")
+                if (shouldRestartWireless(state) && service == null) {
+                    restartWirelessDebugging(context, if (state == WifiState.P2P_ACTIVE) "car P2P connected, shell not ready" else "hotspot already active") {
+                        onReady()
+                    }
+                    return
+                }
                 else if (state == WifiState.P2P_ACTIVE)
                     log("Shell P2P route: shell already running, wireless debugging left alone")
                 onReady(); return
@@ -163,8 +197,9 @@ object ShellService {
             wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
                     hotspotReservation = res
-                    restartWirelessDebugging(context, "local hotspot just started")
-                    finish("hotspot: started OK, wireless debugging restarted for adbd re-advertise")
+                    restartWirelessDebugging(context, "local hotspot just started") {
+                        finish("hotspot: started OK, wireless debugging restarted for adbd re-advertise")
+                    }
                 }
                 override fun onFailed(reason: Int) { finish("hotspot: FAILED reason=$reason (1=no channel,2=generic,3=incompatible mode,4=tethering disallowed)") }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
