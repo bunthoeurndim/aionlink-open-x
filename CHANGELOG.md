@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.162-research — 2026-12-24
+
+Allow mini-apps to stay awake when the phone screen is off
+without waking the physical screen: `ShizukuAudioService` now
+injects `KEYCODE_WAKEUP` targeted at the mini-app's own
+`displayId` (> 0) via `InputManager.injectInputEvent` (which
+shell UID holds `INJECT_EVENTS` for) when `!interactive` and
+the mini display leaves `STATE_ON`, isolates `IPowerManager`
+reflection calls so a `SecurityException` does not skip wakeup or
+`userActivity`, and polls every 1 s while the phone screen is
+off. Static patch, not yet hardware-verified on device/car.
+
 ## 0.42.0.161-research — 2026-12-24
 
 Fix P2P/hotspot wireless debugging restart race: when
