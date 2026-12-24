@@ -61,6 +61,10 @@ class P2pConnector(context: Context) {
     private var ownedGroup = false
     private class VerifiedEndpoint(val address: InetAddress, val interfaceName: String)
     private var verifiedEndpoint: VerifiedEndpoint? = null
+    /** Name of the verified, connected car Wi-Fi Direct interface (may be absent from ConnectivityManager.allNetworks). */
+    val activeP2pInterface: String?
+        get() = if (mutable.value.stage == NetworkStage.CONNECTED && mutable.value.mode == NetworkMode.P2P)
+            verifiedEndpoint?.interfaceName else null
     private var probeSocket: Socket? = null
     private var probeGeneration = 0
     private var exchangeTimeout: Runnable? = null

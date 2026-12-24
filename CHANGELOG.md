@@ -1,5 +1,46 @@
 # Changes
 
+## 0.42.0.163-research — 2026-12-24
+
+Fix car P2P not detected during road-route shell start: Build 160
+diagnostics (`route=P2P_SOURCE`) proved Android omits the live car
+Wi-Fi Direct interface from `ConnectivityManager.allNetworks`, so
+`ShellService.wifiState()` reported `p2pCar=false` / `ON_NO_CONNECTION`,
+skipped `restartWirelessDebugging`, and started a conflicting local-only
+hotspot (`FAILED reason=2`). `ShellService` now falls back to
+`NetworkInterface` (UP `p2p*` or verified `P2pConnector.activeP2pInterface`
+with a non-loopback, non-link-local IPv4), logs `p2pIface`/`p2pSrc`,
+guards `ProjectionSession.onAuthenticated()` from cutting short an
+in-flight wireless restart, uses `!isRunning()` before restarting, cancels
+the hotspot 10 s timeout on `onStarted()`, and avoids overlapping
+`ShellSpike.exec()` retries in `startInner()`. JVM tests added; static
+patch, not yet hardware-verified on device/car (whether Android 17 `adbd`
+advertises mDNS over `p2p-*` after the restart remains to be tested in
+the parked car).
+
+## 0.42.0.162-research — 2026-12-24
+
+Allow mini-apps to stay awake when the phone screen is off
+without waking the physical screen: `ShizukuAudioService` now
+injects `KEYCODE_WAKEUP` targeted at the mini-app's own
+`displayId` (> 0) via `InputManager.injectInputEvent` (which
+shell UID holds `INJECT_EVENTS` for) when `!interactive` and
+the mini display leaves `STATE_ON`, isolates `IPowerManager`
+reflection calls so a `SecurityException` does not skip wakeup or
+`userActivity`, and polls every 1 s while the phone screen is
+off. Static patch, not yet hardware-verified on device/car.
+
+## 0.42.0.161-research — 2026-12-24
+
+Fix P2P/hotspot wireless debugging restart race: when
+`ShellService.ensureWifiOrHotspot` toggles `adb_wifi_enabled`
+(1 -> 0 -> 1.5s -> 1) so `adbd` re-advertises on the car Wi-Fi
+Direct (P2P) or hotspot interface, `onReady()` / `finish()` now
+wait for the toggle to restore `adb_wifi_enabled=1` instead of
+firing immediately while wireless debugging is still off. JVM
+simulation tests added in `ShellWirelessRestartTest`; static
+patch, not yet hardware-verified on device/car.
+
 ## 0.42.0.160-research — 2026-12-24
 
 Road-port arm removed: owner log proved Samsung blocks

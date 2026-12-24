@@ -102,7 +102,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         stop(null)
         // Build 109: car connected -> Bank mode OFF automatically
         // (wireless debugging on for Shizuku, USB stays off).
-        if (BankMode.onCarConnected(context)) {
+        if (ShellService.restartingWireless) {
+            event("Bank mode OFF skipped: wireless debugging restart already in progress")
+        } else if (BankMode.onCarConnected(context)) {
             event("Bank mode OFF (car connected): wireless debugging on")
             ShellService.start(context) { event(it) }
         }
