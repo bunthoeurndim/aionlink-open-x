@@ -3823,6 +3823,68 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.163-research — 2026-12-24 (branch `fix/p2p-wireless-restart`)
+
+Analysis of owner diagnostics `aionlink-diagnostics_(15)-f56eif.txt`
+(Build 160, Android API 37, UTC `2026-12-24T06:02:59Z–06:04:23Z`, SHA-256
+`c38c36eaeba75fe4d7871350227b86497f550f24af661e378591b272dce164bf`):
+
+- Car Wi-Fi Direct P2P, QUICK auth (`route=P2P_SOURCE`), CONTROL, RTSP and
+  1920x960p30 video all succeeded (`units=2238`, `RTP datagrams=26153`,
+  `frames/s=31`).
+- **Proven failure (road-route shell start over P2P):** `route=P2P_SOURCE`
+  in `P2pConnector` proves Android omitted the live `p2p-*` interface from
+  `ConnectivityManager.allNetworks`. Because `ShellService.wifiState()` only
+  checked `cm.allNetworks` for `p2p*`, it returned `p2pCar=false`,
+  `state=ON_NO_CONNECTION` while P2P was connected. As a result,
+  `ensureWifiOrHotspot()` never took the `P2P_ACTIVE` branch, never called
+  `restartWirelessDebugging()` (zero restart log lines), and requested a
+  conflicting local-only hotspot (`hotspot: FAILED reason=2`), followed by
+  4 `autoConnect` timeouts (`InterruptedException: Timed out while trying to
+  find a valid host address and port`, `blocker=PORT_NOT_FOUND`).
+- **Relation to PR #2 (`fix/p2p-wireless-restart`, Builds 161–162):** Build
+  161 fixes a real `adb_wifi_enabled` `1 -> 0 -> 1.5s -> 1` callback race in
+  `restartWirelessDebugging()`, but because `restartWirelessDebugging()` was
+  never reached in this log, PR #2 alone cannot fix the failure above.
+- **Additional observations from the log (not changed here):** UIBC reported
+  `CONNECTED; events=0; rawBytes=0; accessibility active=false` after 5
+  auto-cycles; 14 `CONTROL custom_key_event` (`2=4`) events were received;
+  `Sound route` showed `shizuku=NOT_INSTALLED` (using own embedded shell).
+
+Changes applied on `fix/p2p-wireless-restart`:
+
+- `P2pConnector.activeP2pInterface`: exposes the verified connected P2P
+  interface name; `MainActivity` propagates it to `ShellService.carP2pInterface`.
+- `ShellService.isActiveP2pInterface()` + `detectP2pViaNetworkInterfaces()`:
+  falls back to `NetworkInterface` (UP `p2p*` or verified interface name with
+  a non-loopback, non-link-local IPv4 address — avoids Build 155 idle `p2p0`
+  false positives) and logs `p2pIface`/`p2pSrc` in `wifiDetail`.
+- `ShellService.restartingWireless` + `ProjectionSession.onAuthenticated()`:
+  skips `BankMode.onCarConnected()` during an in-flight wireless restart so
+  it cannot write `adb_wifi_enabled=1` ~130 ms into the 1.5 s off window.
+- `ShellService.ensureWifiOrHotspot()`: uses `!isRunning()` instead of
+  `service == null`, and cancels the 10 s hotspot timeout on `onStarted` /
+  `onFailed`.
+- `ShellSpike.isExecRunning()` + `ShellService.startInner()`: avoids spawning
+  overlapping 15 s `autoConnect` retries every 10 s.
+- Bumped `versionCode` `162` -> `163` (`0.42.0.163-research`), added
+  `CHANGELOG.md` entry, and added JVM tests in `ShellWirelessRestartTest`.
+
+Verification (Linux devbox; OpenJDK 21, Gradle 8.13, Android SDK 35, Python 3.12):
+
+- Python: `python3 -m unittest discover -s tests/unit -v` -> 6/6 OK.
+- JVM: `:core:test :protocol-iccoa:test :projection:test :transport-bluetooth:testDebugUnitTest :transport-wifi:testDebugUnitTest :app:testDebugUnitTest` -> 382 tests, 0 failures, 0 errors (Shell tests: 24/24).
+- Build: `:app:assembleDebug -PaionlinkLab` -> `BUILD SUCCESSFUL`; APK
+  `android/app/build/outputs/apk/debug/app-debug.apk` SHA-256
+  `4f105ab07f33797adbf34a6a4b62a71e1c733a96c32e8861ac08dc80ebe3a873`
+  (unsigned by shared key; local dev debug build only).
+- **Incomplete / hardware verification pending:** Not yet tested in the
+  parked car. Whether Samsung Android 17 `adbd` actually advertises
+  `_adb-tls-connect._tcp` via mDNS over the `p2p-*` interface after
+  `restartWirelessDebugging()` completes remains a hypothesis until verified
+  on device/car. GitHub release not yet published (pending branch push / CI
+  shared-key build).
+
 ## 0.42.0.96-research — 2026-12-19
 
 Logos reales, fijar al menú, arrastrar.

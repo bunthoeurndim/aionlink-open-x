@@ -102,7 +102,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         stop(null)
         // Build 109: car connected -> Bank mode OFF automatically
         // (wireless debugging on for Shizuku, USB stays off).
-        if (BankMode.onCarConnected(context)) {
+        if (ShellService.restartingWireless) {
+            event("Bank mode OFF skipped: wireless debugging restart already in progress")
+        } else if (BankMode.onCarConnected(context)) {
             event("Bank mode OFF (car connected): wireless debugging on")
             ShellService.start(context) { event(it) }
         }
@@ -545,12 +547,12 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     return
                 }
                 val paused = controlServer?.sendPaused("touch-cycle-$cycle") == true
-                event("Touch cycle $cycle/5: PAUSED sent=$paused events=${t.events} uibc=${t.stage}")
+                event("Touch cycle $cycle/5: PAUSED sent=$paused reason=${controlServer?.lastSendFailure} events=${t.events} uibc=${t.stage}")
                 main.postDelayed({
                     if (!active) return@postDelayed
                     val resent = controlServer?.resendResumed("touch-cycle-$cycle") == true
                     encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
-                    event("Touch cycle $cycle/5: RESUMED sent=$resent events=${mutableTouch.value.events}")
+                    event("Touch cycle $cycle/5: RESUMED sent=$resent reason=${controlServer?.lastSendFailure} events=${mutableTouch.value.events}")
                     main.postDelayed({ touchCycle(cycle + 1) }, 4500)
                 }, 700)
             }

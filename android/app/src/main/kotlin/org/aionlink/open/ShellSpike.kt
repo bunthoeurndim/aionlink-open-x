@@ -150,8 +150,12 @@ object ShellSpike {
         }
     } catch (e: Exception) { noteFailure(e); null }
 
+    private val activeExecs = java.util.concurrent.atomic.AtomicInteger(0)
+    fun isExecRunning(): Boolean = activeExecs.get() > 0
+
     /** Auto-discover adbd (TLS connect), connect, run command. */
     fun exec(context: Context, command: String) {
+        activeExecs.incrementAndGet()
         Thread {
             try {
                 val m = manager(context)
@@ -160,6 +164,7 @@ object ShellSpike {
                 authFailed = false
                 lastExecDetail += " stream opened"
             } catch (e: Exception) { noteFailure(e) }
+            finally { activeExecs.decrementAndGet() }
         }.apply { isDaemon = true }.start()
     }
 

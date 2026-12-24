@@ -1,5 +1,61 @@
 # Changes
 
+## 0.42.0.164-research — 2026-12-25
+
+Merge `fix/p2p-wireless-restart` (builds 161–163) with its logic intact:
+P2P detection via NetworkInterface, wireless-debugging restart race fix,
+screen-off mini-app wake. Additions: (1) gate fix — shell dead + no real
+Wi-Fi (OFF or ON_NO_CONNECTION) goes road mode directly with no shell
+blocker message; connect held only when real Wi-Fi exists but setup is
+broken. (2) Touch cycle root fix — PAUSED/RESUMED writes ran on the main
+thread and threw NetworkOnMainThreadException (every cycle sent=false in
+owner log while foreground resends worked); writes now run on a background
+thread and log the real failure reason. (3) Car touch accessibility prompt
+also on car connect when off (throttled), not only after update.
+Not yet hardware-verified: road P2P shell start, first-entry touch, sound
+switch — parked-car test decides.
+
+## 0.42.0.163-research — 2026-12-24
+
+Fix car P2P not detected during road-route shell start: Build 160
+diagnostics (`route=P2P_SOURCE`) proved Android omits the live car
+Wi-Fi Direct interface from `ConnectivityManager.allNetworks`, so
+`ShellService.wifiState()` reported `p2pCar=false` / `ON_NO_CONNECTION`,
+skipped `restartWirelessDebugging`, and started a conflicting local-only
+hotspot (`FAILED reason=2`). `ShellService` now falls back to
+`NetworkInterface` (UP `p2p*` or verified `P2pConnector.activeP2pInterface`
+with a non-loopback, non-link-local IPv4), logs `p2pIface`/`p2pSrc`,
+guards `ProjectionSession.onAuthenticated()` from cutting short an
+in-flight wireless restart, uses `!isRunning()` before restarting, cancels
+the hotspot 10 s timeout on `onStarted()`, and avoids overlapping
+`ShellSpike.exec()` retries in `startInner()`. JVM tests added; static
+patch, not yet hardware-verified on device/car (whether Android 17 `adbd`
+advertises mDNS over `p2p-*` after the restart remains to be tested in
+the parked car).
+
+## 0.42.0.162-research — 2026-12-24
+
+Allow mini-apps to stay awake when the phone screen is off
+without waking the physical screen: `ShizukuAudioService` now
+injects `KEYCODE_WAKEUP` targeted at the mini-app's own
+`displayId` (> 0) via `InputManager.injectInputEvent` (which
+shell UID holds `INJECT_EVENTS` for) when `!interactive` and
+the mini display leaves `STATE_ON`, isolates `IPowerManager`
+reflection calls so a `SecurityException` does not skip wakeup or
+`userActivity`, and polls every 1 s while the phone screen is
+off. Static patch, not yet hardware-verified on device/car.
+
+## 0.42.0.161-research — 2026-12-24
+
+Fix P2P/hotspot wireless debugging restart race: when
+`ShellService.ensureWifiOrHotspot` toggles `adb_wifi_enabled`
+(1 -> 0 -> 1.5s -> 1) so `adbd` re-advertises on the car Wi-Fi
+Direct (P2P) or hotspot interface, `onReady()` / `finish()` now
+wait for the toggle to restore `adb_wifi_enabled=1` instead of
+firing immediately while wireless debugging is still off. JVM
+simulation tests added in `ShellWirelessRestartTest`; static
+patch, not yet hardware-verified on device/car.
+
 ## 0.42.0.160-research — 2026-12-24
 
 Road-port arm removed: owner log proved Samsung blocks

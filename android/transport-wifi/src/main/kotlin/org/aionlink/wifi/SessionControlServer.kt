@@ -86,6 +86,8 @@ class SessionControlServer(
     @Volatile private var lastInvokeId: Long? = null
     @Volatile private var lastDisplayMode = 0L
     @Volatile var invokeCount = 0; private set
+    /** Build 164: why the last PAUSED/RESUMED resend failed (was silent false). */
+    @Volatile var lastSendFailure: String = "none"; private set
 
     private fun publish(next: String? = null) {
         if (next != null) stage = next
@@ -185,27 +187,34 @@ class SessionControlServer(
     }
 
     /** Re-send RESUMED for the last invoked app only (never unrequested: diagnostic 27). Returns sent. */
-    fun resendResumed(reason: String): Boolean {
-        val out = outputRef ?: return false; val id = lastInvokeId ?: return false
-        if (closed) return false
-        return try {
-            send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
-                METHOD_APP_STATE_CHANGED, CarAppMessages.appResumed(id, lastDisplayMode))
-            onSent("app_state_changed RESUMED resend ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
-            true
-        } catch (_: Exception) { false }
-    }
+    fun resendResumed(reason: String): Boolean = sendAppState(reason, resumed = true)
 
     /** Build 154: PAUSED half of exit/enter cycle (RESUMED follows via resendResumed). */
-    fun sendPaused(reason: String): Boolean {
-        val out = outputRef ?: return false; val id = lastInvokeId ?: return false
-        if (closed) return false
-        return try {
-            send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
-                METHOD_APP_STATE_CHANGED, CarAppMessages.appPaused(id, lastDisplayMode))
-            onSent("app_state_changed PAUSED cycle ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
-            true
-        } catch (_: Exception) { false }
+    fun sendPaused(reason: String): Boolean = sendAppState(reason, resumed = false)
+
+    /** Build 164 root fix: touch cycles run on the main handler, and a
+     * socket write there throws NetworkOnMainThreadException — every
+     * cycle logged sent=false while foreground resends (control thread)
+     * worked. Always write on a background thread; log the real reason. */
+    private fun sendAppState(reason: String, resumed: Boolean): Boolean {
+        val out = outputRef ?: run { lastSendFailure = "no control output yet"; return false }
+        val id = lastInvokeId ?: run { lastSendFailure = "car has not invoked the app yet (invokes=$invokeCount)"; return false }
+        if (closed) { lastSendFailure = "control channel closed"; return false }
+        val body = if (resumed) CarAppMessages.appResumed(id, lastDisplayMode)
+                   else CarAppMessages.appPaused(id, lastDisplayMode)
+        val label = if (resumed) "RESUMED resend" else "PAUSED cycle"
+        Thread({
+            try {
+                send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
+                    METHOD_APP_STATE_CHANGED, body)
+                lastSendFailure = "none"
+                onSent("app_state_changed $label ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
+            } catch (e: Exception) {
+                lastSendFailure = "${e.javaClass.simpleName}: ${e.message}"
+                onEvent("app_state_changed $label FAILED ($reason): $lastSendFailure")
+            }
+        }, "AionLink-app-state").apply { isDaemon = true; start() }
+        return true
     }
 
     private fun heartbeatLoop(output: OutputStream) {

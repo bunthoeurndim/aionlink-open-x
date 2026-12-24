@@ -385,6 +385,17 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             event("Car touch is off after the update — asking to re-enable it")
         }
     }
+    private var carTouchConnectPromptAt = 0L
+    /** Build 164: also prompt on car connect if Car touch is off (updates
+     * switch it off; owner log accessibility active=false). Throttled. */
+    fun requestCarTouchPromptOnConnect() {
+        if (TouchInjectionService.instance != null) return
+        val now = System.currentTimeMillis()
+        if (now - carTouchConnectPromptAt < 10 * 60_000L) return
+        carTouchConnectPromptAt = now
+        mutableCarTouchPrompt.value = now
+        event("Car touch accessibility is OFF at connect — asking to re-enable it")
+    }
     /** Build 71, issue 3 — Wi-Fi state for the connection screen's
      * Wi-Fi row (and the Wi-Fi gate in prepareConnection). Refreshed
      * when the activity resumes and whenever the gate trips, so the row
@@ -586,7 +597,22 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         // the hotspot off and the shell binder timed out (x4). Wait
         // for the shell result (hotspot released in its callback)
         // before any BLE/P2P connect work.
+        if (!readOnly) requestCarTouchPromptOnConnect()
         if (!readOnly && projection.quality.mode() != ProjectionMode.LITE) {
+            // Build 164 gate fix: shell dead + no real Wi-Fi (OFF or
+            // ON_NO_CONNECTION) -> road mode directly, NO shell blocker
+            // message. Hold only when real Wi-Fi exists but setup broken.
+            // Wi-Fi OFF still gets the plain turn-Wi-Fi-on prompt inside.
+            if (ShellService.service == null) {
+                val ws = ShellService.wifiState(getApplication())
+                if (ShellService.noNetworkBlocker(ws)) {
+                    if (BankMode.isOn(getApplication())) BankMode.onCarConnected(getApplication())
+                    mutableConnectionNotice.value = "Road mode: connecting car first, shell starts over car Wi-Fi Direct…"
+                    event("Pre-connect gate: road mode direct (shell dead, wifi=$ws); no shell blocker")
+                    prepareConnectionInternal(peerId, readOnly, skipQuick)
+                    return
+                }
+            }
             // Build 151: gate — shell/sound ready BEFORE BLE/P2P/video.
             // Bank ON is turned off inside ensureReady. Not ready = no
             // connect (no late shell start after video, sound to phone).
@@ -597,7 +623,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 event("Pre-connect shell: $msg")
                 prepareHandler.post {
                     if (ShellService.service == null &&
-                        ShellService.wifiState(getApplication()) == ShellService.WifiState.ON_NO_CONNECTION) {
+                        ShellService.noNetworkBlocker(ShellService.wifiState(getApplication()))) {
                         // Build 160 road route: no Wi-Fi, shell dead.
                         // Do not hold the car: connect P2P first, shell
                         // starts over car Wi-Fi Direct (network collect
@@ -1141,6 +1167,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } }
         viewModelScope.launch { network.state.collect {
             event("Network: ${it.stage}; ${it.message}")
+            ShellService.carP2pInterface = network.activeP2pInterface
             // Build 160 road route: car P2P up + shell dead -> start
             // shell over P2P (wireless restart + discovery inside
             // ShellService; running shell is protected, never restarted).
