@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.161-research — 2026-12-24
+
+Fix P2P/hotspot wireless debugging restart race: when
+`ShellService.ensureWifiOrHotspot` toggles `adb_wifi_enabled`
+(1 -> 0 -> 1.5s -> 1) so `adbd` re-advertises on the car Wi-Fi
+Direct (P2P) or hotspot interface, `onReady()` / `finish()` now
+wait for the toggle to restore `adb_wifi_enabled=1` instead of
+firing immediately while wireless debugging is still off. JVM
+simulation tests added in `ShellWirelessRestartTest`; static
+patch, not yet hardware-verified on device/car.
+
 ## 0.42.0.160-research — 2026-12-24
 
 Road-port arm removed: owner log proved Samsung blocks
