@@ -17,7 +17,6 @@ object ShellService {
 
     @Volatile private var starting = false
     private val pending = mutableListOf<(String) -> Unit>()
-    private var hotspotReservation: android.net.wifi.WifiManager.LocalOnlyHotspotReservation? = null
     /** Build 156: Wi-Fi state from ConnectivityManager, not interface
      * presence. Build 155 counted any p2p interface in allNetworks as a
      * live car session; on the owner's phone that interface exists with
@@ -29,7 +28,7 @@ object ShellService {
     enum class WifiState { OFF, ON_NO_CONNECTION, CONNECTED, P2P_ACTIVE, HOTSPOT_ACTIVE }
 
     @Volatile var wifiDetail: String = "wifi: not checked yet"
-    @Volatile var hotspotDetail: String = "hotspot: not requested yet"
+    @Volatile var hotspotDetail: String = "hotspot: never started by AionLink (build 166)"
     private val logLines = mutableListOf<String>()
     fun log(msg: String) { synchronized(logLines) { logLines.add(msg); while (logLines.size > 30) logLines.removeAt(0) } }
     fun logSnapshot(): String = synchronized(logLines) { logLines.joinToString("\n") }
@@ -126,7 +125,7 @@ object ShellService {
                 p2pWithIp = true; p2pIface = iface; p2pSrc = src
             }
         }
-        val apUp = apNetwork || hotspotReservation != null || try {
+        val apUp = apNetwork || try {
             java.net.NetworkInterface.getNetworkInterfaces().toList().any {
                 it.isUp && (it.name.startsWith("ap") || it.name.startsWith("swlan")) &&
                     it.inetAddresses.toList().any { a -> a is java.net.Inet4Address }
@@ -200,61 +199,24 @@ object ShellService {
         )
     }
 
-    fun ensureWifiOrHotspot(context: Context, onReady: () -> Unit) {
-        if (isRunning()) { log("Shell wifi/hotspot skipped: shell running, protected"); onReady(); return }
-        // Never hotspot while car Wi-Fi Direct / connected Wi-Fi / hotspot
-        // live. Wi-Fi off OR on-unconnected -> local hotspot fallback.
+    /** Build 166: local hotspot start REMOVED (proven useless for
+     * adbd, triggers Android turn-off-hotspot warning before car
+     * P2P). Manual hotspot AP / connected Wi-Fi may still carry a
+     * shell start; no network = fast blocker in start(). */
+    fun ensureWifi(context: Context, onReady: () -> Unit) {
+        if (isRunning()) { log("Shell wifi skipped: shell running, protected"); onReady(); return }
         val state = wifiState(context)
         log("Shell wifi check: $wifiDetail")
-        when (state) {
-            WifiState.CONNECTED, WifiState.P2P_ACTIVE, WifiState.HOTSPOT_ACTIVE -> {
-                hotspotDetail = "hotspot: skipped, $state present"
-                log("Shell hotspot: skipped ($state)")
-                // Manual hotspot / car P2P already up: adbd may
-                // predate that interface (build 159 P2P route:
-                // restart wireless debugging so adbd advertises
-                // on the car Wi-Fi Direct network, then discovery
-                // + shell start; late-shell audio switch follows).
-                // Never when shell already running — restarting
-                // adbd could kill the live shell service.
-                if (shouldRestartWireless(state) && !isRunning()) {
-                    restartWirelessDebugging(context, if (state == WifiState.P2P_ACTIVE) "car P2P connected, shell not ready" else "hotspot already active") {
-                        onReady()
-                    }
-                    return
-                }
-                else if (state == WifiState.P2P_ACTIVE)
-                    log("Shell P2P route: shell already running, wireless debugging left alone")
-                onReady(); return
-            }
-            WifiState.OFF, WifiState.ON_NO_CONNECTION -> Unit
+        hotspotDetail = "hotspot: never started by AionLink (build 166)"
+        if (shouldRestartWireless(state)) {
+            restartWirelessDebugging(context, "manual hotspot AP already active") { onReady() }
+            return
         }
-        status = "Shell service: no Wi-Fi connection, starting local hotspot for wireless debugging"
-        log("Shell hotspot: requesting local-only hotspot (state=$state)")
-        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-        var done = false
-        var timeoutRunnable: Runnable? = null
-        fun finish(msg: String) {
-            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-            if (!done) { done = true; hotspotDetail = msg; log(msg); onReady() }
-        }
-        timeoutRunnable = Runnable { finish("hotspot: no callback in 10s, continuing without it") }
-        try {
-            val wm = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
-            wm.startLocalOnlyHotspot(object : android.net.wifi.WifiManager.LocalOnlyHotspotCallback() {
-                override fun onStarted(res: android.net.wifi.WifiManager.LocalOnlyHotspotReservation) {
-                    timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                    hotspotReservation = res
-                    restartWirelessDebugging(context, "local hotspot just started") {
-                        finish("hotspot: started OK, wireless debugging restarted for adbd re-advertise")
-                    }
-                }
-                override fun onFailed(reason: Int) { finish("hotspot: FAILED reason=$reason (1=no channel,2=generic,3=incompatible mode,4=tethering disallowed)") }
-            }, mainHandler)
-            mainHandler.postDelayed(timeoutRunnable!!, 10_000)
-        } catch (e: Exception) { finish("hotspot: FAILED ${e.javaClass.simpleName}: ${e.message}") }
+        onReady()
     }
-    fun releaseHotspot() { try { hotspotReservation?.close() } catch (_: Exception) {}; hotspotReservation = null }
+    /** No AionLink hotspot exists to release; kept as explicit
+     * pre-P2P guard so car connect never fights a hotspot. */
+    fun releaseHotspot() { log("Shell hotspot: none started, nothing to release before car P2P") }
 
     /** Build 157: exact shell blocker, from logged evidence instead
      * of guessing. Hotspot started OK yet binder timed out and no
@@ -296,7 +258,7 @@ object ShellService {
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
         Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
-        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no real Wi-Fi connection (Android does not advertise wireless debugging over local hotspot or car Wi-Fi Direct alone, proven 156–164). Connect to a real Wi-Fi network or hotspot AP once to start the shell; it stays alive on the road unless Bank mode stops it."
+        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no real Wi-Fi connection (Android does not advertise wireless debugging over local hotspot or car Wi-Fi Direct alone, proven 156–164). Connect to a real Wi-Fi network or hotspot AP once to start the shell; it stays alive on the road Bank mode keeps it alive."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
     }
@@ -322,10 +284,13 @@ object ShellService {
         // Build 151 (owner rule): WAIT until everything is ready before
         // car connect / Preview. Bank ON turns OFF first, then wireless
         // debugging, then shell binder (pairing) — only then proceed.
-        if (isRunning()) { log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
+        if (isRunning()) {
+            if (!BankMode.isOn(context)) { BankMode.set(context, true, shellRunning = true); log("Shell ensureReady ($source): shell running, wireless debugging turned OFF (ABA-safe)") }
+            log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
         if (BankMode.isOn(context)) {
-            onStep("Waiting: turning Bank mode OFF (wireless debugging on)…")
-            if (!BankMode.onCarConnected(context)) {
+            // Shell dead here (running returned above): wireless ON to start it.
+            onStep("Waiting: turning Bank mode OFF (wireless debugging on to start shell)…")
+            if (!BankMode.onCarConnected(context, shellRunning = false)) {
                 onResult("Bank mode is ON and could not be turned off.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return
             }
         }
@@ -374,7 +339,7 @@ object ShellService {
             if (starting) { pending.add(onResult); return }
             starting = true
         }
-        ensureWifiOrHotspot(context) { startInner(context) { msg ->
+        ensureWifi(context) { startInner(context) { msg ->
             val cbs = synchronized(pending) { starting = false; pending.toList().also { pending.clear() } }
             onResult(msg); cbs.forEach { it(msg) }
         } }
@@ -410,10 +375,10 @@ object ShellService {
 
     fun stop(context: Context) {
         suppressAutoRestart = true
-        log("Shell stop: Bank ON stops the running shell (only stop path); road start then needs real Wi-Fi or car P2P")
+        log("Shell stop: explicit stop only — Bank mode never stops the shell (build 166)")
         try { service?.stop() } catch (_: Exception) { }
         ShellSpike.exec(context, "pkill -f ShellServiceMain")
-        service = null; status = "Shell service: stopped (Bank mode)"
+        service = null; status = "Shell service: stopped"
     }
 
     fun soundTest(context: Context, onResult: (String) -> Unit) {

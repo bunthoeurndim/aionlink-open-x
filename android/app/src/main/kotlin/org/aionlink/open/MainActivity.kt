@@ -606,7 +606,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             if (ShellService.service == null) {
                 val ws = ShellService.wifiState(getApplication())
                 if (ShellService.noNetworkBlocker(ws)) {
-                    if (BankMode.isOn(getApplication())) BankMode.onCarConnected(getApplication())
+                    if (BankMode.isOn(getApplication())) BankMode.onCarConnected(getApplication(), ShellService.isRunning())
                     mutableConnectionNotice.value = "Road mode: connecting car without shell (no real Wi-Fi)…"
                     event("Pre-connect gate: road mode direct (shell dead, wifi=$ws); no shell blocker")
                     prepareConnectionInternal(peerId, readOnly, skipQuick)
@@ -1551,7 +1551,7 @@ class MainActivity : ComponentActivity() {
                     ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
                     ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell needs a real Wi-Fi network once to start"
                     ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active (car P2P alone cannot start a dead shell)"
-                    ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
+                    ShellService.WifiState.HOTSPOT_ACTIVE -> "Manual hotspot AP active (AionLink never starts one)"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
                 } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,
                 wifiOn, "Open settings") {
@@ -1561,10 +1561,13 @@ class MainActivity : ComponentActivity() {
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             // Build 154: live pending checklist like Preview — every blocker
             // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Bank mode OFF", "Bank ON blocks wireless debugging; connect turns it off",
-                !BankMode.isOn(context), "Turn off") { BankMode.onCarConnected(context); resumeTick++ })
-            add(SetupItem("Wireless debugging", "Developer options → Wireless debugging ON (shell + sound) · " + ShellService.diagnoseDetail(context),
-                ShellService.setupProblem(context) == null, "Open Developer options") {
+            add(SetupItem("Bank mode", if (ShellService.isRunning()) "Bank safe: wireless debugging OFF, shell stays alive (ABA works)"
+                    else "Bank ON = wireless debugging OFF; shell start turns it on",
+                ShellService.isRunning() || !BankMode.isOn(context), "Turn off") {
+                BankMode.onCarConnected(context, ShellService.isRunning()); resumeTick++ })
+            add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "OFF is fine — shell already running, ABA-safe"
+                    else "Developer options → Wireless debugging ON to start shell · " + ShellService.diagnoseDetail(context),
+                ShellService.isRunning() || ShellService.setupProblem(context) == null, "Open Developer options") {
                 try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
@@ -1869,23 +1872,25 @@ class MainActivity : ComponentActivity() {
             var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
             var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
-                if (bankMode) {
-                    if (BankMode.setManual(context, false)) {
+                if (bankMode && ShellService.isRunning()) {
+                    model.event("Bank mode stays ON: shell already running, wireless debugging stays OFF (ABA-safe).")
+                } else if (bankMode) {
+                    if (BankMode.setManual(context, false, ShellService.isRunning())) {
                         bankMode = false; bankManual = false
                         model.event("Bank mode OFF: wireless debugging on, starting AionLink shell service...")
                         ShellService.start(context) { model.event(it) }
                     } else model.event("Bank mode: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    ShellService.stop(context); if (BankMode.setManual(context, true)) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.") }
+                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): wireless debugging off, shell keeps running, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
-                        ShellService.stop(context); if (BankMode.canWrite(context) && BankMode.setManual(context, true)) {
-                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): debugging off, shell service stopped, bank apps can open.")
+                        if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
+                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): wireless debugging off, shell keeps running, bank apps can open.")
                         } else model.event("Bank mode setup failed: $result")
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Bank mode: ON (shell stopped)" else "Bank mode: OFF") +
+                Text((if (bankMode) "Bank mode: ON (wireless off, shell stays)" else "Bank mode: OFF") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.

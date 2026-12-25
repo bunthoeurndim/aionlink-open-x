@@ -100,12 +100,15 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     /** Called on the AUTH thread before AuthConfirm, so all listeners exist when the receiver connects. */
     fun onAuthenticated(local: Inet4Address, sessionKey: ByteArray) {
         stop(null)
-        // Build 109: car connected -> Bank mode OFF automatically
-        // (wireless debugging on for Shizuku, USB stays off).
+        // Build 166: shell running -> wireless stays OFF (ABA-safe);
+        // shell dead -> wireless ON to start it.
         if (ShellService.restartingWireless) {
-            event("Bank mode OFF skipped: wireless debugging restart already in progress")
-        } else if (BankMode.onCarConnected(context)) {
-            event("Bank mode OFF (car connected): wireless debugging on")
+            event("Bank mode change skipped: wireless debugging restart already in progress")
+        } else if (ShellService.isRunning()) {
+            BankMode.onCarConnected(context, shellRunning = true)
+            event("Bank safe (car connected): shell running, wireless debugging stays OFF")
+        } else if (BankMode.onCarConnected(context, shellRunning = false)) {
+            event("Bank mode OFF (car connected): wireless debugging on to start shell")
             ShellService.start(context) { event(it) }
         }
         else if (BankMode.canWrite(context)) event("Bank mode: could not turn off for car session")
@@ -714,7 +717,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // Bank mode back ON automatically. Shizuku keeps running;
         // only debugging/developer options are hidden again.
         if (reason != null && hadSession && BankMode.onCarDisconnected(context))
-            event("Bank mode ON (car disconnected): debugging off, Shizuku stops, bank apps can open")
+            event("Bank mode ON (car disconnected): wireless debugging off, shell keeps running, bank apps can open")
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.

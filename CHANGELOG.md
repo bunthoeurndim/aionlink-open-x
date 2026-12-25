@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.166-research — 2026-12-25
+
+Bank mode redesign (owner test: shell running + USB/wireless
+debugging both OFF = ABA works, shell stays; wireless ON = ABA
+blocks): Bank ON = wireless debugging OFF (USB stays OFF), never
+stops shell; car connect/Bank OFF turns wireless ON only when
+shell dead. Checklist/labels/diagnostics updated. Local hotspot
+start removed entirely (proven useless, triggered Android
+turn-off-hotspot warning); AionLink never starts a hotspot.
+Static patch + JVM tests; phone/car proof pending.
+
 ## 0.42.0.165-research — 2026-12-25
 
 Stop wasting 50 s retrying ADB wireless debugging over car Wi-Fi
