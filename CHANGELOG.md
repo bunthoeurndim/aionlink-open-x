@@ -9,6 +9,9 @@ stops shell; car connect/Bank OFF turns wireless ON only when
 shell dead. Checklist/labels/diagnostics updated. Local hotspot
 start removed entirely (proven useless, triggered Android
 turn-off-hotspot warning); AionLink never starts a hotspot.
+Auto + manual connect never hold for Wi-Fi/wireless/Bank/shell
+prerequisites: every state proceeds directly to car P2P, shell
+starts in background on real Wi-Fi, path logged.
 Static patch + JVM tests; phone/car proof pending.
 
 ## 0.42.0.165-research — 2026-12-25

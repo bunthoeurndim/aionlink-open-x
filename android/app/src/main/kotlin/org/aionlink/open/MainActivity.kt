@@ -591,53 +591,31 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
     fun prepareConnection(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
-        // Build 147: shell FIRST, car second. With no Wi-Fi the shell
-        // start holds a local hotspot for wireless debugging; starting
-        // car Wi-Fi Direct at the same time made Android ask to turn
-        // the hotspot off and the shell binder timed out (x4). Wait
-        // for the shell result (hotspot released in its callback)
-        // before any BLE/P2P connect work.
+        // Build 166 (owner rule): auto + manual connect must NOT require
+        // Wi-Fi / wireless debugging / Bank / shell prerequisites ON
+        // before connecting. Every state proceeds directly to car
+        // P2P (road mode); shell start runs in background when real
+        // Wi-Fi exists, late-shell watcher switches sound. Only truly
+        // impossible holds remain: BLE car not found / no BLE permission.
         if (!readOnly) requestCarTouchPromptOnConnect()
         if (!readOnly && projection.quality.mode() != ProjectionMode.LITE) {
-            // Build 164 gate fix: shell dead + no real Wi-Fi (OFF or
-            // ON_NO_CONNECTION) -> road mode directly, NO shell blocker
-            // message. Hold only when real Wi-Fi exists but setup broken.
-            // Wi-Fi OFF still gets the plain turn-Wi-Fi-on prompt inside.
-            if (ShellService.service == null) {
-                val ws = ShellService.wifiState(getApplication())
-                if (ShellService.noNetworkBlocker(ws)) {
-                    if (BankMode.isOn(getApplication())) BankMode.onCarConnected(getApplication(), ShellService.isRunning())
-                    mutableConnectionNotice.value = "Road mode: connecting car without shell (no real Wi-Fi)…"
-                    event("Pre-connect gate: road mode direct (shell dead, wifi=$ws); no shell blocker")
-                    prepareConnectionInternal(peerId, readOnly, skipQuick)
-                    return
-                }
+            val ws = ShellService.wifiState(getApplication())
+            val shell = ShellService.isRunning()
+            val bank = BankMode.isOn(getApplication())
+            val path = when {
+                shell -> "shell-running"
+                ShellService.noNetworkBlocker(ws) -> "road-no-real-wifi"
+                else -> "shell-dead-real-wifi-background-start"
             }
-            // Build 151: gate — shell/sound ready BEFORE BLE/P2P/video.
-            // Bank ON is turned off inside ensureReady. Not ready = no
-            // connect (no late shell start after video, sound to phone).
-            mutableConnectionNotice.value = "Waiting: shell + sound ready before connecting…"
-            event("Pre-connect gate: waiting shell/sound ready")
-            ShellService.ensureReady(getApplication(), "connect",
-                onStep = { step -> mutableConnectionNotice.value = step; event("Pre-connect gate: $step") }) { msg ->
-                event("Pre-connect shell: $msg")
-                prepareHandler.post {
-                    if (ShellService.service == null &&
-                        ShellService.noNetworkBlocker(ShellService.wifiState(getApplication()))) {
-                        // Build 160 road route: no Wi-Fi, shell dead.
-                        // Do not hold the car: connect P2P first, shell
-                        // starts over car Wi-Fi Direct (network collect
-                        // hook), late-shell watcher switches sound.
-                        mutableConnectionNotice.value = "Road mode: connecting car first, shell starts over car Wi-Fi Direct…"
-                        event("Pre-connect gate: road mode, shell dead + no Wi-Fi; proceeding to car P2P")
-                        prepareConnectionInternal(peerId, readOnly, skipQuick)
-                    } else if (ShellService.service == null) {
-                        mutableConnectionNotice.value = "Shell not ready — connect held. Fix shell setup, then connect again."
-                        event("Pre-connect gate: HELD, shell not ready; car connect not started")
-                    } else prepareConnectionInternal(peerId, readOnly, skipQuick)
-                }
+            event("Connect path=$path wifi=$ws shellRunning=$shell bankOn=$bank; no prerequisite hold")
+            mutableConnectionNotice.value = if (shell) "Connecting car (shell ready)…"
+                else "Road mode: connecting car directly…"
+            if (shell) {
+                // ABA-safe: wireless OFF, never turn it on for a running shell.
+                ShellService.ensureReady(getApplication(), "connect") { event("Pre-connect shell: $it") }
+            } else if (!ShellService.noNetworkBlocker(ws)) {
+                ShellService.ensureReady(getApplication(), "connect-background") { event("Background shell: $it") }
             }
-            return
         }
         prepareConnectionInternal(peerId, readOnly, skipQuick)
     }
@@ -651,14 +629,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             // why, and the connection screen's Wi-Fi row offers to open
             // Wi-Fi settings. The watch retries on its next window once
             // Wi-Fi is back on.
-            if (wifiGateState(isWifiEnabled()) == WifiGate.WIFI_OFF) {
-                mutableWifiOn.value = false
-                mutableConnectionNotice.value = "Wi-Fi is off — turn it on to connect to the car"
-                event("Wi-Fi is off — connection held until Wi-Fi is on")
-                requestWifiPromptIfNeeded()
-                return
-            }
-            mutableWifiOn.value = true
+            // Build 166: Wi-Fi OFF is not a hold — attempt P2P directly,
+            // Android/car result decides; log the state taken.
+            mutableWifiOn.value = isWifiEnabled()
+            if (!mutableWifiOn.value) event("Connect path: Wi-Fi OFF, proceeding directly to car P2P (no hold)")
             // Build 71, issue 2 — share gate: ask for screen share
             // FIRST and WAIT until the owner finishes the share choice
             // (grants or declines) before connecting to the car. Before
@@ -1548,13 +1522,13 @@ class MainActivity : ComponentActivity() {
             // missing step with a button straight to Wi-Fi settings.
             val wifiState = ShellService.wifiState(context)
             add(SetupItem("Wi-Fi", when (wifiState) {
-                    ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
+                    ShellService.WifiState.OFF -> "Wi-Fi off — connect still proceeds directly to car P2P"
                     ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell needs a real Wi-Fi network once to start"
                     ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active (car P2P alone cannot start a dead shell)"
                     ShellService.WifiState.HOTSPOT_ACTIVE -> "Manual hotspot AP active (AionLink never starts one)"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
                 } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,
-                wifiOn, "Open settings") {
+                true, "Open settings") {
                 context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })
             add(SetupItem("Bluetooth and nearby devices", "To find the car and create its Wi-Fi Direct network",
