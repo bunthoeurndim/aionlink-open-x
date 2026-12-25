@@ -607,7 +607,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 ShellService.noNetworkBlocker(ws) -> "road-no-real-wifi"
                 else -> "shell-dead-real-wifi-background-start"
             }
-            event("Connect path=$path wifi=$ws shellRunning=$shell bankOn=$bank; no prerequisite hold")
+            event("Connect check shell first: shellOn=$shell path=$path wifi=$ws bankOn=$bank; " + if (shell) "proceed immediately, no wifi/other checks" else "connect car anyway, shell start parallel, sound fallback")
             mutableConnectionNotice.value = if (shell) "Connecting car (shell ready)…"
                 else "Road mode: connecting car directly…"
             if (shell) {
@@ -1546,15 +1546,16 @@ class MainActivity : ComponentActivity() {
                 catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             })
             val shellBlocker = ShellService.blocker(context)
-            add(SetupItem("Shell paired + running",
-                ShellService.blockerText(shellBlocker),
-                ShellService.service != null,
+            add(SetupItem("Shell ON (only check that matters)",
+                if (ShellService.isRunning()) "Shell ON — connect proceeds immediately, no Wi-Fi/other checks"
+                else "Shell OFF — connect still proceeds (road), shell tries in parallel, sound fallback. " + ShellService.blockerText(shellBlocker),
+                true,
                 if (shellBlocker == ShellService.Blocker.UNPAIRED) "Pair shell" else "Start shell") {
                 if (shellBlocker == ShellService.Blocker.UNPAIRED) ShellPairing.start(context)
                 else ShellService.ensureReady(context, "checklist") { resumeTick++ }
             })
-            add(SetupItem("Sound to car", "Shell sound route ready before video starts",
-                ShizukuAudio.ready(context), "Start shell") {
+            add(SetupItem("Sound to car", if (ShellService.isRunning()) "Shell sound ready" else "Shell off: Bluetooth/share fallback, switches if shell starts",
+                true, "Start shell") {
                 ShellService.ensureReady(context, "checklist-sound") { resumeTick++ }
             })
             add(SetupItem("Car touch", "Accessibility → AionLink: touch the car screen",
