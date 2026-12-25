@@ -3823,6 +3823,47 @@ El silencio solo corre cuando fluye audio de captura (regla de la 68: `setStream
 
 Límites conocidos (prueba de Naomi en el coche): la píldora vs YouTube sigue sin veredicto — la 73 trae el diagnóstico, no la certeza; el silencio en dashboard sin concesión sigue sin silenciar por diseño (regla BT); el diálogo de permiso de ubicación al abrir el dashboard puede aparecer en la pantalla del coche o en la del teléfono (sin probar en qué pantalla); el panel Audio/Speed de YouTube que no se descarta y la píldora de atrás/cerrar a mitad de pantalla siguen abiertos (reportados 2026-11-30, no en esta build).
 
+## 0.42.0.165-research — 2026-12-25 (main)
+
+### Build 164 car verification (`aionlink-diagnostics_(16)-e98kdm.txt`)
+
+Owner tested Build `0.42.0.164-research` in the parked car (API 37, UTC
+`2026-12-25T11:07:27Z–11:10:20Z`, SHA-256
+`5cf2817afa7cec07558e6fdbba0368969b8e12a68de023aff2931336759907c4`):
+
+- **Road-mode gate & P2P detection verified:** `Pre-connect gate: road mode
+  direct (shell dead, wifi=ON_NO_CONNECTION)` proceeded straight to car P2P
+  without blocking. Once P2P formed, `ShellService.wifiState()` detected
+  `p2pCar=true p2pIface=p2p-wlan0-0 p2pSrc=verified state=P2P_ACTIVE`,
+  skipped hotspot (`Shell hotspot: skipped (P2P_ACTIVE)`), completed
+  `adb_wifi_enabled 1->0 -> 1`, guarded `BankMode` (`Bank mode OFF skipped`),
+  and skipped overlapping retries (`Shell exec retry skipped`).
+- **Hypothesis settled (negative):** Even with `P2P_ACTIVE` detected and
+  `adb_wifi_enabled` restarted cleanly on `p2p-wlan0-0`, `autoConnect` still
+  timed out 4 times (`InterruptedException: Timed out while trying to find a
+  valid host address and port`, `blocker=PORT_NOT_FOUND`). AOSP
+  `AdbDebuggingManager` requires an infrastructure Wi-Fi connection to
+  enable `adbwifi`; car Wi-Fi Direct alone cannot start a dead shell.
+- **Additional log observations (to inspect next):** `UIBC touch: CONNECTED;
+  events=0; rawBytes=0; accessibility active=false` after 5 cycles;
+  `notify_car_to_foreground` / `invoke_app` climbed to `invokes=17`; 10
+  `Car custom key: 2=4` presses; screen-share declined (`Audio:
+  POR_BLUETOOTH_DEL_COCHE`).
+
+### Build 165 changes
+
+- `ShellService.noNetworkBlocker()`: now includes `WifiState.P2P_ACTIVE`;
+  `shouldRestartWireless()` no longer includes `P2P_ACTIVE`.
+- `ShellService.lastConnectedWifi` + `ShellService.start()` +
+  `MainActivity`: skips toggling `adb_wifi_enabled` and skips the 50 s
+  `autoConnect` retry loop when `P2P_ACTIVE` has no infrastructure `wlan0`
+  connection.
+- Updated `blockerText(PORT_NOT_FOUND)` and Wi-Fi checklist text to state
+  honestly that real Wi-Fi (or a hotspot AP) is needed once to start a dead
+  shell, and the running shell stays alive on the road unless Bank mode
+  stops it.
+- Updated `ShellRoadPortTest.kt`, `build.gradle.kts` (`165`), `CHANGELOG.md`.
+
 ## 0.42.0.163-research — 2026-12-24 (branch `fix/p2p-wireless-restart`)
 
 Analysis of owner diagnostics `aionlink-diagnostics_(15)-f56eif.txt`

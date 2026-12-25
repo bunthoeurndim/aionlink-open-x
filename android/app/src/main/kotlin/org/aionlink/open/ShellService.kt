@@ -46,15 +46,17 @@ object ShellService {
     @Volatile private var suppressAutoRestart = false
     @Volatile var restartingWireless: Boolean = false
     @Volatile var carP2pInterface: String? = null
+    @Volatile var lastConnectedWifi: Boolean = false
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
 
-    /** Fast exact blocker when no network can carry adbd:
+    /** Fast exact blocker when no infrastructure Wi-Fi can carry adbd:
      * Android blocks wireless debugging over local-only hotspot
-     * (proven 156-159), so OFF / ON_NO_CONNECTION must not burn
-     * a 50 s hotspot wait. CONNECTED/P2P/HOTSPOT may proceed. */
+     * (proven 156-159) and does not advertise mDNS over car P2P
+     * alone (proven 164), so OFF / ON_NO_CONNECTION / P2P_ACTIVE
+     * must not burn a 50 s wait. CONNECTED / HOTSPOT may proceed. */
     fun noNetworkBlocker(state: WifiState): Boolean =
-        state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION
+        state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION || state == WifiState.P2P_ACTIVE
 
     fun classifyWifi(wifiEnabled: Boolean, connectedWifi: Boolean, p2pWithIp: Boolean, apUp: Boolean): WifiState = when {
         apUp -> WifiState.HOTSPOT_ACTIVE
@@ -130,21 +132,19 @@ object ShellService {
                     it.inetAddresses.toList().any { a -> a is java.net.Inet4Address }
             }
         } catch (_: Exception) { false }
+        lastConnectedWifi = connectedWifi
         val state = classifyWifi(enabled, connectedWifi, p2pWithIp, apUp)
         wifiDetail = "wifi switch=${if (enabled) "ON" else "OFF"} connected=$connectedWifi ip=${ip ?: "none"} internetValidated=$validated p2pCar=$p2pWithIp p2pIface=${p2pIface ?: "none"} p2pSrc=$p2pSrc hotspot=$apUp state=$state"
         return state
     }
 
-    /** Build 158: adbd only advertises wireless debugging on the
-     * network that existed when it started. Owner log: Wi-Fi on, no
-     * connection, hotspot started OK, paired, adb_wifi=1, yet mDNS
-     * PORT_NOT_FOUND — adbd never re-advertised on the new AP
-     * interface. Restarting wireless debugging AFTER the hotspot is
-     * up forces adbd to listen/advertise again. Only on hotspot
-     * paths: never during car P2P or connected Wi-Fi (working). */
+    /** Build 158/165: adbd only advertises wireless debugging on the
+     * network that existed when it started. Build 164 proved restarting
+     * wireless debugging on car P2P (p2p-wlan0-0) still times out with
+     * PORT_NOT_FOUND, so never toggle adb_wifi_enabled on P2P_ACTIVE
+     * or CONNECTED. */
     fun shouldRestartWireless(state: WifiState): Boolean =
-        state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION ||
-            state == WifiState.P2P_ACTIVE
+        state == WifiState.HOTSPOT_ACTIVE || state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION
 
     fun toggleWirelessDebugging(
         alreadyRunning: Boolean,
@@ -296,7 +296,7 @@ object ShellService {
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
         Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
-        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no Wi-Fi connection and Android blocks wireless debugging over local hotspot (proven), so the shell cannot start here. Connect to real Wi-Fi once to start the shell (it then stays alive on the road), or connect to the car: shell starts over car Wi-Fi Direct and sound switches to the car. Save diagnostics so the attempt log can be checked."
+        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no real Wi-Fi connection (Android does not advertise wireless debugging over local hotspot or car Wi-Fi Direct alone, proven 156–164). Connect to a real Wi-Fi network or hotspot AP once to start the shell; it stays alive on the road unless Bank mode stops it."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
     }
@@ -361,6 +361,11 @@ object ShellService {
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
         if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
+        }
+        val ws = wifiState(context)
+        if (noNetworkBlocker(ws) && !lastConnectedWifi) {
+            val msg = "Shell service: cannot start ($ws) — Android wireless debugging requires a real Wi-Fi connection once; shell stays alive on the road"
+            status = msg; log("Shell start skipped: $wifiDetail"); onResult(msg); return
         }
         // Build 147: single-flight. Connect retries used to launch
         // 4 concurrent starts (binder timeout x4 in diagnostics),

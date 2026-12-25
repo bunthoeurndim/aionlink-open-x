@@ -607,7 +607,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 val ws = ShellService.wifiState(getApplication())
                 if (ShellService.noNetworkBlocker(ws)) {
                     if (BankMode.isOn(getApplication())) BankMode.onCarConnected(getApplication())
-                    mutableConnectionNotice.value = "Road mode: connecting car first, shell starts over car Wi-Fi Direct…"
+                    mutableConnectionNotice.value = "Road mode: connecting car without shell (no real Wi-Fi)…"
                     event("Pre-connect gate: road mode direct (shell dead, wifi=$ws); no shell blocker")
                     prepareConnectionInternal(peerId, readOnly, skipQuick)
                     return
@@ -1168,13 +1168,19 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { network.state.collect {
             event("Network: ${it.stage}; ${it.message}")
             ShellService.carP2pInterface = network.activeP2pInterface
-            // Build 160 road route: car P2P up + shell dead -> start
-            // shell over P2P (wireless restart + discovery inside
-            // ShellService; running shell is protected, never restarted).
+            // Build 165: Build 164 proved adbd does not advertise mDNS over
+            // car P2P alone (p2p-wlan0-0 -> PORT_NOT_FOUND). Only start the
+            // shell on P2P connect if real infrastructure Wi-Fi is also up.
             if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P &&
-                ShellService.service == null && projection.quality.mode() != ProjectionMode.LITE) {
-                event("Road route: car P2P connected, starting shell over P2P")
-                ShellService.start(getApplication()) { msg -> event("Road route shell: $msg") }
+                !ShellService.isRunning() && projection.quality.mode() != ProjectionMode.LITE) {
+                val ws = ShellService.wifiState(getApplication())
+                if (ShellService.noNetworkBlocker(ws) && !ShellService.lastConnectedWifi) {
+                    event("Road route: car P2P connected without real Wi-Fi — skipping 50s ADB retry (Android adbd requires real Wi-Fi)")
+                    ShellService.status = "Shell service: skipped on road (car P2P only; start once on real Wi-Fi)"
+                } else {
+                    event("Road route: car P2P connected with real Wi-Fi ($ws), starting shell")
+                    ShellService.start(getApplication()) { msg -> event("Road route shell: $msg") }
+                }
             }
             if (network.state.value == it && quickPending) {
                 if (it.stage == NetworkStage.CONNECTED && it.mode == org.aionlink.iccoa.NetworkMode.P2P) {
@@ -1543,8 +1549,8 @@ class MainActivity : ComponentActivity() {
             val wifiState = ShellService.wifiState(context)
             add(SetupItem("Wi-Fi", when (wifiState) {
                     ShellService.WifiState.OFF -> "Direct Wi-Fi to the car — turn it on before connecting"
-                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell starts over car Wi-Fi Direct, sound switches to car"
-                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active — shell can start over car P2P, sound switches to car"
+                    ShellService.WifiState.ON_NO_CONNECTION -> "Wi-Fi on, no connection — running shell stays alive; dead shell needs a real Wi-Fi network once to start"
+                    ShellService.WifiState.P2P_ACTIVE -> "Wi-Fi Direct to the car is active (car P2P alone cannot start a dead shell)"
                     ShellService.WifiState.HOTSPOT_ACTIVE -> "Local hotspot active for wireless debugging"
                     ShellService.WifiState.CONNECTED -> "Connected to Wi-Fi"
                 } + " · " + ShellService.wifiDetail + " · " + ShellService.hotspotDetail,

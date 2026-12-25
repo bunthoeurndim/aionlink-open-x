@@ -1,5 +1,20 @@
 # Changes
 
+## 0.42.0.165-research — 2026-12-25
+
+Stop wasting 50 s retrying ADB wireless debugging over car Wi-Fi
+Direct alone: Build 164 car diagnostics (`aionlink-diagnostics_(16)-e98kdm.txt`)
+verified `P2P_ACTIVE` (`p2p-wlan0-0`) was detected, hotspot was skipped,
+and `adb_wifi_enabled` toggled `1 -> 0 -> 1` cleanly, yet Android
+`adbd` still did not advertise mDNS (`PORT_NOT_FOUND` after 50 s).
+`ShellService` now includes `P2P_ACTIVE` in `noNetworkBlocker()`, stops
+toggling `adb_wifi_enabled` on `P2P_ACTIVE`, and skips the 50 s retry
+loop when no infrastructure Wi-Fi (`wlan0`) is connected. Updated
+road-mode and checklist messages to state honestly that a real Wi-Fi
+network (or hotspot AP) is required once to start a dead shell, and the
+running shell stays alive on the road unless Bank mode stops it. Static
+patch + JVM tests; not yet hardware-verified on device/car.
+
 ## 0.42.0.164-research — 2026-12-25
 
 Merge `fix/p2p-wireless-restart` (builds 161–163) with its logic intact:
