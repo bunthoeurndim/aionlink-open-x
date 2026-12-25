@@ -257,7 +257,7 @@ object ShellService {
         Blocker.READY -> "Shell ready."
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
-        Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then enter the 6-digit code in the AionLink notification."
+        Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then come back to AionLink and enter the 6-digit code in the Pair dialog (notification optional)."
         Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no real Wi-Fi connection (Android does not advertise wireless debugging over local hotspot or car Wi-Fi Direct alone, proven 156–164). Connect to a real Wi-Fi network or hotspot AP once to start the shell; it stays alive on the road Bank mode keeps it alive."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
@@ -314,7 +314,7 @@ object ShellService {
                 log("Shell diagnose after start ($source): ${diagnoseDetail(context)}")
                 // Auto re-pair flow when pairing is the blocker — phone
                 // screens only, never pop Settings during car connect.
-                if (b == Blocker.UNPAIRED && source != "connect") ShellPairing.start(context)
+                if (b == Blocker.UNPAIRED && source != "connect") ShellPairing.start(context, openSettings = false)
                 onResult(msg + "\n\n" + blockerText(b) + " ($source)")
             }
             else onResult("$msg ($source)")

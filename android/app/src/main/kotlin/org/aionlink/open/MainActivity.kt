@@ -1431,6 +1431,50 @@ class MainActivity : ComponentActivity() {
         if (granted) { model.projection.quality.setAutoWatch(true); AutoConnectService.start(context) }
         else model.event("Notifications denied; the car watch cannot alert you")
     }
+    // Build 167 fresh-install pairing: in-app PIN dialog. Notification
+    // reply is optional backup only; fresh installs often deny it.
+    var showPairDialog by remember { mutableStateOf(false) }
+    var pairPin by remember { mutableStateOf("") }
+    var pairStatus by remember { mutableStateOf("") }
+    val pairNotificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun openPairDialog() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pairNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ShellPairing.start(context, openSettings = false)
+        pairStatus = ShellPairing.plainStatus(); showPairDialog = true
+    }
+    if (showPairDialog) {
+        LaunchedEffect(showPairDialog) {
+            while (showPairDialog) {
+                pairStatus = ShellPairing.plainStatus()
+                if (ShellPairing.paired && ShellService.isRunning()) { showPairDialog = false; model.event("Shell paired and running") }
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showPairDialog = false },
+            title = { Text("Pair AionLink shell") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("1. Tap Open Developer options.\n2. Wireless debugging ON, then Pair device with pairing code.\n3. Come back here and enter the 6-digit code.\n\nNotifications are not required.")
+                Text(pairStatus)
+                OutlinedTextField(value = pairPin, onValueChange = { pairPin = it.filter { c -> c.isDigit() }.take(6) },
+                    label = { Text("6-digit pairing code") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+            } },
+            confirmButton = { TextButton(enabled = pairPin.length == 6, onClick = {
+                ShellPairing.submit(context, pairPin) { pairStatus = it; model.event(it) }
+            }) { Text("Pair now") } },
+            dismissButton = { Row {
+                TextButton(onClick = {
+                    ShellPairing.start(context, openSettings = false)
+                    try { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    catch (_: Exception) { }
+                }) { Text("Open Developer options") }
+                TextButton(onClick = { showPairDialog = false }) { Text("Later") }
+            } })
+    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val frozen = model.consumeExport()
         if (uri != null && frozen == null) {
@@ -1551,7 +1595,7 @@ class MainActivity : ComponentActivity() {
                 else "Shell OFF — connect still proceeds (road), shell tries in parallel, sound fallback. " + ShellService.blockerText(shellBlocker),
                 true,
                 if (shellBlocker == ShellService.Blocker.UNPAIRED) "Pair shell" else "Start shell") {
-                if (shellBlocker == ShellService.Blocker.UNPAIRED) ShellPairing.start(context)
+                if (shellBlocker == ShellService.Blocker.UNPAIRED) openPairDialog()
                 else ShellService.ensureReady(context, "checklist") { resumeTick++ }
             })
             add(SetupItem("Sound to car", if (ShellService.isRunning()) "Shell sound ready" else "Shell off: Bluetooth/share fallback, switches if shell starts",
@@ -1898,7 +1942,7 @@ class MainActivity : ComponentActivity() {
             OutlinedButton(onClick = {
                 val problem = ShellService.setupProblem(context)
                 if (problem != null) shellSetupMsg = problem
-                else { ShellPairing.start(context); spikeStatus = ShellPairing.status; model.event(spikeStatus) }
+                else openPairDialog()
             }, modifier = Modifier.fillMaxWidth()) { Text("Pair AionLink shell") }
             OutlinedButton(onClick = {
                 spikeStatus = "Shell spike: connecting..."
