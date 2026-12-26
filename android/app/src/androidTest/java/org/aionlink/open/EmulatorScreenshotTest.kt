@@ -99,4 +99,76 @@ class EmulatorScreenshotTest {
             shot("android-auto-portrait")
         }
     }
+
+    private fun shotFast(name: String) {
+        val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Downloads.MIME_TYPE, "image/png")
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/aionlink-screenshots")
+        }
+        val uri = instr.targetContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("shot $name")
+        instr.targetContext.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private fun js(scenario: ActivityScenario<Activity>, script: String): String {
+        var out = ""
+        scenario.onActivity { act ->
+            val webs = mutableListOf<android.webkit.WebView>()
+            fun collect(v: android.view.View) { if (v is android.webkit.WebView) webs.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i)) }
+            collect(act.window.decorView)
+            val web = webs.firstOrNull { it.url?.contains("dashboard") == true } ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+            if (web == null) { out = "no-webview"; return@onActivity }
+            web.evaluateJavascript(script) { out = it ?: "" }
+        }
+        Thread.sleep(350); return out
+    }
+    private fun width(scenario: ActivityScenario<Activity>): Double =
+        js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
+
+    // Prototype behaviour checklist: animation, focus, full, rail, menus.
+    @Test fun androidAutoAnimationChecklist() {
+        val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            var theme = ""
+            for (i in 1..20) { device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
+                theme = js(scenario, "(function(){var b=document.querySelector('[data-home-theme=auto]');if(b)b.click();return document.body.className})()")
+                if (theme.contains("aa-theme")) break; Thread.sleep(700) }
+            assertTrue("theme $theme", theme.contains("aa-theme"))
+            Thread.sleep(900); shotFast("aa-anim-split-landscape")
+            val w0 = width(scenario)
+            js(scenario, "document.getElementById('pillTitle').click();'clicked'")
+            Thread.sleep(220); val wMid = width(scenario); shotFast("aa-anim-media-mid-landscape")
+            Thread.sleep(900); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
+            assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd", wEnd > w0 + 40 && wMid > w0 + 5 && wMid < wEnd - 5)
+            // Tap again -> full Media page
+            js(scenario, "document.getElementById('pillTitle').click();'clicked'"); Thread.sleep(900)
+            val full = js(scenario, "String(!document.getElementById('mediaScreen').hidden)")
+            shotFast("aa-anim-media-full-landscape")
+            assertTrue("full media $full", full.contains("true"))
+            // Back home, map focus (tap map area)
+            js(scenario, "NightMapTest.railTap('home');'home'"); Thread.sleep(700)
+            js(scenario, "(function(){var m=document.getElementById('ferrostarMap')||document.getElementById('schematicMap');if(m)m.click();return document.body.className})()")
+            Thread.sleep(220); shotFast("aa-anim-map-mid-landscape"); Thread.sleep(900)
+            val mapCls = js(scenario, "document.body.className"); shotFast("aa-anim-map-focus-landscape")
+            assertTrue("map focus $mapCls", mapCls.contains("aa-focus-map"))
+            // Rail scroll
+            val rail = js(scenario, "(function(){var r=document.getElementById('rail');r.scrollTop=r.scrollHeight;return r.scrollTop+'/'+r.scrollHeight+'/'+r.clientHeight})()")
+            Thread.sleep(500); shotFast("aa-rail-scrolled-landscape")
+            assertTrue("rail scroll $rail", !rail.contains("no-webview"))
+            // Menus/settings/theme round-trip
+            js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-landscape")
+            assertTrue("settings open", js(scenario, "String(NightMapTest.screenOpen('settings'))").contains("true"))
+            js(scenario, "document.querySelector('[data-home-theme=nightmap]').click();'n'"); Thread.sleep(600)
+            assertTrue("nightmap back", js(scenario, "NightMapTest.homeTheme()").contains("nightmap"))
+            js(scenario, "NightMapTest.railTap('settings');document.querySelector('[data-home-theme=auto]').click();'a'"); Thread.sleep(600)
+            assertTrue("auto again", js(scenario, "NightMapTest.homeTheme()").contains("auto"))
+            // Portrait whole flow
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            Thread.sleep(1200); shotFast("aa-anim-split-portrait")
+            js(scenario, "NightMapTest.railTap('home');document.getElementById('pillTitle').click();'c'")
+            Thread.sleep(220); shotFast("aa-anim-media-mid-portrait"); Thread.sleep(900); shotFast("aa-anim-media-focus-portrait")
+            js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-portrait")
+        }
+    }
 }
