@@ -508,7 +508,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * turns interactive right after, disable that request for the
      * session and log it — never fight the owner's screen.
      */
-    internal fun keepAwakeAction(interactive: Boolean, virtualState: Int, powerRequestDisabled: Boolean): String = when {
+    private fun keepAwakeActionSvc(interactive: Boolean, virtualState: Int, powerRequestDisabled: Boolean): String = when {
         interactive -> "observe-on"
         virtualState == android.view.Display.STATE_ON -> "observe-off-virtual-on"
         powerRequestDisabled -> "observe-off-virtual-off-no-poke"
@@ -566,7 +566,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
                 }
-                val action = keepAwakeAction(interactive, state, powerRequestDisabled)
+                val action = keepAwakeActionSvc(interactive, state, powerRequestDisabled)
                 if (action == "request-virtual-power-only") {
                     val result = requestVirtualDisplayPower(displayId)
                     requestedAt = SystemClock.elapsedRealtime()
@@ -637,4 +637,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // AudioMix.ROUTE_FLAG_LOOP_BACK: loop back instead of rendering.
         const val ROUTE_FLAG_LOOP_BACK = 0x1 shl 1
     }
+}
+
+internal fun keepAwakeAction171(interactive: Boolean, virtualState: Int, powerRequestDisabled: Boolean): String = when {
+    interactive -> "observe-on"
+    virtualState == 2 -> "observe-off-virtual-on"
+    powerRequestDisabled -> "observe-off-virtual-off-no-poke"
+    else -> "request-virtual-power-only"
 }
