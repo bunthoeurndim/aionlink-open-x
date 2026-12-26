@@ -82,6 +82,11 @@ object ReportUploader {
             try {
                 val text = buildString {
                     appendLine("AionLink crash report")
+                    // Build 174: crash reports must name the build (the
+                    // 2026-12-26 triggerPause crashes had no version).
+                    val pkg = try { app.packageManager.getPackageInfo(app.packageName, 0) } catch (_: Exception) { null }
+                    @Suppress("DEPRECATION")
+                    appendLine("build=" + (pkg?.versionName ?: "?") + " (" + (pkg?.versionCode ?: -1) + ")")
                     appendLine("time=" + java.time.Instant.now())
                     appendLine("device=" + Build.MANUFACTURER + " " + Build.MODEL)
                     appendLine("android=" + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")

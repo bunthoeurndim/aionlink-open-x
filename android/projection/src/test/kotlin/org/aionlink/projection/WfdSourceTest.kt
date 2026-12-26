@@ -154,6 +154,23 @@ class WfdSourceTest {
         assertTrue(stages.contains("M6_TCP_FAILED"))
     }
 
+    @Test fun triggerPauseWritesAsyncAndNeverThrows() {
+        val loopback = InetAddress.getLoopbackAddress()
+        val source = WfdSource(loopback, port = 0, onStatus = {}, onPlay = {})
+        assertFalse(source.triggerPause()) // no sink yet: guarded, no crash
+        source.start()
+        Socket(loopback, source.boundPort).use { sink ->
+            val input = negotiate(source, sink, "RTP/AVP/UDP;unicast 19000 0 mode=play")
+            assertTrue(source.triggerPause()) // caller thread only queues
+            val trigger = source.read(input)!!
+            assertEquals("PAUSE", trigger.parameters()["wfd_trigger_method"])
+            assertTrue(source.triggerPlay())
+            assertEquals("PLAY", source.read(input)!!.parameters()["wfd_trigger_method"])
+        }
+        source.close()
+        assertFalse(source.triggerPause()) // closed: guarded
+    }
+
     @Test fun interleavedIsRejectedInsteadOfBeingTreatedAsUdp() {
         val loopback = InetAddress.getLoopbackAddress()
         val stages = java.util.Collections.synchronizedList(mutableListOf<String>())

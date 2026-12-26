@@ -128,7 +128,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 val text = "MEDIA $mediaStage • SENSOR $sensorStage"
                 if (mutableAux.value != text) { mutableAux.value = text; event("Channel $label: ${status.stage}") }
             }.also { it.start(); assign(it) }
-        } catch (_: java.io.IOException) { event("Channel $label: BIND_FAILED") }
+        } catch (_: Exception) { event("Channel $label: BIND_FAILED") }
         passive(SessionControlServer.MEDIA_PORT, "MEDIA") { mediaServer = it }
         passive(SessionControlServer.SENSOR_PORT, "SENSOR") { sensorServer = it }
         try {
@@ -137,7 +137,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     frame.category == UCarFrameWriter.CATEGORY_CONTROL && frame.method != SessionControlServer.METHOD_HEARTBEAT) logFrame("CONTROL", frame)
                 if (frame.category == UCarFrameWriter.CATEGORY_CONTROL) when (frame.method) {
                     // Samsung lb/g.G: disconnect → notifyDisplayError(23); foreground → resumeDisplay.
-                    SessionControlServer.METHOD_DISCONNECT -> main.post { stop(CAR_REQUESTED_DISCONNECT) }
+                    SessionControlServer.METHOD_DISCONNECT -> main.post { try { source?.triggerPause() } catch (_: Exception) { }; stop(CAR_REQUESTED_DISCONNECT) }
                     SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
                         // Blue overlay: car foreground but touch layer inactive. Re-send RESUMED handshake.
                         val resent = controlServer?.resendResumed("foreground") == true
@@ -152,7 +152,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 if (mutableControl.value.carConfig != status.carConfig) event("Car configuration: ${status.carConfig}")
                 mutableControl.value = status
             }).also { it.start(); controlServer = it }
-        } catch (_: java.io.IOException) { sessionKey.fill(0); mutableControl.value = ControlChannelStatus("BIND_FAILED") }
+        } catch (_: Exception) { sessionKey.fill(0); mutableControl.value = ControlChannelStatus("BIND_FAILED") }
         try {
             UibcServer(local, onEvent = ::onUibc, onStatus = { stage ->
                 if (mutableTouch.value.stage != stage) event("UIBC touch: $stage")
@@ -160,14 +160,14 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             }, decrypt = { data -> uibcKey?.let { key -> try { ExperimentalAuthCrypto.sessionOpen(key, data) } catch (_: Exception) { null } } },
                 onRaw = { bytes, fails -> mutableTouch.value = mutableTouch.value.copy(rawBytes = bytes, decryptFailures = fails) })
                 .also { it.start(); uibcServer = it }
-        } catch (_: java.io.IOException) { mutableTouch.value = TouchStatus("BIND_FAILED") }
+        } catch (_: Exception) { mutableTouch.value = TouchStatus("BIND_FAILED") }
         try {
             WfdSource(local, onStatus = { status ->
                 if (mutableRtsp.value.stage != status.stage) event("RTSP WFD: ${status.stage} ${status.detail}".trim())
                 mutableRtsp.value = status
             }, onPlay = ::play, onIdrRequest = { encoder?.requestKeyframe(); carDisplay?.requestKeyframe() }, onStop = { reason -> stopStream("RTSP_$reason") }, onLog = event)
                 .also { it.start(); source = it }
-        } catch (_: java.io.IOException) { mutableRtsp.value = WfdStatus("BIND_FAILED") }
+        } catch (_: Exception) { mutableRtsp.value = WfdStatus("BIND_FAILED") }
     }
 
     /** The car opened AionLink: show the owner's apps once, then leave the phone wherever the owner takes it.
@@ -383,7 +383,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 datagrams = socket
                 val target = InetSocketAddress(play.sink, play.rtpPort)
                 val udp: (ByteArray) -> Unit = { bytes ->
-                    try { socket.send(DatagramPacket(bytes, bytes.size, target)) } catch (_: java.io.IOException) { }
+                    try { socket.send(DatagramPacket(bytes, bytes.size, target)) } catch (_: Exception) { } // guard main-thread network (174)
                 }
                 udp
             }
@@ -572,7 +572,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 val started = System.nanoTime()
                 output.write(TsRtpStreamer.tcpFrame(bytes))
                 if ((System.nanoTime() - started) / 1_000_000 >= SLOW_WRITE_MS) slowWrites++
-            } catch (_: java.io.IOException) {
+            } catch (_: Exception) { // incl. NetworkOnMainThreadException (174)
                 failed = true
                 main.post { stopStream("RTP_TCP_IO") }
             }

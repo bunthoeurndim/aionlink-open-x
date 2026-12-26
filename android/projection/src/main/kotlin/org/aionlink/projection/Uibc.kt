@@ -121,18 +121,18 @@ class UibcServer(
                     onRaw(rawBytes, decryptFailures)
                     parser.feed(String(data, Charsets.UTF_8)).forEach { events++; onEvent(it) }
                 }
-                try { socket.close() } catch (_: IOException) { }
+                try { socket.close() } catch (_: Exception) { }
                 if (!closed) onStatus("LISTENING")
             }
         } catch (_: java.net.SocketTimeoutException) { if (!closed) onStatus("NO_CONNECTION_60S") }
-        catch (_: IOException) { if (!closed) onStatus("IO_FAILURE") }
+        catch (_: Exception) { if (!closed) onStatus("IO_FAILURE") } // guard 174
         finally { close() }
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        try { client?.close() } catch (_: IOException) { }
-        try { server?.close() } catch (_: IOException) { }
+        try { client?.close() } catch (_: Exception) { }
+        try { server?.close() } catch (_: Exception) { }
     }
 }

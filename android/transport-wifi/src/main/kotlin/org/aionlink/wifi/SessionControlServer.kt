@@ -123,7 +123,7 @@ class SessionControlServer(
             readLoop(DataInputStream(peer.getInputStream()), output)
         } catch (_: java.net.SocketTimeoutException) { if (!closed) publish("NO_CONNECTION_30S") }
         catch (_: EOFException) { if (!closed) publish("CLOSED_BY_RECEIVER") }
-        catch (_: IOException) { if (!closed) publish("IO_FAILURE") }
+        catch (_: Exception) { if (!closed) publish("IO_FAILURE") } // guard 174
         catch (_: IllegalArgumentException) { if (!closed) publish("INVALID_FRAME") }
         finally { close() }
     }
@@ -231,7 +231,7 @@ class SessionControlServer(
                 }
                 Thread.sleep(2000)
             }
-        } catch (_: IOException) { } catch (_: InterruptedException) { }
+        } catch (_: Exception) { } // guard incl. NetworkOnMainThread (build 174)
     }
 
     /** A response passes the request's sequence, as UCarMessage.updateSeqId does; other frames take the next one. */
@@ -246,8 +246,8 @@ class SessionControlServer(
     override fun close() {
         if (closed) return
         closed = true
-        try { client?.close() } catch (_: IOException) { }
-        try { server?.close() } catch (_: IOException) { }
+        try { client?.close() } catch (_: Exception) { }
+        try { server?.close() } catch (_: Exception) { }
         key.fill(0)
         if (stage in setOf("LISTENING", "CONNECTED")) publish("CLOSED")
     }

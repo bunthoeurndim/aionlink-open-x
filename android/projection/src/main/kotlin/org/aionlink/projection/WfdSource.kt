@@ -56,6 +56,7 @@ class WfdSource(
 
     @Volatile private var server: ServerSocket? = null
     @Volatile private var sink: Socket? = null
+    @Volatile private var sinkOutput: OutputStream? = null
     @Volatile private var rtpTcp: Socket? = null
     @Volatile private var closed = false
     private var cseq = 1
@@ -93,6 +94,31 @@ class WfdSource(
 
     val boundPort: Int get() = server?.localPort ?: -1
 
+    /** Build 174 crash fix: 4 crash reports (2026-12-26) died with
+     * NetworkOnMainThreadException in triggerPause called from a main
+     * Handler lambda in ProjectionSession.onAuthenticated. Trigger
+     * writes must NEVER run on the caller's thread (main included):
+     * dispatch to a background thread and guard every failure, so a
+     * trigger can never crash the app. Returns queued. */
+    fun triggerPause(): Boolean = trigger("PAUSE")
+    fun triggerPlay(): Boolean = trigger("PLAY")
+    fun triggerSetup(): Boolean = trigger("SETUP")
+
+    private fun trigger(method: String): Boolean {
+        val output = sinkOutput ?: run { onLog("RTSP trigger $method skipped: no sink yet"); return false }
+        if (closed) { onLog("RTSP trigger $method skipped: closed"); return false }
+        Thread({
+            try {
+                request(output, "SET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0",
+                    listOf("Content-Type: text/parameters"), "wfd_trigger_method: $method\r\n", "TRIGGER_$method")
+                onLog("RTSP trigger $method sent (background)")
+            } catch (e: Exception) {
+                onLog("RTSP trigger $method FAILED: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }, "AionLink-rtsp-trigger").apply { isDaemon = true; start() }
+        return true
+    }
+
     private fun run(listener: ServerSocket) {
         var reason = "CLOSED"
         try {
@@ -102,7 +128,7 @@ class WfdSource(
             socket.tcpNoDelay = true
             publish("SINK_CONNECTED")
             val input = BufferedInputStream(socket.getInputStream())
-            val output = socket.getOutputStream()
+            val output = socket.getOutputStream(); sinkOutput = output
             request(output, "OPTIONS * RTSP/1.0", listOf("Require: org.wfa.wfd1.0"), "", "M1")
             while (!closed) {
                 val message = read(input) ?: run { reason = "CLOSED_BY_SINK"; null } ?: break
@@ -111,6 +137,7 @@ class WfdSource(
         } catch (_: java.net.SocketTimeoutException) { reason = if (sink == null) "NO_SINK_30S" else "TIMEOUT" }
         catch (_: IOException) { reason = "IO_FAILURE" }
         catch (_: IllegalArgumentException) { reason = "INVALID_RTSP" }
+        catch (_: RuntimeException) { reason = "RUNTIME_FAILURE" } // guard: never crash (build 174)
         finally {
             if (!closed) { publish("STOPPED", reason); onStop(reason) }
             close()
@@ -159,6 +186,7 @@ class WfdSource(
             }
             "M5" -> publish(if (ok) "M5_OK" else "M5_REJECTED", "status=${message.status}")
             "KEEPALIVE" -> onLog("RTSP keepalive: status=${message.status}")
+            else -> if (label.startsWith("TRIGGER_")) onLog("RTSP trigger reply: $label status=${message.status}")
         }
     }
 
@@ -237,7 +265,7 @@ class WfdSource(
                     Thread.sleep(25000)
                     request(output, "GET_PARAMETER rtsp://localhost/wfd1.0 RTSP/1.0", listOf("Session: $sessionId"), "", "KEEPALIVE")
                 }
-            } catch (_: InterruptedException) { } catch (_: IOException) { }
+            } catch (_: InterruptedException) { } catch (_: Exception) { } // guard incl. NetworkOnMainThread
         }, "AionLink-rtsp-keepalive").apply { isDaemon = true; start() }
     }
 
@@ -296,8 +324,9 @@ class WfdSource(
         if (closed) return
         closed = true
         keepAlive?.interrupt()
-        try { rtpTcp?.close() } catch (_: IOException) { }
-        try { sink?.close() } catch (_: IOException) { }
-        try { server?.close() } catch (_: IOException) { }
+        sinkOutput = null
+        try { rtpTcp?.close() } catch (_: Exception) { }
+        try { sink?.close() } catch (_: Exception) { }
+        try { server?.close() } catch (_: Exception) { }
     }
 }

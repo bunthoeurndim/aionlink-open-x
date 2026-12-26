@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.174-research — 2026-12-26
+
+Crash fix: 4 reports NetworkOnMainThreadException in
+WfdSource.triggerPause from main Handler in
+ProjectionSession.onAuthenticated. Trigger PAUSE/PLAY/SETUP now
+dispatch to background thread, all failures guarded/logged, never
+crash. Family audit: RTSP run/keepalive/close, control heartbeat/
+close, RTP TCP + datagram senders guard RuntimeException too.
+Crash reports now include build versionName + versionCode.
+Phone/car proof pending.
+
 ## 0.42.0.173-research — 2026-12-26
 
 Music pill layout/style fix: bottom strip 118→198px and map rect
