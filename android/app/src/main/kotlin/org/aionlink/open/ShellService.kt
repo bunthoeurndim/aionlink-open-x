@@ -58,10 +58,6 @@ object ShellService {
         wifiConnected -> WorkflowPath.WIFI_START
         else -> WorkflowPath.ROAD_DEGRADED
     }
-    /** Detached shell command: nohup+background so adbd/stream death
-     * (wireless/Wi-Fi off) does not SIGHUP the shell process. */
-    fun detachedShellCommand(sourceDir:String, pkg:String): String =
-        "nohup sh -c 'CLASSPATH=" + sourceDir + " exec app_process /system/bin org.aionlink.open.ShellServiceMain " + pkg + "' >/dev/null 2>&1 & echo detached"
 
     /** Build 169 tcpip pin: binder dies on Wi-Fi disconnect AND
      * wireless-off (owner logs 168), so pin adbd TCP once per boot
@@ -388,12 +384,6 @@ object ShellService {
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
         "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
         "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
-    enum class WorkflowPath { SHELL_ON, LOOPBACK_RESTART, WIFI_START, DEGRADED_CONNECT }
-    fun workflowPath(shellOn: Boolean, wifiConnected: Boolean, pinned: Boolean): WorkflowPath = when {
-        shellOn -> WorkflowPath.SHELL_ON
-        pinned -> WorkflowPath.LOOPBACK_RESTART
-        wifiConnected -> WorkflowPath.WIFI_START
-        else -> WorkflowPath.DEGRADED_CONNECT }
     fun start(context: Context, onResult: (String) -> Unit) {
         suppressAutoRestart = false
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
@@ -422,8 +412,8 @@ object ShellService {
         if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
         val cmd = detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
         val pinned = pinnedPort(context)
+        log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
         if (pinned != 0) Thread { log("Shell watchdog exec via loopback=$pinned ok=" +
             ShellSpike.execLoopback(context, pinned, cmd)) }.apply { isDaemon = true }.start()
         else ShellSpike.exec(context, cmd)

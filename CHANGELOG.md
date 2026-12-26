@@ -11,15 +11,6 @@ write failure no longer holds Preview/start; shell grants
 WRITE_SECURE_SETTINGS on binder; wireless setup uses embedded shell
 not absent Shizuku. Workflow matrix unit tests. Phone/car proof pending.
 
-## 0.42.0.170-research — 2026-12-26
-
-Owner workflow: shell running with wireless+Wi-Fi, then both OFF,
-shell keeps running, car/Preview still work. Root cause 169: shell
-app_process was child of adbd stream, adbd death killed it; detached
-via nohup/setsid. Loopback watchdog: fresh ADB manager + 5 retries
-with cause logging (169 IOException:null). Pinned restart before Bank
-gate. Static/unit verified; phone/car proof pending.
-
 ## 0.42.0.169-research — 2026-12-26
 
 TCP pin route: shell binder dies on Wi-Fi disconnect AND wireless
