@@ -86,7 +86,7 @@ class EmulatorScreenshotTest {
                     web.evaluateJavascript(
                         "(function(){var b=document.querySelector('[data-home-theme=auto]');" +
                         "if(!b) return 'no-button|'+location.href+'|'+document.title;" +
-                        "b.click();return document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+NightMapTest.homeTheme()+'|'+location.href})()"
+                        "b.click();return document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+(window.NightMapTest?NightMapTest.homeTheme():'undefined')+'|'+location.href})()"
                     ) { result = it }
                 }
                 Thread.sleep(1000)

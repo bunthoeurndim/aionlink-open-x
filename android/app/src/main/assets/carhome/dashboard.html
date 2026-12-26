@@ -1281,6 +1281,7 @@ body.aa-theme.aa-focus-media #searchPill{right:1068px}
       <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
         <span class="nb-sender" id="nbSender"></span><br>
         <span class="nb-text" id="nbText"></span></span>
+      <button class="nb-open" id="nbOpen" type="button">Open</button>
       <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
     </div>
     <div class="dash rail-icons" id="dash">
@@ -7280,17 +7281,17 @@ body.aa-theme.aa-focus-media #searchPill{right:1068px}
     notifBannerCurrent=null;
     maybeShowNotifBanner();
   }
-  $('nbOpen').addEventListener('click', function(ev){
+  if($('nbOpen')) $('nbOpen').addEventListener('click', function(ev){
     ev.stopPropagation();
     var n=notifBannerCurrent; if(!n) return;
     hideNotifBanner();
     openNotifApp(n);
   });
-  $('nbX').addEventListener('click', function(ev){
+  if($('nbX')) $('nbX').addEventListener('click', function(ev){
     ev.stopPropagation();
     hideNotifBanner();
   });
-  $('notifBanner').addEventListener('click', function(){
+  if($('notifBanner')) $('notifBanner').addEventListener('click', function(){
     var n=notifBannerCurrent; if(!n) return;
     hideNotifBanner();
     openNotifApp(n);

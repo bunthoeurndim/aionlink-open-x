@@ -1,5 +1,6 @@
 package org.aionlink.open
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
 class AndroidAutoThemeTest {
@@ -17,5 +18,15 @@ class AndroidAutoThemeTest {
     assertTrue(s.contains("homeTheme||'nightmap'"))
     assertTrue(s.contains("body.aa-theme #mediaPill"))
     assertTrue(s.contains("aa-focus-media"))
+  }
+  // Build 180 regression: missing #nbOpen crashed dashboard JS at
+  // addEventListener, killing Settings/theme wiring after it.
+  @Test fun everyListenerTargetExists() {
+    val s = dash()
+    val ids = Regex("id=\"([^\"]+)\"").findAll(s).map { it.groupValues[1] }.toSet()
+    val missing = Regex("\\$\\('([A-Za-z0-9_-]+)'\\)\\.addEventListener")
+      .findAll(s).map { it.groupValues[1] }.filter { it !in ids }.toList()
+    assertEquals(emptyList<String>(), missing)
+    assertTrue(s.contains("id=\"nbOpen\""))
   }
 }

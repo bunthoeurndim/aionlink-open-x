@@ -10,7 +10,10 @@ call updated so emulator screenshot tests compile; loopback
 cleartext allowed (127.0.0.1 only) — emulator showed dashboard
 blocked ERR_CLEARTEXT_NOT_PERMITTED. Emulator
 screenshots landscape/portrait checked before delivery; phone/car
-proof pending.
+proof pending. Restored missing notification Open button (#nbOpen)
+whose absence crashed dashboard JS and killed theme/settings
+wiring; banner listeners null-guarded; regression test asserts
+every addEventListener target exists.
 
 ## 0.42.0.179-research — 2026-12-26
 
