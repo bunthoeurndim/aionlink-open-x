@@ -128,9 +128,14 @@ object ShellSpike {
         return ok
     }
 
+    fun failureDetail(e: Throwable): String {
+        val chain=generateSequence(e){it.cause}.take(4).joinToString(" <- "){ "${it.javaClass.name}: ${it.message}" }
+        val top=e.stackTrace.firstOrNull()?.let{" at ${it.className}.${it.methodName}:${it.lineNumber}"} ?: ""
+        return chain+top
+    }
     private fun noteFailure(e: Exception) {
         adbConnected = false
-        val msg = "${e.javaClass.simpleName}: ${e.message}"
+        val msg = failureDetail(e)
         authFailed = msg.contains("auth", true) || msg.contains("pair", true) ||
             msg.contains("unauthorized", true) || msg.contains("certificate", true)
         lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
@@ -156,15 +161,29 @@ object ShellSpike {
     /** Build 169: exec via pinned loopback TCP port, no mDNS/Wi-Fi. */
     fun execLoopback(context: Context, port: Int, command: String): Boolean {
         activeExecs.incrementAndGet()
-        return try {
-            val m = manager(context)
-            try { m.disconnect() } catch (_: Exception) {}
-            val ok = m.connect("127.0.0.1", port)
-            adbConnected = ok; lastExecDetail = "adb loopback 127.0.0.1:$port connect=$ok"
-            ShellService.log("Shell watchdog $lastExecDetail")
-            if (!ok) false else { m.openStream("shell:$command"); authFailed = false; true }
-        } catch (e: Exception) { noteFailure(e); false }
-        finally { activeExecs.decrementAndGet() }
+        try {
+            // Build 170: legacy TCP auth uses RSA key (TLS pairing cert
+            // is separate); stale manager state after adbd restart gave
+            // IOException:null in 169. Fresh manager + retries each time.
+            for (attempt in 1..5) {
+                try {
+                    synchronized(this) { try { manager?.disconnect() } catch (_: Exception) {}; manager = null }
+                    val m = manager(context)
+                    val ok = m.connect("127.0.0.1", port)
+                    adbConnected = ok
+                    lastExecDetail = "adb loopback 127.0.0.1:$port attempt=$attempt connect=$ok"
+                    ShellService.log("Shell watchdog $lastExecDetail")
+                    if (ok) { m.openStream("shell:$command"); authFailed = false; return true }
+                } catch (e: Exception) {
+                    val cause = generateSequence(e as Throwable) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}:${it.message}" }
+                    lastExecDetail = "adb loopback attempt=$attempt FAILED $cause"
+                    ShellService.log("Shell watchdog $lastExecDetail")
+                    synchronized(this) { manager = null }
+                }
+                if (attempt < 5) Thread.sleep(2000L * attempt)
+            }
+            return false
+        } finally { activeExecs.decrementAndGet() }
     }
 
     /** Run command, return output (null on failure). Blocking. */

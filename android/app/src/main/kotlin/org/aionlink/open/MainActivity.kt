@@ -1902,11 +1902,16 @@ class MainActivity : ComponentActivity() {
                 } else if (BankMode.canWrite(context)) {
                     if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.") }
                 } else {
-                    ShizukuAudio.prepareBankMode(context) { result ->
-                        if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                            bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.")
-                        } else model.event("Wireless debugging setup failed: $result")
-                    }
+                    // Embedded shell first (Shizuku may be absent: binder haven't been received)
+                    val svc = ShellService.service
+                    if (svc != null) {
+                        Thread { val r=try{svc.prepareBankMode(context.packageName)}catch(e:Exception){"${e.javaClass.simpleName}: ${e.message}"}
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
+                                    bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.")
+                                } else model.event("Wireless debugging setup: $r / ${BankMode.lastSetDetail} — start shell on Wi-Fi once, then retry")
+                            } }.apply{isDaemon=true}.start()
+                    } else model.event("Wireless debugging setup: start shell on Wi-Fi once first (it grants the setting), then retry")
                 }
             }, modifier = Modifier.fillMaxWidth()) {
                 Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stays)" else "Wireless debugging: ON") +

@@ -48,6 +48,20 @@ object ShellService {
     @Volatile var lastConnectedWifi: Boolean = false
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
+    enum class WorkflowPath { SHELL_ON, LOOPBACK_RESTART, WIFI_START, ROAD_DEGRADED }
+    /** Build170 owner workflow matrix: shell-on always wins; pinned
+     * loopback next; real Wi-Fi start next; else connect degraded.
+     * Entry (preview/car/auto/manual), wireless and Bank never hold. */
+    fun workflowPath(shellOn:Boolean, wifiConnected:Boolean, pinned:Boolean): WorkflowPath = when {
+        shellOn -> WorkflowPath.SHELL_ON
+        pinned -> WorkflowPath.LOOPBACK_RESTART
+        wifiConnected -> WorkflowPath.WIFI_START
+        else -> WorkflowPath.ROAD_DEGRADED
+    }
+    /** Detached shell command: nohup+background so adbd/stream death
+     * (wireless/Wi-Fi off) does not SIGHUP the shell process. */
+    fun detachedShellCommand(sourceDir:String, pkg:String): String =
+        "nohup sh -c 'CLASSPATH=" + sourceDir + " exec app_process /system/bin org.aionlink.open.ShellServiceMain " + pkg + "' >/dev/null 2>&1 & echo detached"
 
     /** Build 169 tcpip pin: binder dies on Wi-Fi disconnect AND
      * wireless-off (owner logs 168), so pin adbd TCP once per boot
@@ -331,6 +345,8 @@ object ShellService {
         if (isRunning()) {
             if (!BankMode.isOn(context)) { BankMode.set(context, true, shellRunning = true); log("Shell ensureReady ($source): shell running, wireless debugging turned OFF (ABA-safe)") }
             log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
+        if (pinnedPort(context) != 0) { onStep("Shell watchdog: restarting via pinned loopback port…")
+            start(context) { onResult("$it ($source)") }; return }
         if (BankMode.isOn(context)) {
             // Shell dead here (running returned above): wireless ON to start it.
             onStep("Waiting: turning Bank mode OFF (wireless debugging on to start shell)…")
@@ -338,8 +354,6 @@ object ShellService {
                 onResult("Bank mode is ON and could not be turned off.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return
             }
         }
-        if (pinnedPort(context) != 0) { onStep("Shell watchdog: restarting via pinned loopback port…")
-            start(context) { onResult("$it ($source)") }; return }
         // Build 160 fast exact blocker: no Wi-Fi connection = adbd
         // cannot advertise (hotspot proven blocked). Preview/phone
         // screens fail fast; car connect proceeds to P2P road route.
@@ -367,6 +381,19 @@ object ShellService {
         }
     }
 
+    /** Build 170 owner workflow: shell must survive wireless+Wi-Fi
+     * OFF. Root cause 169: app_process was child of adbd shell stream;
+     * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
+     * setsid+redirect so shell process outlives adbd entirely. */
+    fun detachedShellCommand(sourceDir: String, pkg: String): String =
+        "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
+        "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
+    enum class WorkflowPath { SHELL_ON, LOOPBACK_RESTART, WIFI_START, DEGRADED_CONNECT }
+    fun workflowPath(shellOn: Boolean, wifiConnected: Boolean, pinned: Boolean): WorkflowPath = when {
+        shellOn -> WorkflowPath.SHELL_ON
+        pinned -> WorkflowPath.LOOPBACK_RESTART
+        wifiConnected -> WorkflowPath.WIFI_START
+        else -> WorkflowPath.DEGRADED_CONNECT }
     fun start(context: Context, onResult: (String) -> Unit) {
         suppressAutoRestart = false
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
@@ -394,8 +421,8 @@ object ShellService {
     private fun startInner(context: Context, onResult: (String) -> Unit) {
         if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
-        val cmd = "CLASSPATH=" + context.applicationInfo.sourceDir +
-            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName
+        val cmd = detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)
+        log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
         val pinned = pinnedPort(context)
         if (pinned != 0) Thread { log("Shell watchdog exec via loopback=$pinned ok=" +
             ShellSpike.execLoopback(context, pinned, cmd)) }.apply { isDaemon = true }.start()
@@ -467,6 +494,7 @@ class ShellBinderReceiver : BroadcastReceiver() {
             } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
         }, 0) } catch (_: Exception) {}
         ShellService.status = "Shell service: binder received"
+        Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
         ShellService.log("Shell binder received: running shell protected")
         if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
         else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")

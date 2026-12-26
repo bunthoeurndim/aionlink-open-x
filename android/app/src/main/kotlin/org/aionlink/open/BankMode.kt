@@ -12,6 +12,7 @@ import android.provider.Settings
  * Wireless ON only to start a dead shell. Only reboot kills shell.
  */
 object BankMode {
+    @Volatile var lastSetDetail: String = "not tried"
     fun canWrite(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
             PackageManager.PERMISSION_GRANTED
@@ -25,7 +26,7 @@ object BankMode {
     fun shouldEnableWireless(on: Boolean, shellRunning: Boolean): Boolean = !on && !shellRunning
 
     fun set(context: Context, on: Boolean, shellRunning: Boolean = false): Boolean {
-        if (!canWrite(context)) return false
+        if (!canWrite(context)) { lastSetDetail="WRITE_SECURE_SETTINGS not granted (fresh install; shell grants it on start)"; return false }
         val r = context.contentResolver
         return try {
             Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0) // USB stays OFF
@@ -37,8 +38,10 @@ object BankMode {
                 // wireless stays OFF, shell is never stopped.
                 Settings.Global.putInt(r, "adb_wifi_enabled", 0)
             }
-            isOn(context) == !shouldEnableWireless(on, shellRunning)
-        } catch (_: Exception) { false }
+            val ok=isOn(context) == !shouldEnableWireless(on, shellRunning)
+            lastSetDetail=if(ok) "ok wireless=${if(isOn(context)) "OFF" else "ON"}" else "write reverted by Android (no Wi-Fi STA?) wireless=${if(isOn(context)) "OFF" else "ON"}"
+            ok
+        } catch (e: Exception) { lastSetDetail="${e.javaClass.simpleName}: ${e.message}"; false }
     }
 
     private fun prefs(context: Context) =
