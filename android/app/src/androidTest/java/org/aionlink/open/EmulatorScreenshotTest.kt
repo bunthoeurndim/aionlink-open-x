@@ -141,9 +141,13 @@ class EmulatorScreenshotTest {
             assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))
             val w0 = width(scenario)
             js(scenario, "document.getElementById('pillTitle').click();'clicked'")
-            Thread.sleep(160); val wMid = width(scenario); shotFast("aa-anim-media-mid-landscape")
+            Thread.sleep(300); shotFast("aa-anim-media-mid-landscape")
             Thread.sleep(900); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
-            assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd", wEnd > w0 + 40 && wMid > w0 + 5 && wMid < wEnd - 5)
+            // In-page rAF samples: bridge/screenshot latency cannot miss mid.
+            val samples = js(scenario, "(window.__aaSamples||[]).join(',')").trim('"')
+            val widths = samples.split(",").mapNotNull { it.substringAfter(":").toDoubleOrNull() }
+            val wMid = widths.firstOrNull { it > w0 + 5 && it < wEnd - 5 } ?: -1.0
+            assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd samples=$samples", wEnd > w0 + 40 && wMid > 0)
             // Tap again -> full Media page
             js(scenario, "document.getElementById('pillTitle').click();'clicked'"); Thread.sleep(900)
             val full = js(scenario, "String(!document.getElementById('mediaScreen').hidden)")

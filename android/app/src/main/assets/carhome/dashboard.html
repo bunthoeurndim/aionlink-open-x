@@ -4332,14 +4332,25 @@ body.aa-theme #mediaPill{transition:width .65s cubic-bezier(.22,1,.36,1),height 
     var from=portrait?r.height/scale:r.width/scale;
     var base=portrait?(parent.clientHeight||innerHeight):(parent.clientWidth||innerWidth);
     var to=base*toPct/100;
+    /* rAF width proof: sampled in-page every frame, so emulator/test
+       bridge latency cannot miss the mid-animation width. */
+    window.__aaSamples=[]; var t0=performance.now();
+    (function sample(){ var rr=pill.getBoundingClientRect();
+      window.__aaSamples.push(Math.round(performance.now()-t0)+':'+Math.round(portrait?rr.height:rr.width));
+      if(performance.now()-t0<800) requestAnimationFrame(sample); })();
     if(pill.animate){ var a=pill.animate(portrait?[{height:from+'px'},{height:to+'px'}]:[{width:from+'px'},{width:to+'px'}],{duration:650,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'}); a.onfinish=function(){a.cancel()}; }
+  }
+  /* Single focus path: ANY focus change animates first, then class. */
+  function aaSetFocus(mode){
+    var portrait=document.body.classList.contains('aa-portrait');
+    aaAnimatePill(mode==='media'?(portrait?62:53):(portrait?26:22));
+    document.body.classList.toggle('aa-focus-media', mode==='media');
+    document.body.classList.toggle('aa-focus-map', mode==='map');
   }
   $('mediaPill').addEventListener('click', function(ev){
     if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
        && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){
-      aaAnimatePill(document.body.classList.contains('aa-portrait')?62:53);
-      document.body.classList.add('aa-focus-media');
-      document.body.classList.remove('aa-focus-map');
+      aaSetFocus('media');
       return;
     }
     if(streamSt) onRailTap('radio', 'Radio & Podcasts');
@@ -4354,9 +4365,7 @@ body.aa-theme #mediaPill{transition:width .65s cubic-bezier(.22,1,.36,1),height 
     if(homeTheme!=='auto') return;
     if(ev.target.closest && ev.target.closest('button,input,select,textarea,a')) return;
     if(aaMapDown && Math.hypot(ev.clientX-aaMapDown[0], ev.clientY-aaMapDown[1])>14) return;
-    aaAnimatePill(document.body.classList.contains('aa-portrait')?26:22);
-    document.body.classList.add('aa-focus-map');
-    document.body.classList.remove('aa-focus-media');
+    aaSetFocus('map');
   });
   /* artCache MUST be assigned before the first renderMediaFromBridge()
      call below: renderMediaScreen -> bigArtFor -> artState reads it. */
