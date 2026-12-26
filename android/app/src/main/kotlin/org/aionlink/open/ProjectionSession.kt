@@ -321,7 +321,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         savedVolumes = saved
         savings.saveMutedVolumes(saved)
         mutablePhoneMuted.value = true
-        mutedStreams.forEach { audio.setStreamVolume(it, 0, 0) }
+        mutedStreams.forEach { try { audio.setStreamVolume(it, 0, 0) } catch (e: SecurityException) { event("Phone mute skipped stream=$it: ${e.message}") } }
         event("Phone muted completely for the car session (media/notification/ring/system; restored when it ends)")
     }
 
@@ -331,7 +331,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         savings.clearSavedMutedVolumes()
         mutablePhoneMuted.value = false
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        saved.forEach { (stream, level) -> audio.setStreamVolume(stream, level, 0) }
+        saved.forEach { (stream, level) -> try { audio.setStreamVolume(stream, level, 0) } catch (e: SecurityException) { event("Phone volume restore skipped stream=$stream: ${e.message}") } }
         event("Phone volumes restored")
     }
 

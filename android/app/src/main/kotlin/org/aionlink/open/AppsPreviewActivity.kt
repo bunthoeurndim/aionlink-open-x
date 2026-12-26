@@ -32,7 +32,7 @@ import androidx.core.content.ContextCompat
  * exits. Android back still finishes the preview too.
  */
 class AppsPreviewActivity : ComponentActivity() {
-    private var shellDialog: android.app.AlertDialog? = null
+    private var shellBanner: TextView? = null
     private var webView: WebView? = null
     private var bridge: DashboardBridge? = null
     private var homeOverlay: TextView? = null
@@ -74,36 +74,27 @@ class AppsPreviewActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Build 148: Preview = Connect car, no car. Same pre-connect
-        // shell check/start sequence (setup popup + Developer options
-        // button when needed); only BLE/P2P/video-to-car are skipped.
-        MiniAppLog.add("preview open shell=${ShellService.service != null} bank=${BankMode.isOn(this)}")
-        // Build 151: gate — waiting screen until shell/sound ready,
-        // dashboard only after (same rule as car connect).
-        val waiting = TextView(this).apply {
-            text = "Waiting: shell + sound ready before Preview…"
-            setTextColor(0xFFFFFFFF.toInt()); textSize = 20f
-            gravity = android.view.Gravity.CENTER
-            setBackgroundColor(0xFF0B0F14.toInt())
-        }
-        setContentView(waiting)
-        ShellService.ensureReady(this, "preview",
-            onStep = { step -> runOnUiThread { waiting.text = step } }) { msg ->
-            MiniAppLog.add("preview shell: $msg")
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (ShellService.service == null) {
-                    waiting.text = "Shell not ready — Preview held.\n\n$msg"
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Shell setup needed")
-                        .setMessage(msg)
-                        .setPositiveButton("Open Developer options") { _, _ ->
-                            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-                            catch (_: Exception) { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
-                        }
-                        .setNegativeButton("Close Preview") { _, _ -> finish() }
-                        .create().also { shellDialog = it; if (!isFinishing && !isDestroyed) it.show() }
-                } else initPreview()
+        // Build 168: Preview opens anyway, shell on or off. Shell is
+        // checked first; off = degraded dashboard + plain banner (no
+        // modal, no Wi-Fi blocker/hold), shell start in parallel only
+        // on real Wi-Fi.
+        val shellOn = ShellService.isRunning()
+        MiniAppLog.add("preview open shellOn=$shellOn bank=${BankMode.isOn(this)} path=${if (shellOn) "shell-on" else "degraded"}")
+        initPreview()
+        if (!shellOn) {
+            val ws = ShellService.wifiState(this)
+            if (ws == ShellService.WifiState.CONNECTED) {
+                shellBanner?.text = "Shell OFF — starting in background…"
+                ShellService.ensureReady(this, "preview") { msg ->
+                    MiniAppLog.add("preview shell parallel: $msg")
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (ShellService.isRunning()) shellBanner?.visibility = View.GONE
+                        else shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
+                    }
+                }
+            } else {
+                MiniAppLog.add("preview shell parallel skipped: wifi=$ws (no real Wi-Fi)")
             }
         }
     }
@@ -379,6 +370,14 @@ class AppsPreviewActivity : ComponentActivity() {
             setOnClickListener { closeMiniApp() }
         }.also { root.addView(it) }
         AppsWebView.loadDashboard(web)
+        shellBanner = TextView(this).apply {
+            text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(0xCC8A5A00.toInt())
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+            visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
+        }.also { root.addView(it) }
         setContentView(root)
         // Build 87: no phone status icons over the preview.
         androidx.core.view.WindowCompat.getInsetsController(window, root)
@@ -496,7 +495,6 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        try { shellDialog?.dismiss() } catch (_: Exception) { }; shellDialog = null
         miniAppHost?.close(); miniAppHost = null
         miniViews.values.forEach { it.destroy() }
         miniView?.destroy()

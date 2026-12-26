@@ -1,5 +1,9 @@
 # Changes
 
+## 0.42.0.168-research — 2026-12-26
+
+Preview opens anyway, shell on or off: shell checked first, off = degraded dashboard with plain status banner (no modal, no Wi-Fi blocker/hold), shell starts in parallel only on real Wi-Fi. Start shell/checklist audited same no-hold family (checklist rows already non-blocking). Crash fix: SecurityException (Do Not Disturb) guarded on every phone volume mute/restore stream. Phone-only proof: Preview Wi-Fi disconnected shell on/off, DND volume restore.
+
 ## 0.42.0.167-research — 2026-12-25
 
 Fresh-install pairing fix: Pair button and checklist Pair shell now open an in-app dialog with clear steps and a 6-digit PIN field — notification reply is optional backup only (fresh installs often deny notifications, so PIN entry never appeared). Pairing discovery starts without jumping to Settings; Open Developer options button inside dialog; submit validates code/port with plain errors; success starts shell automatically. Notification permission requested on pair open but not required. Phone-only proof: fresh install pair flow, wrong/expired code message, shell starts after pair.

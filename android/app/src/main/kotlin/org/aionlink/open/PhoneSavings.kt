@@ -78,14 +78,14 @@ class PhoneSavings(private val context: Context, private val event: (String) -> 
                     val stream = parts.getOrNull(0)?.toIntOrNull()
                     val level = parts.getOrNull(1)?.toIntOrNull()
                     if (stream != null && level != null) {
-                        audio.setStreamVolume(stream, level, 0); restored = true
+                        try { audio.setStreamVolume(stream, level, 0); restored = true } catch (_: SecurityException) { }
                     }
                 }
                 preferences.edit().remove(KEY_SAVED_MUTED_VOLUMES).apply()
             }
             if (preferences.contains(KEY_SAVED_MUSIC_VOLUME)) {
                 val saved = preferences.getInt(KEY_SAVED_MUSIC_VOLUME, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
-                audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, saved, 0)
+                try { audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, saved, 0) } catch (_: SecurityException) { }
                 preferences.edit().remove(KEY_SAVED_MUSIC_VOLUME).apply()
                 restored = true
             }
