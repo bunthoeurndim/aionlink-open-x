@@ -120,7 +120,7 @@ class EmulatorScreenshotTest {
             if (web == null) { out = "no-webview"; return@onActivity }
             web.evaluateJavascript(script) { out = it ?: "" }
         }
-        Thread.sleep(350); return out
+        Thread.sleep(60); return out
     }
     private fun width(scenario: ActivityScenario<Activity>): Double =
         js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
@@ -136,9 +136,11 @@ class EmulatorScreenshotTest {
                 if (theme.contains("aa-theme")) break; Thread.sleep(700) }
             assertTrue("theme $theme", theme.contains("aa-theme"))
             Thread.sleep(900); shotFast("aa-anim-split-landscape")
+            val ctl = js(scenario, "['pillShuffle','pillLike','pillPrev','pillPlay','pillNext','pillRepeat'].map(function(id){var e=document.getElementById(id);var r=e.getBoundingClientRect();return id+':'+Math.round(r.width)+'x'+Math.round(r.height)+':'+(r.right<=innerWidth+2)}).join(',')")
+            assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))
             val w0 = width(scenario)
             js(scenario, "document.getElementById('pillTitle').click();'clicked'")
-            Thread.sleep(220); val wMid = width(scenario); shotFast("aa-anim-media-mid-landscape")
+            Thread.sleep(160); val wMid = width(scenario); shotFast("aa-anim-media-mid-landscape")
             Thread.sleep(900); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
             assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd", wEnd > w0 + 40 && wMid > w0 + 5 && wMid < wEnd - 5)
             // Tap again -> full Media page
