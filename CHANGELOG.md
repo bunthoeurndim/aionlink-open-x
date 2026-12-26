@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.173-research — 2026-12-26
+
+Music pill layout/style fix: bottom strip 118→198px and map rect
+shrinks to match (strip below map, never over route); pill 174px,
+big centred title/artist, album-art bg, route top-left, green
+progress dot/times, spaced SVG like/prev/play/next/shuffle.
+Root progress/art stuck: stale gArt/gFrom refs threw every second;
+now direct media position/duration with live extrapolation + art.
+Google/OSM parity controls. Phone/car proof pending.
+
 ## 0.42.0.172-research — 2026-12-26
 
 Google home music pill redesigned like owner screenshot: rounded pill,
