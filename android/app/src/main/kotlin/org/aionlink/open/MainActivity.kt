@@ -611,7 +611,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             }
             event("Connect check shell first: shellOn=$shell path=$path wifi=$ws bankOn=$bank; " + if (shell) "proceed immediately, no wifi/other checks" else "connect car anyway, shell start parallel, sound fallback")
             mutableConnectionNotice.value = if (shell) "Connecting car (shell ready)…"
-                else "Road mode: connecting car directly…"
+                else "Shell connecting… please wait"
             if (shell) {
                 // ABA-safe: wireless OFF, never turn it on for a running shell.
                 ShellService.ensureReadyAndVerify(getApplication(), "connect") { event("Pre-connect shell: $it") }
@@ -619,10 +619,27 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 // Build176 owner: manual/auto car connect first ensures
                 // shell + wireless debugging connecting, before/with car.
                 // Loopback pin needs no Wi-Fi prerequisite.
-                ShellService.ensureReadyAndVerify(getApplication(), "connect-background") { event("Background shell: $it") }
+                ShellService.ensureReadyAndVerify(getApplication(), "connect-background") {
+                    event("Background shell: $it")
+                    mutableConnectionNotice.value = if (ShellService.isRunning()) "Shell ready — connecting car…" else "Shell OFF — connecting car, sound fallback"
+                }
             }
         }
-        prepareConnectionInternal(peerId, readOnly, skipQuick)
+        val holdForShell = !readOnly && projection.quality.mode() != ProjectionMode.LITE &&
+            !ShellService.isRunning() &&
+            (ShellService.pinnedPort(getApplication()) != 0 || !ShellService.noNetworkBlocker(ShellService.wifiState(getApplication())))
+        if (holdForShell) {
+            event("Connect hold: shell connecting, dashboard held until ready/timeout")
+            val started = android.os.SystemClock.elapsedRealtime()
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            fun poll() {
+                if (ShellService.isRunning() || android.os.SystemClock.elapsedRealtime() - started > 20000) {
+                    event("Connect hold released shell=${ShellService.isRunning()}")
+                    prepareConnectionInternal(peerId, readOnly, skipQuick)
+                } else handler.postDelayed({ poll() }, 500)
+            }
+            poll()
+        } else prepareConnectionInternal(peerId, readOnly, skipQuick)
     }
     private fun prepareConnectionInternal(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
         event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
@@ -1616,7 +1633,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     val streaming = videoStream.stage == "STREAMING"
-    val connecting = !streaming && (negotiation.busy || network.busy || pendingConnect != null || videoStream.stage == "STARTING" ||
+    val connecting = !streaming && (connectionNotice.startsWith("Shell connecting") || negotiation.busy || network.busy || pendingConnect != null || videoStream.stage == "STARTING" ||
         state in setOf(ConnectionState.CONNECTING, ConnectionState.PAIRING, ConnectionState.NEGOTIATING,
             ConnectionState.AUTHENTICATING, ConnectionState.SESSION_ESTABLISHED, ConnectionState.PROJECTION_ACTIVE))
     val status = when {

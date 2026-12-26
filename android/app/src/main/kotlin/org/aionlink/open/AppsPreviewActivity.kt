@@ -14,6 +14,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -33,6 +35,7 @@ import androidx.core.content.ContextCompat
  */
 class AppsPreviewActivity : ComponentActivity() {
     private var shellBanner: TextView? = null
+    private var shellLoading: LinearLayout? = null
     private var webView: WebView? = null
     private var bridge: DashboardBridge? = null
     private var homeOverlay: TextView? = null
@@ -85,19 +88,28 @@ class AppsPreviewActivity : ComponentActivity() {
         // Shell spike click), any Wi-Fi state; loopback pin needs no
         // Wi-Fi. When shell arrives after degraded open, refresh the
         // dashboard so mini-apps become available without reopening.
-        shellBanner?.visibility = if (shellOn) View.GONE else View.VISIBLE
-        if (!shellOn) shellBanner?.text = "Shell connecting…"
+        shellBanner?.visibility = View.GONE
+        shellLoading?.visibility = if (shellOn) View.GONE else View.VISIBLE
+        if (!shellOn) android.os.Handler(mainLooper).postDelayed({
+            if (!isFinishing && !isDestroyed && !ShellService.isRunning()) {
+                shellLoading?.visibility = View.GONE
+                shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
+                shellBanner?.visibility = View.VISIBLE
+                MiniAppLog.add("preview shell loading timeout: opening degraded")
+            }
+        }, 20000)
         ShellService.ensureReadyAndVerify(this, "preview") { msg ->
             MiniAppLog.add("preview shell auto: $msg")
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                shellLoading?.visibility = View.GONE
                 if (ShellService.isRunning()) {
                     shellBanner?.visibility = View.GONE
                     if (!shellOn && miniAppSurface?.visibility != View.VISIBLE) {
                         MiniAppLog.add("preview shell arrived: refreshing dashboard for mini-apps")
                         webView?.reload()
                     }
-                } else shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
+                } else { shellBanner?.visibility = View.VISIBLE; shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi." }
             }
         }
     }
@@ -379,6 +391,21 @@ class AppsPreviewActivity : ComponentActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setBackgroundColor(0xCC8A5A00.toInt())
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+            visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
+        }.also { root.addView(it) }
+        shellLoading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setBackgroundColor(0xF20B0F14.toInt()); isClickable = true
+            addView(ProgressBar(this@AppsPreviewActivity))
+            addView(TextView(this@AppsPreviewActivity).apply {
+                text = "Shell connecting… please wait"; textSize = 22f; setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(8))
+            })
+            addView(TextView(this@AppsPreviewActivity).apply {
+                text = "Dashboard opens when shell is ready"; textSize = 15f; setTextColor(0xFFB7C0D2.toInt())
+                gravity = Gravity.CENTER
+            })
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
         }.also { root.addView(it) }
         setContentView(root)

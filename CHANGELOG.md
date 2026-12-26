@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.178-research — 2026-12-26
+
+Shell loading: Preview full-screen spinner "Shell connecting…
+please wait", dashboard held until shell ready or 20s timeout
+then degraded banner. Car manual/auto connect same notice +
+progress, connect held until shell ready/timeout. Phone/car
+proof pending.
+
 ## 0.42.0.177-research — 2026-12-26
 
 Preview auto shell: Preview always auto-connects and verifies
