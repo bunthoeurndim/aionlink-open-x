@@ -6,7 +6,9 @@ Android Auto theme fix: choosing Home theme applies immediately
 and returns Home (179 only restyled the media pill, hidden under
 Google-home and covered by Settings, so nothing appeared to
 happen); theme logged in diagnostics; CarModeDisplayTest touch
-call updated so emulator screenshot tests compile. Emulator
+call updated so emulator screenshot tests compile; loopback
+cleartext allowed (127.0.0.1 only) — emulator showed dashboard
+blocked ERR_CLEARTEXT_NOT_PERMITTED. Emulator
 screenshots landscape/portrait checked before delivery; phone/car
 proof pending.
 

@@ -68,21 +68,30 @@ class EmulatorScreenshotTest {
         val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<Activity>(intent).use { scenario ->
-            Thread.sleep(4000)
             var result = ""
-            scenario.onActivity { act ->
-                fun findWeb(v: android.view.View): android.webkit.WebView? {
-                    if (v is android.webkit.WebView) return v
-                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findWeb(v.getChildAt(i))?.let { return it }
-                    return null
+            // Poll: dashboard may load slowly / behind location dialog.
+            // Pick the dashboard WebView by URL (GNav/YouTube also exist).
+            for (attempt in 1..20) {
+                device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
+                scenario.onActivity { act ->
+                    val webs = mutableListOf<android.webkit.WebView>()
+                    fun collect(v: android.view.View) {
+                        if (v is android.webkit.WebView) webs.add(v)
+                        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+                    }
+                    collect(act.window.decorView)
+                    val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
+                        ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+                    if (web == null) { result = "no-dashboard-webview urls=" + webs.map { it.url }; return@onActivity }
+                    web.evaluateJavascript(
+                        "(function(){var b=document.querySelector('[data-home-theme=auto]');" +
+                        "if(!b) return 'no-button|'+location.href+'|'+document.title;" +
+                        "b.click();return document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+NightMapTest.homeTheme()+'|'+location.href})()"
+                    ) { result = it }
                 }
-                val web = findWeb(act.window.decorView) ?: error("no WebView")
-                web.evaluateJavascript(
-                    "document.querySelector('[data-home-theme=auto]').click();" +
-                    "document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+NightMapTest.homeTheme()"
-                ) { result = it }
+                Thread.sleep(1000)
+                if (result.contains("aa-theme")) break
             }
-            Thread.sleep(1500)
             assertTrue("theme result=$result", result.contains("aa-theme") && result.contains("auto"))
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             shot("android-auto-landscape")
