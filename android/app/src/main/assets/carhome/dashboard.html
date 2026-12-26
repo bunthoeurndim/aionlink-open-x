@@ -1224,6 +1224,22 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 .kb-key.space{ flex:4.5; font-size:25px; color:var(--mut); }
 .kb-key.go{ flex:2.1; background:var(--grn); color:var(--on-accent); font-size:29px; font-weight:800; }
 .kb-key.on{ background:var(--grn); color:var(--on-accent); }
+
+/* Android Auto theme (branch feature/android-auto-theme): split map/media,
+   tap media to focus (animated resize), tap again = full Media page.
+   Reuses existing rail/media/settings bridges; Night Map is default. */
+body.aa-theme .rail{background:var(--ovl);border-color:var(--line)}
+body.aa-theme #mediaPill{left:auto;right:24px;top:120px;bottom:24px;width:600px;border-radius:36px;transition:width .65s cubic-bezier(.22,1,.36,1);flex-direction:column;justify-content:center}
+body.aa-theme.aa-focus-media #mediaPill{width:1020px}
+body.aa-theme.aa-focus-map #mediaPill{width:420px}
+body.aa-theme #searchPill{min-width:420px;transition:min-width .65s}
+body.aa-theme.aa-focus-media #searchPill{min-width:340px}
+body.aa-theme .mp-top{flex-direction:column;align-items:center;text-align:center;gap:18px}
+body.aa-theme .art-rect{width:300px;height:300px;border-radius:28px}
+body.aa-theme.aa-focus-map .art-rect{width:180px;height:180px}
+body.aa-theme .mp-controls{justify-content:center}
+body.aa-theme #gHomeStrip{display:none!important}
+@media (prefers-reduced-motion:reduce){body.aa-theme #mediaPill{transition:none}}
 </style>
 </head>
 <body>
@@ -1907,6 +1923,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               </span>
             </div>
             <div class="set-card">
+              <span><span class="t">Home theme</span><span class="s">Night Map is the default; Android Auto splits map and media side by side</span></span>
+              <span class="seg" role="group" aria-label="Home theme">
+                <button class="seg-btn on" id="setThemeNight" type="button" data-home-theme="nightmap" aria-pressed="true">Night Map</button>
+                <button class="seg-btn" id="setThemeAuto" type="button" data-home-theme="auto" aria-pressed="false">Android Auto</button>
+              </span>
+            </div>
+            <div class="set-card">
               <span><span class="t">Left menu style</span><span class="s">How the left rail shows screens — icons only saves map space</span></span>
               <span class="seg" role="group" aria-label="Left menu style">
                 <button class="seg-btn on" id="setRailIcons" type="button" aria-pressed="true">Icons only</button>
@@ -2071,6 +2094,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       accent:(typeof accent==='string' && accent)? accent : (ps.accent||'green'),
       displayMode:(typeof displayMode==='string' && displayMode)? displayMode : (ps.displayMode||'dark'),
       railMode:(typeof railMode==='string' && railMode)? railMode : (ps.railMode||'icons'),
+      homeTheme:(typeof homeTheme==='string' && homeTheme)? homeTheme : (ps.homeTheme||'nightmap'),
       fitMode:(typeof fitMode==='string' && fitMode)? fitMode : (ps.fitMode||'fit'),
       menuOrder:(typeof menuOrder!=='undefined' && menuOrder && menuOrder.length)
         ? menuOrder.slice() : (ps.menuOrder||null),
@@ -3508,6 +3532,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      handler re-applies the basemap mode after every style load, so a
      Road/Satellite/Both choice survives the switch. */
   var displayMode='dark', pendingMapTheme=false, currentMapStyle='dark', systemMedia=null;
+  var homeTheme='nightmap';
+  function setHomeTheme(mode){
+    homeTheme=(mode==='auto')?'auto':'nightmap';
+    document.body.classList.toggle('aa-theme', homeTheme==='auto');
+    if(homeTheme!=='auto') document.body.classList.remove('aa-focus-media','aa-focus-map');
+    syncSettingsUI(); saveSession();
+  }
   function effectiveTheme(){
     if(displayMode==='light') return 'light';
     if(displayMode==='system' && window.matchMedia)
@@ -3554,7 +3585,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     syncRouteColor();
     saveSession();
   }
-  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
+  setHomeTheme(savedSettings().homeTheme||'nightmap'); setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
   /* Language (build 68): the native bridge is the source of truth —
      English is the default (getLanguage() returns 'en' with no saved
      choice); Khmer only when explicitly picked, and the switch below
@@ -4267,7 +4298,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   /* Tapping the pill opens the screen that OWNS the current
      source: the Radio screen while a stream is loaded, the
      Media screen for the phone's music. */
-  $('mediaPill').addEventListener('click', function(){
+  $('mediaPill').addEventListener('click', function(ev){
+    if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
+       && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){
+      document.body.classList.add('aa-focus-media');
+      document.body.classList.remove('aa-focus-map');
+      return;
+    }
     if(streamSt) onRailTap('radio', 'Radio & Podcasts');
     else onRailTap('media', 'Media');
   });
@@ -7612,6 +7649,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-home-theme]'), function(b){
+      var on=b.getAttribute('data-home-theme')===homeTheme;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function(b){
       var on=b.getAttribute('data-theme-opt')===displayMode;
       b.classList.toggle('on', on);
@@ -7639,6 +7680,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function(b){
     b.addEventListener('click', function(){ setDisplayMode(b.getAttribute('data-theme-opt')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-home-theme]'), function(b){
+    b.addEventListener('click', function(){ setHomeTheme(b.getAttribute('data-home-theme')); });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-pref]'), function(row){
     row.addEventListener('click', function(){

@@ -1,0 +1,21 @@
+package org.aionlink.open
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+class AndroidAutoThemeTest {
+  private fun dash(): String {
+    val c = listOf(
+      "src/main/assets/carhome/dashboard.html",
+      "app/src/main/assets/carhome/dashboard.html",
+      "android/app/src/main/assets/carhome/dashboard.html")
+    return c.map(::File).first { it.exists() }.readText()
+  }
+  @Test fun nightMapDefaultAndAutoOptIn() {
+    val s = dash()
+    assertTrue(s.contains("data-home-theme=\"nightmap\""))
+    assertTrue(s.contains("data-home-theme=\"auto\""))
+    assertTrue(s.contains("homeTheme||'nightmap'"))
+    assertTrue(s.contains("body.aa-theme #mediaPill"))
+    assertTrue(s.contains("aa-focus-media"))
+  }
+}
