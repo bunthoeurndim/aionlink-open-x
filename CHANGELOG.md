@@ -13,7 +13,9 @@ screenshots landscape/portrait checked before delivery; phone/car
 proof pending. Restored missing notification Open button (#nbOpen)
 whose absence crashed dashboard JS and killed theme/settings
 wiring; banner listeners null-guarded; regression test asserts
-every addEventListener target exists.
+every addEventListener target exists. Map tap-focus handler added
+(prototype: tap map focuses map, media shrinks animated; drag/pan
+does not trigger).
 
 ## 0.42.0.179-research — 2026-12-26
 

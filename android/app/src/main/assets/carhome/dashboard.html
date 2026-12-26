@@ -4318,6 +4318,18 @@ body.aa-theme.aa-focus-media #searchPill{right:1068px}
     if(streamSt) onRailTap('radio', 'Radio & Podcasts');
     else onRailTap('media', 'Media');
   });
+  /* Android Auto prototype: tap map -> map focuses bigger (media
+     shrinks, 650ms), tap media -> media focuses. Dragging/panning
+     the map must not trigger focus. */
+  var aaMapDown=null;
+  $('mapFixed').addEventListener('pointerdown', function(ev){ aaMapDown=[ev.clientX,ev.clientY]; });
+  $('mapFixed').addEventListener('click', function(ev){
+    if(homeTheme!=='auto') return;
+    if(ev.target.closest && ev.target.closest('button,input,select,textarea,a')) return;
+    if(aaMapDown && Math.hypot(ev.clientX-aaMapDown[0], ev.clientY-aaMapDown[1])>14) return;
+    document.body.classList.add('aa-focus-map');
+    document.body.classList.remove('aa-focus-media');
+  });
   /* artCache MUST be assigned before the first renderMediaFromBridge()
      call below: renderMediaScreen -> bigArtFor -> artState reads it. */
   var artCache={};

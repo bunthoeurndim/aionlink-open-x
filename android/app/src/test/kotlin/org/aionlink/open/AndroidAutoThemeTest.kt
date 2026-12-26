@@ -18,6 +18,8 @@ class AndroidAutoThemeTest {
     assertTrue(s.contains("homeTheme||'nightmap'"))
     assertTrue(s.contains("body.aa-theme #mediaPill"))
     assertTrue(s.contains("aa-focus-media"))
+    assertTrue(s.contains("aa-focus-map"))
+    assertTrue(s.contains("$('mapFixed').addEventListener('click'"))
   }
   // Build 180 regression: missing #nbOpen crashed dashboard JS at
   // addEventListener, killing Settings/theme wiring after it.
