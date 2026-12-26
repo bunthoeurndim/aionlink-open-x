@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.171-research — 2026-12-26
+
+Mini-app screen-off root fix: removed KEYCODE_WAKEUP injection and
+wakeUpWithDisplayId/userActivity power pokes (build 162) that woke
+the physical Samsung panel while phone was off. Virtual display
+(own display group/always unlocked/own focus) renders independently;
+partial wake lock holds CPU only. If virtual display itself is
+not ON, request power for that display id only, auto-disable for
+session if physical panel turns on after it, all logged. QA matrix
+unit tests screen on/off x virtual on/off. Phone/car proof pending:
+mini-app Preview/car, screen off, panel stays dark, touch works.
+
 ## 0.42.0.170-research — 2026-12-26
 
 Owner workflow: shell running with wireless+Wi-Fi, then wireless+Wi-Fi

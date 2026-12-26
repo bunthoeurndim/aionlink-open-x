@@ -494,32 +494,47 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     /**
-     * Build 108: keep the mini-app running while the phone is locked
-     * WITHOUT waking the phone screen. Builds 99-107 poked the power
-     * manager every second to keep the mini display awake; on the
-     * owner's phone that kept/woke the physical screen even when
-     * locked. A PARTIAL_WAKE_LOCK keeps only the CPU (and this
-     * process/sockets) alive; the virtual display already carries
-     * ALWAYS_UNLOCKED + OWN_DISPLAY_GROUP, so the mini-app keeps its
-     * own unlocked display while the phone screen sleeps. Bounded
-     * so a forgotten mini-app cannot drain the battery.
+     * Build 171: mini-app screen-off root fix. Build 162 injected
+     * KEYCODE_WAKEUP and called wakeUpWithDisplayId/userActivity
+     * every second while the phone was off; on Samsung those wake
+     * the PHYSICAL panel even when targeted at the virtual display
+     * (owner 170: screen keeps waking to use mini-app). The virtual
+     * display has OWN_DISPLAY_GROUP+ALWAYS_UNLOCKED+OWN_FOCUS, so
+     * it renders independently; only CPU needs holding. So: partial
+     * wake lock only, NO wake key/power poke. If the virtual
+     * display itself reports not-ON while phone is off, request
+     * power for that display id only via IDisplayManager
+     * .requestDisplayPower (API 35+), and if the physical panel
+     * turns interactive right after, disable that request for the
+     * session and log it — never fight the owner's screen.
      */
-    private fun injectWakeupKey(ctx: Context, displayId: Int): Boolean {
-        if (displayId <= 0) return false
+    internal fun keepAwakeAction(interactive: Boolean, virtualState: Int, powerRequestDisabled: Boolean): String = when {
+        interactive -> "observe-on"
+        virtualState == android.view.Display.STATE_ON -> "observe-off-virtual-on"
+        powerRequestDisabled -> "observe-off-virtual-off-no-poke"
+        else -> "request-virtual-power-only"
+    }
+
+    private fun requestVirtualDisplayPower(displayId: Int): String {
+        if (displayId <= 0) return "bad-display"
         return try {
-            val now = SystemClock.uptimeMillis()
-            val im = ctx.getSystemService(android.hardware.input.InputManager::class.java)
-            val inject = im.javaClass.getMethod(
-                "injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
-            val setDisplay = android.view.InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-            var ok = true
-            for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
-                val ev = android.view.KeyEvent(now, now, action, android.view.KeyEvent.KEYCODE_WAKEUP, 0)
-                setDisplay.invoke(ev, displayId)
-                if (inject.invoke(im, ev, 0) != true) ok = false
-            }
-            ok
-        } catch (_: Exception) { false }
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "display")
+                ?: return "no-display-service"
+            val stub = Class.forName("android.hardware.display.IDisplayManager\$Stub")
+            val dm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+            val m = dm.javaClass.methods.firstOrNull { it.name == "requestDisplayPower" }
+                ?: return "no-requestDisplayPower"
+            val a = arrayOfNulls<Any>(m.parameterTypes.size); var ints = 0
+            m.parameterTypes.forEachIndexed { i, t -> when {
+                t == Int::class.javaPrimitiveType -> { a[i] = if (ints == 0) displayId else android.view.Display.STATE_ON; ints++ }
+                t == Boolean::class.javaPrimitiveType -> a[i] = false
+                t == Long::class.javaPrimitiveType -> a[i] = 0L } }
+            "requestDisplayPower=${m.invoke(dm, *a)}"
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            "requestDisplayPower-error ${c.javaClass.simpleName}: ${c.message}"
+        }
     }
 
     private fun startKeepAwake(displayId: Int) {
@@ -527,74 +542,47 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             if (miniWakeLock == null) {
                 miniWakeLock = context?.getSystemService(PowerManager::class.java)
                     ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
-                    ?.also { it.acquire(4 * 60 * 60 * 1000L) }
+                    ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
             }
         } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
-        // Build 147 / 162: screen-off mini-app without waking the
-        // physical phone screen. IPowerManager.wakeUpWithDisplayId /
-        // userActivity require DEVICE_POWER (often denied to shell uid),
-        // so also inject KEYCODE_WAKEUP targeted at displayId (> 0)
-        // via InputManager (shell holds INJECT_EVENTS) and isolate
-        // each call so one SecurityException does not skip the others.
         if (keepAwake) return
         keepAwake = true
         val gen = ++keepGen
         Thread({
-            var wasOff: Boolean? = null
-            val pm = try {
-                val sm = Class.forName("android.os.ServiceManager")
-                val binder = sm.getMethod("getService", String::class.java).invoke(null, "power")
-                val stub = Class.forName("android.os.IPowerManager\$Stub")
-                stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-            } catch (_: Exception) { null }
-            val wake = pm?.javaClass?.methods?.firstOrNull { it.name == "wakeUpWithDisplayId" }
-            val act = pm?.javaClass?.methods?.filter { it.name == "userActivity" }
-                ?.maxByOrNull { it.parameterTypes.size }
+            var lastAction = ""
+            var powerRequestDisabled = false
+            var requestedAt = 0L
             while (keepAwake && gen == keepGen && miniDisplay != null) {
                 val interactive = try {
                     context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 } catch (_: Exception) { true }
-                try {
-                    if (!interactive && displayId > 0) {
-                        val now = SystemClock.uptimeMillis()
-                        val state = try { miniDisplay?.display?.state ?: 1 } catch (_: Exception) { 1 }
-                        var keyWoke = false
-                        if (state != android.view.Display.STATE_ON) {
-                            context?.let { keyWoke = injectWakeupKey(it, displayId) }
-                            if (wake != null) {
-                                try {
-                                    val a = arrayOfNulls<Any>(wake.parameterTypes.size); var ints = 0; var strs = 0
-                                    val intTotal = wake.parameterTypes.count { it == Int::class.javaPrimitiveType }
-                                    wake.parameterTypes.forEachIndexed { i, t -> when {
-                                        t == Int::class.javaPrimitiveType -> { a[i] = if (ints == intTotal - 1) displayId else 2; ints++ }
-                                        t == Long::class.javaPrimitiveType -> a[i] = now
-                                        t == String::class.java -> { a[i] = if (strs == 0) "AionLink" else "com.android.shell"; strs++ } } }
-                                    wake.invoke(pm, *a)
-                                } catch (_: Exception) { }
-                            }
-                        }
-                        if (act != null) {
-                            try {
-                                val a = arrayOfNulls<Any>(act.parameterTypes.size); var ints = 0
-                                act.parameterTypes.forEachIndexed { i, t -> when {
-                                    t == Int::class.javaPrimitiveType -> { a[i] = when (ints) { 0 -> displayId; 1 -> 2; else -> 0 }; ints++ }
-                                    t == Long::class.javaPrimitiveType -> a[i] = now
-                                    t == Boolean::class.javaPrimitiveType -> a[i] = false } }
-                                act.invoke(pm, *a)
-                            } catch (_: Exception) { }
-                        }
-                        if (wasOff != true || keyWoke) {
-                            wasOff = true
-                            val afterState = try { miniDisplay?.display?.state } catch (_: Exception) { -1 }
-                            keepLog = "screen=off display=$displayId state=$state->$afterState keyWake=$keyWoke"
-                            lastErr = "KEEP $keepLog"
-                        }
-                    } else if (wasOff != false) {
-                        wasOff = false
-                        keepLog = "screen=on display=$displayId state=${try { miniDisplay?.display?.state } catch (_: Exception) { -1 }}"
-                        lastErr = "KEEP $keepLog"
-                    }
-                } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
+                val state = try { miniDisplay?.display?.state ?: -1 } catch (_: Exception) { -1 }
+                // If physical panel came on within 3s of our virtual
+                // power request, that request wakes Samsung's panel:
+                // disable it for this session, log, never retry.
+                if (interactive && requestedAt != 0L &&
+                    SystemClock.elapsedRealtime() - requestedAt < 3000 && !powerRequestDisabled) {
+                    powerRequestDisabled = true
+                    keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
+                    lastErr = "KEEP $keepLog"
+                }
+                val action = keepAwakeAction(interactive, state, powerRequestDisabled)
+                if (action == "request-virtual-power-only") {
+                    val result = requestVirtualDisplayPower(displayId)
+                    requestedAt = SystemClock.elapsedRealtime()
+                    Thread.sleep(300)
+                    val afterInteractive = try {
+                        context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                    } catch (_: Exception) { true }
+                    val afterState = try { miniDisplay?.display?.state ?: -1 } catch (_: Exception) { -1 }
+                    if (afterInteractive) powerRequestDisabled = true
+                    keepLog = "screen=off display=$displayId virtualState=$state->$afterState action=$action $result physicalInteractiveAfter=$afterInteractive powerRequestDisabled=$powerRequestDisabled"
+                    lastErr = "KEEP $keepLog"
+                } else if (action != lastAction) {
+                    keepLog = "screen=${if (interactive) "on" else "off"} display=$displayId virtualState=$state action=$action noWakeKey=true"
+                    lastErr = "KEEP $keepLog"
+                }
+                lastAction = action
                 Thread.sleep(if (interactive) 4000 else 1000)
             }
         }, "AionLink-keepawake").apply { isDaemon = true; start() }
