@@ -1112,6 +1112,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Local music: track=${LocalMusicPlayer.currentTrack?.title ?: "none"}; " +
             "lastError=${LocalMusicPlayer.lastError.ifEmpty { "none" }}")
         appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
+        appendLine("Dashboard home theme: ${DashboardBridge.homeThemeDiagnostics}")
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
         appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")

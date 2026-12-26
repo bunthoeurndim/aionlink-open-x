@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.180-research — 2026-12-27
+
+Android Auto theme fix: choosing Home theme applies immediately
+and returns Home (179 only restyled the media pill, hidden under
+Google-home and covered by Settings, so nothing appeared to
+happen); theme logged in diagnostics; CarModeDisplayTest touch
+call updated so emulator screenshot tests compile. Emulator
+screenshots landscape/portrait checked before delivery; phone/car
+proof pending.
+
 ## 0.42.0.179-research — 2026-12-26
 
 Android Auto home theme (branch feature/android-auto-theme):

@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -61,4 +62,32 @@ class EmulatorScreenshotTest {
 
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
+
+    // Build 180 regression: choosing Android Auto must visibly apply.
+    @Test fun androidAutoThemeApplies() {
+        val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            Thread.sleep(4000)
+            var result = ""
+            scenario.onActivity { act ->
+                fun findWeb(v: android.view.View): android.webkit.WebView? {
+                    if (v is android.webkit.WebView) return v
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findWeb(v.getChildAt(i))?.let { return it }
+                    return null
+                }
+                val web = findWeb(act.window.decorView) ?: error("no WebView")
+                web.evaluateJavascript(
+                    "document.querySelector('[data-home-theme=auto]').click();" +
+                    "document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+NightMapTest.homeTheme()"
+                ) { result = it }
+            }
+            Thread.sleep(1500)
+            assertTrue("theme result=$result", result.contains("aa-theme") && result.contains("auto"))
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            shot("android-auto-landscape")
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            shot("android-auto-portrait")
+        }
+    }
 }

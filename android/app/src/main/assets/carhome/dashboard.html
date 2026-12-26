@@ -1229,7 +1229,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
    tap media to focus (animated resize), tap again = full Media page.
    Reuses existing rail/media/settings bridges; Night Map is default. */
 body.aa-theme .rail{background:var(--ovl);border-color:var(--line)}
-body.aa-theme #mediaPill{left:auto;right:24px;top:120px;bottom:24px;width:600px;border-radius:36px;transition:width .65s cubic-bezier(.22,1,.36,1);flex-direction:column;justify-content:center}
+body.aa-theme #mediaPill{display:flex!important;visibility:visible!important;left:auto;right:24px;top:120px;bottom:24px;width:600px;border-radius:36px;transition:width .65s cubic-bezier(.22,1,.36,1);flex-direction:column;justify-content:center}
 body.aa-theme.aa-focus-media #mediaPill{width:1020px}
 body.aa-theme.aa-focus-map #mediaPill{width:420px}
 body.aa-theme #searchPill{min-width:420px;transition:min-width .65s}
@@ -1238,7 +1238,10 @@ body.aa-theme .mp-top{flex-direction:column;align-items:center;text-align:center
 body.aa-theme .art-rect{width:300px;height:300px;border-radius:28px}
 body.aa-theme.aa-focus-map .art-rect{width:180px;height:180px}
 body.aa-theme .mp-controls{justify-content:center}
-body.aa-theme #gHomeStrip{display:none!important}
+body.aa-theme #gHomeStrip,body.aa-theme #bridgeStrip{display:none!important}
+body.aa-theme .rail{box-shadow:8px 0 32px rgba(0,0,0,.45)}
+body.aa-theme #searchPill{right:648px}
+body.aa-theme.aa-focus-media #searchPill{right:1068px}
 @media (prefers-reduced-motion:reduce){body.aa-theme #mediaPill{transition:none}}
 </style>
 </head>
@@ -3533,11 +3536,17 @@ body.aa-theme #gHomeStrip{display:none!important}
      Road/Satellite/Both choice survives the switch. */
   var displayMode='dark', pendingMapTheme=false, currentMapStyle='dark', systemMedia=null;
   var homeTheme='nightmap';
-  function setHomeTheme(mode){
+  function setHomeTheme(mode, fromUser){
     homeTheme=(mode==='auto')?'auto':'nightmap';
     document.body.classList.toggle('aa-theme', homeTheme==='auto');
     if(homeTheme!=='auto') document.body.classList.remove('aa-focus-media','aa-focus-map');
     syncSettingsUI(); saveSession();
+    try{ if(window.PhoneBridge&&PhoneBridge.reportHomeTheme) PhoneBridge.reportHomeTheme(homeTheme); }catch(e){}
+    /* Build 180: choosing a theme must be visible at once. 179 only
+       restyled the media pill, which Google-home hides and Settings
+       covered, so nothing appeared to happen. Go Home immediately. */
+    if(fromUser){ closeAllScreens(); markRail('home'); refreshHomeMini();
+      toast(homeTheme==='auto'?'Android Auto theme on':'Night Map theme on'); }
   }
   function effectiveTheme(){
     if(displayMode==='light') return 'light';
@@ -7682,7 +7691,7 @@ body.aa-theme #gHomeStrip{display:none!important}
     b.addEventListener('click', function(){ setDisplayMode(b.getAttribute('data-theme-opt')); });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-home-theme]'), function(b){
-    b.addEventListener('click', function(){ setHomeTheme(b.getAttribute('data-home-theme')); });
+    b.addEventListener('click', function(){ setHomeTheme(b.getAttribute('data-home-theme'), true); });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-pref]'), function(row){
     row.addEventListener('click', function(){
@@ -7820,7 +7829,7 @@ body.aa-theme #gHomeStrip{display:none!important}
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
     fitMode:function(){ return fitMode; }, setFitMode:setFitMode,
-    setDisplayMode:setDisplayMode, displayMode:function(){ return displayMode; },
+    setDisplayMode:setDisplayMode, displayMode:function(){ return displayMode; }, setHomeTheme:setHomeTheme, homeTheme:function(){ return homeTheme; },
     effectiveTheme:effectiveTheme, mapStyle:function(){ return currentMapStyle; },
     pendingMapTheme:function(){ return pendingMapTheme; }, applyMapTheme:applyMapTheme,
     lastFit:function(){ return lastFit? { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, passes:lastFit.passes, stageW:lastFit.stageW, stageH:lastFit.stageH, stageLeft:lastFit.stageLeft, stageTop:lastFit.stageTop } : null; },

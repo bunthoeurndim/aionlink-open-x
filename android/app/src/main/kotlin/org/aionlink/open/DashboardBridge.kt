@@ -107,6 +107,7 @@ class DashboardBridge(
          * reports must identify themselves next time). */
         @Volatile var locationDiagnostics: String = "no dashboard poll yet"
         @Volatile var displayModeDiagnostics: String = "not reported"
+        @Volatile var homeThemeDiagnostics: String = "not reported"
     }
 
     private val appContext = context.applicationContext
@@ -963,6 +964,11 @@ class DashboardBridge(
     @JavascriptInterface
     fun reportDisplayMode(mode: String) {
         displayModeDiagnostics = mode.take(40)
+    }
+    @JavascriptInterface
+    fun reportHomeTheme(theme: String) {
+        homeThemeDiagnostics = theme.take(40)
+        android.util.Log.i("AionLink", "home theme=$homeThemeDiagnostics")
     }
 
     @JavascriptInterface
