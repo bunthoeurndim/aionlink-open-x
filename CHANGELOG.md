@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.179-research — 2026-12-26
+
+Android Auto home theme (branch feature/android-auto-theme):
+Settings Home theme choice, Night Map default and saved;
+Android Auto splits map/media, tap media focuses with animated
+resize, tap again opens full Media page. Reuses existing rail,
+MediaSession, mini-app, notification, shell and settings bridges;
+shell-fail fallback unchanged. Emulator + phone/car proof pending.
+
 ## 0.42.0.178-research — 2026-12-26
 
 Shell loading: Preview full-screen spinner "Shell connecting…
