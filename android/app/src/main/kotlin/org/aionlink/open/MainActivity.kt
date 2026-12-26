@@ -602,8 +602,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             val ws = ShellService.wifiState(getApplication())
             val shell = ShellService.isRunning()
             val bank = BankMode.isOn(getApplication())
+            val pinned = ShellService.pinnedPort(getApplication())
             val path = when {
                 shell -> "shell-running"
+                pinned != 0 -> "shell-dead-loopback-pin-start"
                 ShellService.noNetworkBlocker(ws) -> "road-no-real-wifi"
                 else -> "shell-dead-real-wifi-background-start"
             }
@@ -613,7 +615,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             if (shell) {
                 // ABA-safe: wireless OFF, never turn it on for a running shell.
                 ShellService.ensureReady(getApplication(), "connect") { event("Pre-connect shell: $it") }
-            } else if (!ShellService.noNetworkBlocker(ws)) {
+            } else if (pinned != 0 || !ShellService.noNetworkBlocker(ws)) {
+                // Build176 owner: manual/auto car connect first ensures
+                // shell + wireless debugging connecting, before/with car.
+                // Loopback pin needs no Wi-Fi prerequisite.
                 ShellService.ensureReady(getApplication(), "connect-background") { event("Background shell: $it") }
             }
         }

@@ -463,8 +463,10 @@ object ShellService {
                     if (ShellSpike.isExecRunning()) {
                         log("Shell exec retry skipped: previous discovery still running")
                     } else if (pinned != 0) {
-                        Thread { ShellSpike.execLoopback(context, pinned, cmd) }.apply { isDaemon = true }.start()
-                    } else ShellSpike.exec(context, cmd)
+                        // Retry detached only: never pkill a shell that
+                        // may be starting / healthy, binder just slow.
+                        Thread { ShellSpike.execLoopback(context, pinned, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
+                    } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"

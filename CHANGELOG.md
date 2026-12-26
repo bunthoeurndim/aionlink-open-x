@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.176-research — 2026-12-26
+
+Car connect manual/auto first ensures shell running and wireless
+debugging connecting before/with car connect; loopback pin start
+needs no Wi-Fi prerequisite. Shell retry never kills starting/
+healthy shell (detached retry only). Phone/car proof pending.
+
 ## 0.42.0.175-research — 2026-12-26
 
 Shell binder fix: loopback exec ok but binder timed out (174 log).
