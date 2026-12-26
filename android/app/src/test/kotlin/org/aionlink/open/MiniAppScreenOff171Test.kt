@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 class MiniAppScreenOff171Test {
     @Test fun matrix() {
-        val svc = ShizukuAudioService()
+        val svc = ShizukuAudioService(null)
         assertEquals("observe-on", svc.keepAwakeAction(true, 2, false))
         assertEquals("observe-on", svc.keepAwakeAction(true, 1, false))
         assertEquals("observe-off-virtual-on", svc.keepAwakeAction(false, 2, false))
