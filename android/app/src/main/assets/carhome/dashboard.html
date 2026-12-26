@@ -1251,6 +1251,13 @@ body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:26%;width:auto}
 body.aa-theme.aa-portrait .art-rect{width:min(260px,34%)}
 body.aa-theme.aa-portrait #searchPill{left:184px;right:24px;width:auto}
 body.aa-theme #mediaPill{transition:width .65s cubic-bezier(.22,1,.36,1),height .65s cubic-bezier(.22,1,.36,1)!important}
+/* Full Media (second tap) must never clip: player card shrinks,
+   queue column keeps min-width:0; portrait stacks queue below. */
+#mediaScreen .np-card{width:min(636px,44%)}
+body.aa-portrait #mediaScreen .media-body{flex-direction:column;overflow-y:auto}
+body.aa-portrait #mediaScreen .np-card{width:auto;flex:none}
+body.aa-portrait #mediaScreen .media-art{height:300px}
+body.aa-portrait #mediaScreen .media-side{flex:none;min-height:420px}
 </style>
 </head>
 <body>

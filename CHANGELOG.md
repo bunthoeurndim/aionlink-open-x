@@ -15,7 +15,7 @@ whose absence crashed dashboard JS and killed theme/settings
 wiring; banner listeners null-guarded; regression test asserts
 every addEventListener target exists. Map tap-focus handler added
 (prototype: tap map focuses map, media shrinks animated; drag/pan
-does not trigger). Responsive split 65/35, portrait bottom-sheet stack, shuffle/like/repeat panel controls, compact shell banner, animation mid-width test.
+does not trigger). Responsive split 65/35, portrait bottom-sheet stack, shuffle/like/repeat panel controls, compact shell banner, animation mid-width test. Full Media second-tap: emulator screenshot showed page open but queue clipped right in portrait and assert raced async JS callback; player card now shrinks, portrait stacks queue below, test waits callback latch.
 
 ## 0.42.0.179-research — 2026-12-26
 

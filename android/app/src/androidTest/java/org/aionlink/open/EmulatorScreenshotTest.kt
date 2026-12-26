@@ -111,16 +111,21 @@ class EmulatorScreenshotTest {
         instr.targetContext.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     private fun js(scenario: ActivityScenario<Activity>, script: String): String {
+        // evaluateJavascript is async: wait for its callback (latch),
+        // never race it with a fixed sleep — that made "full media"
+        // read hidden before the result arrived (screenshot showed
+        // the page open while the assert saw empty).
+        val latch = java.util.concurrent.CountDownLatch(1)
         var out = ""
         scenario.onActivity { act ->
             val webs = mutableListOf<android.webkit.WebView>()
             fun collect(v: android.view.View) { if (v is android.webkit.WebView) webs.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i)) }
             collect(act.window.decorView)
             val web = webs.firstOrNull { it.url?.contains("dashboard") == true } ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
-            if (web == null) { out = "no-webview"; return@onActivity }
-            web.evaluateJavascript(script) { out = it ?: "" }
+            if (web == null) { out = "no-webview"; latch.countDown(); return@onActivity }
+            web.evaluateJavascript(script) { out = it ?: ""; latch.countDown() }
         }
-        Thread.sleep(60); return out
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS); return out
     }
     private fun width(scenario: ActivityScenario<Activity>): Double =
         js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
@@ -150,7 +155,7 @@ class EmulatorScreenshotTest {
             assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd samples=$samples", wEnd > w0 + 40 && wMid > 0)
             // Tap again -> full Media page
             js(scenario, "document.getElementById('pillTitle').click();'clicked'"); Thread.sleep(900)
-            val full = js(scenario, "String(!document.getElementById('mediaScreen').hidden)")
+            val full = js(scenario, "(function(){var s=document.getElementById('mediaScreen');var side=document.querySelector('#mediaScreen .media-side');var r=side?side.getBoundingClientRect():null;return (!s.hidden)+':sideRight='+(r?Math.round(r.right):-1)+':vw='+innerWidth})()")
             shotFast("aa-anim-media-full-landscape")
             assertTrue("full media $full", full.contains("true"))
             // Back home, map focus (tap map area)
