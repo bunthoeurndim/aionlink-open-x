@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.177-research — 2026-12-26
+
+Preview auto shell: Preview always auto-connects and verifies
+shell (connect + id internally, no manual Shell spike click), any
+Wi-Fi state via loopback pin; dashboard refreshes when shell
+arrives so mini-apps work without reopening. Same auto-verify on
+car manual/auto connect. Phone/car proof pending.
+
 ## 0.42.0.176-research — 2026-12-26
 
 Car connect manual/auto first ensures shell running and wireless

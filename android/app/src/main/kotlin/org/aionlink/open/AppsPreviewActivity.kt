@@ -79,22 +79,25 @@ class AppsPreviewActivity : ComponentActivity() {
         // modal, no Wi-Fi blocker/hold), shell start in parallel only
         // on real Wi-Fi.
         val shellOn = ShellService.isRunning()
-        MiniAppLog.add("preview open shellOn=$shellOn bank=${BankMode.isOn(this)} path=${if (shellOn) "shell-on" else "degraded"}")
+        MiniAppLog.add("preview open shellOn=$shellOn bank=${BankMode.isOn(this)} path=${if (shellOn) "shell-on" else "connecting-shell"}")
         initPreview()
-        if (!shellOn) {
-            val ws = ShellService.wifiState(this)
-            if (ws == ShellService.WifiState.CONNECTED) {
-                shellBanner?.text = "Shell OFF — starting in background…"
-                ShellService.ensureReady(this, "preview") { msg ->
-                    MiniAppLog.add("preview shell parallel: $msg")
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        if (ShellService.isRunning()) shellBanner?.visibility = View.GONE
-                        else shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
+        // Build 177: always auto-connect + verify shell (no manual
+        // Shell spike click), any Wi-Fi state; loopback pin needs no
+        // Wi-Fi. When shell arrives after degraded open, refresh the
+        // dashboard so mini-apps become available without reopening.
+        shellBanner?.visibility = if (shellOn) View.GONE else View.VISIBLE
+        if (!shellOn) shellBanner?.text = "Shell connecting…"
+        ShellService.ensureReadyAndVerify(this, "preview") { msg ->
+            MiniAppLog.add("preview shell auto: $msg")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ShellService.isRunning()) {
+                    shellBanner?.visibility = View.GONE
+                    if (!shellOn && miniAppSurface?.visibility != View.VISIBLE) {
+                        MiniAppLog.add("preview shell arrived: refreshing dashboard for mini-apps")
+                        webView?.reload()
                     }
-                }
-            } else {
-                MiniAppLog.add("preview shell parallel skipped: wifi=$ws (no real Wi-Fi)")
+                } else shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi."
             }
         }
     }

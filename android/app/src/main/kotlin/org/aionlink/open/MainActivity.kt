@@ -614,12 +614,12 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 else "Road mode: connecting car directly…"
             if (shell) {
                 // ABA-safe: wireless OFF, never turn it on for a running shell.
-                ShellService.ensureReady(getApplication(), "connect") { event("Pre-connect shell: $it") }
+                ShellService.ensureReadyAndVerify(getApplication(), "connect") { event("Pre-connect shell: $it") }
             } else if (pinned != 0 || !ShellService.noNetworkBlocker(ws)) {
                 // Build176 owner: manual/auto car connect first ensures
                 // shell + wireless debugging connecting, before/with car.
                 // Loopback pin needs no Wi-Fi prerequisite.
-                ShellService.ensureReady(getApplication(), "connect-background") { event("Background shell: $it") }
+                ShellService.ensureReadyAndVerify(getApplication(), "connect-background") { event("Background shell: $it") }
             }
         }
         prepareConnectionInternal(peerId, readOnly, skipQuick)

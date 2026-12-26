@@ -386,6 +386,26 @@ object ShellService {
         }
     }
 
+    /** Build 177: ensure shell AND auto-verify with connect+id
+     * internally (owner had to click Shell spike manually in Preview).
+     * If ensure fails but a route exists, probe id then retry once. */
+    fun ensureReadyAndVerify(context: Context, source: String, onResult: (String) -> Unit) {
+        ensureReady(context, source) { msg ->
+            if (isRunning()) {
+                ShellSpike.connectAndProbe(context) { probe ->
+                    log("Shell auto-verify ($source): $probe")
+                    onResult("$msg; auto-verify ${if (probe.contains("uid=")) "id OK" else probe} ($source)")
+                }
+            } else if (pinnedPort(context) != 0 || wifiState(context) == WifiState.CONNECTED) {
+                log("Shell auto-verify ($source): ensure failed, probing id then retry")
+                ShellSpike.connectAndProbe(context) { probe ->
+                    log("Shell auto-verify probe ($source): $probe")
+                    ensureReady(context, "$source-retry") { retry -> onResult("$retry ($source)") }
+                }
+            } else onResult(msg)
+        }
+    }
+
     /** Build 170 owner workflow: shell must survive wireless+Wi-Fi
      * OFF. Root cause 169: app_process was child of adbd shell stream;
      * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
