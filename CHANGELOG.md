@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.169-research — 2026-12-26
+
+TCP pin route: shell binder dies on Wi-Fi disconnect AND wireless
+debugging off (owner 168 logs), so once shell is alive on real
+Wi-Fi AionLink issues adb tcpip equivalent on a random high port,
+persists it per boot, and watchdog restarts shell via
+127.0.0.1:port with no Wi-Fi/mDNS. Security note in checklist/
+diagnostics: unencrypted ADB listener on all interfaces until
+reboot, authorized key still required. Bank label renamed
+"Wireless debugging OFF (ABA-safe)"; checklist shell row shows
+pin state. Phone-only proof: Wi-Fi start shell, pin armed log,
+Wi-Fi off, Preview/car shell restarts via loopback.
+
 ## 0.42.0.168-research — 2026-12-26
 
 Preview opens anyway, shell on or off: shell checked first, off = degraded dashboard with plain status banner (no modal, no Wi-Fi blocker/hold), shell starts in parallel only on real Wi-Fi. Start shell/checklist audited same no-hold family (checklist rows already non-blocking). Crash fix: SecurityException (Do Not Disturb) guarded on every phone volume mute/restore stream. Phone-only proof: Preview Wi-Fi disconnected shell on/off, DND volume restore.

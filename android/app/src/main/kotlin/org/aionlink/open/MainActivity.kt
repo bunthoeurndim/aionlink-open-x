@@ -1579,8 +1579,8 @@ class MainActivity : ComponentActivity() {
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             // Build 154: live pending checklist like Preview — every blocker
             // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Bank mode", if (ShellService.isRunning()) "Bank safe: wireless debugging OFF, shell stays alive (ABA works)"
-                    else "Bank ON = wireless debugging OFF; shell start turns it on",
+            add(SetupItem("Wireless debugging OFF (ABA-safe)", if (ShellService.isRunning()) "OFF is fine — shell running, ABA works"
+                    else "OFF = ABA-safe; shell start turns it on once",
                 ShellService.isRunning() || !BankMode.isOn(context), "Turn off") {
                 BankMode.onCarConnected(context, ShellService.isRunning()); resumeTick++ })
             add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "OFF is fine — shell already running, ABA-safe"
@@ -1591,7 +1591,7 @@ class MainActivity : ComponentActivity() {
             })
             val shellBlocker = ShellService.blocker(context)
             add(SetupItem("Shell ON (only check that matters)",
-                if (ShellService.isRunning()) "Shell ON — connect proceeds immediately, no Wi-Fi/other checks"
+                if (ShellService.isRunning()) "Shell ON — connect proceeds immediately, no Wi-Fi/other checks · " + ShellService.pinDetail
                 else "Shell OFF — connect still proceeds (road), shell tries in parallel, sound fallback. " + ShellService.blockerText(shellBlocker),
                 true,
                 if (shellBlocker == ShellService.Blocker.UNPAIRED) "Pair shell" else "Start shell") {
@@ -1892,24 +1892,24 @@ class MainActivity : ComponentActivity() {
             var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode && ShellService.isRunning()) {
-                    model.event("Bank mode stays ON: shell already running, wireless debugging stays OFF (ABA-safe).")
+                    model.event("Wireless debugging stays OFF (ABA-safe): shell already running.")
                 } else if (bankMode) {
                     if (BankMode.setManual(context, false, ShellService.isRunning())) {
                         bankMode = false; bankManual = false
-                        model.event("Bank mode OFF: wireless debugging on, starting AionLink shell service...")
+                        model.event("Wireless debugging on, starting AionLink shell service...")
                         ShellService.start(context) { model.event(it) }
-                    } else model.event("Bank mode: cannot write settings yet")
+                    } else model.event("Wireless debugging: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON (manual): wireless debugging off, shell keeps running, bank apps can open.") }
+                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.") }
                 } else {
                     ShizukuAudio.prepareBankMode(context) { result ->
                         if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                            bankMode = true; bankManual = true; model.event("Bank mode ON (manual): wireless debugging off, shell keeps running, bank apps can open.")
-                        } else model.event("Bank mode setup failed: $result")
+                            bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.")
+                        } else model.event("Wireless debugging setup failed: $result")
                     }
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Bank mode: ON (wireless off, shell stays)" else "Bank mode: OFF") +
+                Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stays)" else "Wireless debugging: ON") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.

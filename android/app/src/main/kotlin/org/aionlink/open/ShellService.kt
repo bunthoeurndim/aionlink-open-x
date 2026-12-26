@@ -49,6 +49,50 @@ object ShellService {
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
 
+    /** Build 169 tcpip pin: binder dies on Wi-Fi disconnect AND
+     * wireless-off (owner logs 168), so pin adbd TCP once per boot
+     * while shell alive on real Wi-Fi; watchdog restarts shell via
+     * 127.0.0.1:port with no Wi-Fi/mDNS. Security: unencrypted ADB
+     * listener on all interfaces until reboot; authorized key still
+     * required. Random high port, never 5555. */
+    @Volatile var pinDetail: String = "tcpip pin: not armed this boot"
+    fun pinPortValid(port: Int): Boolean = port in 20000..45000
+    fun pinUsable(savedPort: Int, savedBoot: Int, boot: Int): Boolean =
+        pinPortValid(savedPort) && savedBoot == boot && boot >= 0
+    private fun bootCount(context: Context): Int = try {
+        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+    } catch (_: Exception) { -1 }
+    fun pinnedPort(context: Context): Int {
+        val p = context.getSharedPreferences("shellpin", Context.MODE_PRIVATE)
+        val port = p.getInt("port", 0); val boot = p.getInt("boot", -2)
+        return if (pinUsable(port, boot, bootCount(context))) port else 0
+    }
+    @Volatile private var pinning = false
+    fun pinTcpip(context: Context) {
+        if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
+        pinning = true
+        Thread {
+            try {
+                val port = 20000 + java.security.SecureRandom().nextInt(25001)
+                log("Shell tcpip pin: arming 127.0.0.1:$port (adbd restart may drop binder; watchdog restarts via loopback)")
+                val reply = ShellSpike.tcpipPin(context, port)
+                var listening = false
+                for (i in 1..15) { Thread.sleep(1000)
+                    listening = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800); true } }
+                                catch (_: Exception) { false }
+                    if (listening) break }
+                if (listening) {
+                    context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit()
+                        .putInt("port", port).putInt("boot", bootCount(context)).apply()
+                    pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot (open ADB listener until reboot, key required)"
+                    log("Shell $pinDetail reply=$reply")
+                    if (!isRunning()) start(context) { log("Shell watchdog after pin: $it") }
+                } else { pinDetail = "tcpip pin: FAILED port $port not listening reply=$reply"; log("Shell $pinDetail") }
+            } catch (e: Exception) { pinDetail = "tcpip pin: FAILED ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail") }
+            finally { pinning = false }
+        }.apply { isDaemon = true; name = "shell-tcpip-pin" }.start()
+    }
+
     /** Fast exact blocker when no infrastructure Wi-Fi can carry adbd:
      * Android blocks wireless debugging over local-only hotspot
      * (proven 156-159) and does not advertise mDNS over car P2P
@@ -250,7 +294,7 @@ object ShellService {
         return "devOptions=${android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0)}" +
             " adb_wifi_enabled=${android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)}" +
             " pairingKey=${ShellSpike.keyState(context)} authFailed=${ShellSpike.authFailed}" +
-            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)}"
+            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)} $pinDetail pinnedPort=${pinnedPort(context)}"
     }
 
     fun blockerText(b: Blocker): String = when (b) {
@@ -294,6 +338,8 @@ object ShellService {
                 onResult("Bank mode is ON and could not be turned off.\n\nTurn Bank mode OFF in AionLink first — it turns Wireless debugging back on and starts the shell. ($source)"); return
             }
         }
+        if (pinnedPort(context) != 0) { onStep("Shell watchdog: restarting via pinned loopback port…")
+            start(context) { onResult("$it ($source)") }; return }
         // Build 160 fast exact blocker: no Wi-Fi connection = adbd
         // cannot advertise (hotspot proven blocked). Preview/phone
         // screens fail fast; car connect proceeds to P2P road route.
@@ -324,11 +370,12 @@ object ShellService {
     fun start(context: Context, onResult: (String) -> Unit) {
         suppressAutoRestart = false
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
-        if (service == null) setupProblem(context)?.let {
+        val pinned = pinnedPort(context)
+        if (pinned == 0 && service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
         }
         val ws = wifiState(context)
-        if (noNetworkBlocker(ws) && !lastConnectedWifi) {
+        if (pinned == 0 && noNetworkBlocker(ws) && !lastConnectedWifi) {
             val msg = "Shell service: cannot start ($ws) — Android wireless debugging requires a real Wi-Fi connection once; shell stays alive on the road"
             status = msg; log("Shell start skipped: $wifiDetail"); onResult(msg); return
         }
@@ -347,9 +394,12 @@ object ShellService {
     private fun startInner(context: Context, onResult: (String) -> Unit) {
         if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
-        ShellSpike.exec(context,
-            "CLASSPATH=" + context.applicationInfo.sourceDir +
-            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
+        val cmd = "CLASSPATH=" + context.applicationInfo.sourceDir +
+            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName
+        val pinned = pinnedPort(context)
+        if (pinned != 0) Thread { log("Shell watchdog exec via loopback=$pinned ok=" +
+            ShellSpike.execLoopback(context, pinned, cmd)) }.apply { isDaemon = true }.start()
+        else ShellSpike.exec(context, cmd)
         Thread {
             // Build 158: hotspot path needs hotspot start + wireless
             // restart + mDNS re-advertise + discovery retries; 20s
@@ -360,11 +410,9 @@ object ShellService {
                 if (service == null && i % 5 == 0) {
                     if (ShellSpike.isExecRunning()) {
                         log("Shell exec retry skipped: previous discovery still running")
-                    } else {
-                        ShellSpike.exec(context,
-                            "CLASSPATH=" + context.applicationInfo.sourceDir +
-                            " app_process /system/bin org.aionlink.open.ShellServiceMain " + context.packageName)
-                    }
+                    } else if (pinned != 0) {
+                        Thread { ShellSpike.execLoopback(context, pinned, cmd) }.apply { isDaemon = true }.start()
+                    } else ShellSpike.exec(context, cmd)
                 }
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
@@ -419,7 +467,9 @@ class ShellBinderReceiver : BroadcastReceiver() {
             } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
         }, 0) } catch (_: Exception) {}
         ShellService.status = "Shell service: binder received"
-        ShellService.log("Shell binder received: running shell protected, no adbd restart")
+        ShellService.log("Shell binder received: running shell protected")
+        if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
+        else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")
     }
 }
 

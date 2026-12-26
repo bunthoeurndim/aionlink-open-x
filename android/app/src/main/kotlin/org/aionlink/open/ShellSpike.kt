@@ -140,6 +140,33 @@ object ShellSpike {
             ?.invoke(manager) } catch (_: Exception) {}
     }
 
+    /** Build 169: adb tcpip equivalent over own paired connection.
+     * Restarts adbd listening on TCP port (wildcard incl loopback).
+     * Returns adbd reply; connection drops as adbd restarts. */
+    fun tcpipPin(context: Context, port: Int): String? = try {
+        val m = manager(context)
+        if (!ensureConnected(context, m)) null
+        else {
+            val out = try { m.openStream("tcpip:$port").openInputStream().bufferedReader().readText().trim() }
+                      catch (e: Exception) { "stream closed (${e.javaClass.simpleName})" }
+            lastExecDetail = "adb tcpip:$port reply=$out"; ShellService.log("Shell $lastExecDetail"); out
+        }
+    } catch (e: Exception) { noteFailure(e); null }
+
+    /** Build 169: exec via pinned loopback TCP port, no mDNS/Wi-Fi. */
+    fun execLoopback(context: Context, port: Int, command: String): Boolean {
+        activeExecs.incrementAndGet()
+        return try {
+            val m = manager(context)
+            try { m.disconnect() } catch (_: Exception) {}
+            val ok = m.connect("127.0.0.1", port)
+            adbConnected = ok; lastExecDetail = "adb loopback 127.0.0.1:$port connect=$ok"
+            ShellService.log("Shell watchdog $lastExecDetail")
+            if (!ok) false else { m.openStream("shell:$command"); authFailed = false; true }
+        } catch (e: Exception) { noteFailure(e); false }
+        finally { activeExecs.decrementAndGet() }
+    }
+
     /** Run command, return output (null on failure). Blocking. */
     fun execSync(context: Context, command: String): String? = try {
         val m = manager(context)
