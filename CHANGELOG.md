@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.172-research — 2026-12-26
+
+Google home music pill redesigned like owner screenshot: rounded pill,
+album-art background, output route top-left, title/artist, green
+progress with times + tap seek, like/prev/play/next/shuffle.
+Next/prev/play/seek refresh active MediaSession first (mini-app
+session was stale) and fall back to media-button events when
+skipToNext is unsupported; like via session custom action/rating,
+shuffle via existing mode command. OSM pill shares same controls.
+Phone/car proof pending.
+
 ## 0.42.0.171-research — 2026-12-26
 
 Mini-app screen-off root fix: removed KEYCODE_WAKEUP injection and

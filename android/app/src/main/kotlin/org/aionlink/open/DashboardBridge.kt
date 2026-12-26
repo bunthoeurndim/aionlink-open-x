@@ -339,6 +339,7 @@ class DashboardBridge(
     @JavascriptInterface fun mediaNext() = CarInfoListener.next()
     @JavascriptInterface fun mediaPrev() = CarInfoListener.previous()
     @JavascriptInterface fun mediaSeek(seconds: Int) = CarInfoListener.seekTo(seconds.coerceAtLeast(0) * 1000L)
+    @JavascriptInterface fun mediaLike(): Boolean = CarInfoListener.toggleLike()
 
     /**
      * Build 68 — repeat / shuffle for the Media page's buttons. Modes are

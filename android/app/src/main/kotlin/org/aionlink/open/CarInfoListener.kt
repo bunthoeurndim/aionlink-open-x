@@ -82,7 +82,16 @@ class CarInfoListener : NotificationListenerService() {
             Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
                 ?.contains(ComponentName(context, CarInfoListener::class.java).flattenToString()) == true
 
-        fun playPause() = controller?.let { c ->
+        // Build 172: refresh session choice before EVERY transport command.
+        // Mini-app playback starts on virtual display without always firing
+        // sessions-changed, so controller was stale and next went nowhere.
+        private fun fresh(): MediaController? { instance?.refreshSessions(); return controller }
+        private fun mediaButton(c: MediaController, key: Int) {
+            val now = SystemClock.uptimeMillis()
+            c.dispatchMediaButtonEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, key, 0))
+            c.dispatchMediaButtonEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, key, 0))
+        }
+        fun playPause() = fresh()?.let { c ->
             if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
         }
         /** Pause only (never resumes): the dashboard stream player frees audio focus this way. */
@@ -98,8 +107,25 @@ class CarInfoListener : NotificationListenerService() {
                 if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
             }
         }
-        fun next() = controller?.transportControls?.skipToNext()
-        fun previous() = controller?.transportControls?.skipToPrevious()
+        fun next(): Boolean { val c = fresh() ?: return false
+            val acts = c.playbackState?.actions ?: 0L
+            FallbackLog.add("media next pkg=${c.packageName} actions=$acts")
+            if (acts and PlaybackState.ACTION_SKIP_TO_NEXT != 0L) c.transportControls.skipToNext()
+            else mediaButton(c, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+            return true }
+        fun previous(): Boolean { val c = fresh() ?: return false
+            val acts = c.playbackState?.actions ?: 0L
+            if (acts and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L) c.transportControls.skipToPrevious()
+            else mediaButton(c, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            return true }
+        /** Like: session custom action (like/favorite/thumb) else thumb rating. */
+        fun toggleLike(): Boolean { val c = fresh() ?: return false
+            val custom = c.playbackState?.customActions?.firstOrNull {
+                val a = (it.action + " " + (it.name ?: "")).lowercase()
+                "like" in a || "favorite" in a || "favourite" in a || "thumb" in a }
+            return try { if (custom != null) c.transportControls.sendCustomAction(custom, null)
+                else c.transportControls.setRating(android.media.Rating.newThumbRating(true)); true
+            } catch (_: Exception) { false } }
 
         /**
          * Play the media session queue row at [index] (the dashboard Media page's queue
@@ -276,7 +302,7 @@ class CarInfoListener : NotificationListenerService() {
             }
             return null
         }
-        fun seekTo(positionMs: Long) = controller?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+        fun seekTo(positionMs: Long) = fresh()?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
 
         /**
          * Build 68 — repeat / shuffle control for the Media page's buttons.

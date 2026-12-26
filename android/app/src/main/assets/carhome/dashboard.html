@@ -161,6 +161,19 @@ body.google-home #searchPill,body.google-home #maneuverCard,body.google-home .sp
 .gctl button{width:56px;height:56px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.14);color:inherit;font-size:20px;box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22);backdrop-filter:blur(14px);cursor:pointer}
 .gctl button:active{transform:scale(.94);background:rgba(255,255,255,.24)}
 #gPlay{width:64px;height:64px;background:rgba(255,255,255,.92);color:#111;font-size:23px}
+.gcard.music{position:relative;overflow:hidden;height:auto;min-height:150px;border-radius:44px;padding:14px 26px;gap:2px;color:#fff}
+.gm-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:brightness(.55);z-index:0}
+.gcard.music>*{position:relative;z-index:1}
+.gm-route{font-size:16px;font-weight:600;opacity:.9}
+.gm-title{font-size:24px;font-weight:750;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gcard.music small{text-align:center;font-size:17px}
+.gm-bar{position:relative;height:7px;border-radius:4px;background:rgba(255,255,255,.35);cursor:pointer}
+#gProgFill{display:block;height:100%;background:#58e02e;border-radius:4px}
+#gProgDot{position:absolute;top:50%;width:20px;height:20px;border-radius:50%;background:#58e02e;border:3px solid #fff;transform:translate(-50%,-50%)}
+.gm-times{display:flex;justify-content:space-between;font-size:15px;opacity:.9}
+.gctl{margin:2px auto 0;justify-content:center}
+.gctl button{background:rgba(255,255,255,.16);border:none;color:#fff}
+#gLike.on,#gShuffle.on{color:#58e02e}
 .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -1335,7 +1348,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 
       <div id="gHomeStrip">
         <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
-        <div class="gcard music"><span class="gm-top"><span class="gic" id="gArtWrap"><img id="gArt" alt="" hidden style="width:56px;height:56px;border-radius:14px;object-fit:cover"><span id="gArtIdle">♪</span></span><span class="gm-meta"><span id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small><span class="gm-from" id="gFrom">Phone media session</span></span><span class="gctl"><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button></span></span><span class="gm-prog"><span id="gCur">0:00</span><span class="gm-bar"><span id="gProgFill" style="display:block"></span></span><span id="gDur">0:00</span></span></div>
+        <div class="gcard music" id="gMusic"><span class="gm-bg" id="gBg"></span><span class="gm-route" id="gRoute">Phone media session</span><span class="gm-title" id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small><span class="gm-prog"><span class="gm-bar" id="gBar"><span id="gProgFill"></span><span id="gProgDot"></span></span></span><span class="gm-times"><span id="gCur">0:00</span><span id="gDur">0:00</span></span><span class="gctl"><button id="gLike" type="button" aria-label="Like">👍</button><button id="gPrev" type="button" aria-label="Previous track">⏮</button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track">⏭</button><button id="gShuffle" type="button" aria-label="Shuffle">🔀</button></span><span id="gFrom" hidden></span><img id="gArt" alt="" hidden><span id="gArtIdle" hidden>♪</span></div>
         <div class="gcard"><span class="gic">🕐</span><span><span id="gClockTxt">--:--</span><small id="gDateTxt">Home map · Google</small></span></div>
         <button class="gcard" id="gMapBack" type="button"><span class="gic">🗺️</span><span>Google<small>Tap: OpenStreetMap</small></span></button>
       </div>
@@ -2584,6 +2597,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     mediaNext: function(){ if (nativeBridge && nativeBridge.mediaNext) nativeBridge.mediaNext(); },
     mediaPrev: function(){ if (nativeBridge && nativeBridge.mediaPrev) nativeBridge.mediaPrev(); },
     mediaSeek: function(sec){ if (nativeBridge && nativeBridge.mediaSeek) nativeBridge.mediaSeek(sec); },
+    mediaLike: function(){ if (nativeBridge && nativeBridge.mediaLike) return nativeBridge.mediaLike(); return false; },
     /* Volume comes from the real bridge (the phone's media volume).
        On a bridge without it, getVolume reports null and the slider
        drives only the dashboard's own stream player — and hides when
@@ -3089,6 +3103,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
+  $('gLike').addEventListener('click', function(){ this.classList.toggle('on'); if(PhoneBridge.mediaLike) PhoneBridge.mediaLike(); });
+  $('gShuffle').addEventListener('click', function(){ var m=PhoneBridge.getMedia(); var on=!(m&&m.shuffleMode); PhoneBridge.setShuffleMode(on?1:0); this.classList.toggle('on',on); });
+  $('gBar').addEventListener('click', function(e){ var r=this.getBoundingClientRect(); ctlSeekFrac((e.clientX-r.left)/r.width); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
   markRail('home'); setTimeout(function(){ if(homeMapMode==='google') refreshHomeMini(); }, 700);
@@ -3116,6 +3133,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('gCur').textContent=$('pillCur').textContent;
     $('gDur').textContent=$('pillDur').textContent;
     $('gProgFill').style.width=$('pillSpPlayed').style.width||'0%';
+    $('gProgDot').style.left=$('pillSpPlayed').style.width||'0%';
+    var gm=PhoneBridge.getMedia(); $('gRoute').textContent=(gm&&gm.route)||$('pillFrom').textContent;
+    if(pa&&pa.src&&!pa.hidden) $('gBg').style.backgroundImage='url('+pa.src+')';
+    $('gShuffle').classList.toggle('on', !!(gm&&gm.shuffleMode));
     $('gPlay').innerHTML=$('pillPlay').innerHTML;
     $('gDateTxt').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
   }, 1000);
