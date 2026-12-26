@@ -125,6 +125,7 @@ class EmulatorScreenshotTest {
     private fun width(scenario: ActivityScenario<Activity>): Double =
         js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
 
+    private fun waitLoadingGone() { for (i in 1..50) { if (device.findObject(androidx.test.uiautomator.By.textContains("Shell connecting")) == null) return; Thread.sleep(500) } }
     // Prototype behaviour checklist: animation, focus, full, rail, menus.
     @Test fun androidAutoAnimationChecklist() {
         val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -134,7 +135,7 @@ class EmulatorScreenshotTest {
             for (i in 1..20) { device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
                 theme = js(scenario, "(function(){var b=document.querySelector('[data-home-theme=auto]');if(b)b.click();return document.body.className})()")
                 if (theme.contains("aa-theme")) break; Thread.sleep(700) }
-            assertTrue("theme $theme", theme.contains("aa-theme"))
+            assertTrue("theme $theme", theme.contains("aa-theme")); waitLoadingGone()
             Thread.sleep(900); shotFast("aa-anim-split-landscape")
             val ctl = js(scenario, "['pillShuffle','pillLike','pillPrev','pillPlay','pillNext','pillRepeat'].map(function(id){var e=document.getElementById(id);var r=e.getBoundingClientRect();return id+':'+Math.round(r.width)+'x'+Math.round(r.height)+':'+(r.right<=innerWidth+2)}).join(',')")
             assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))

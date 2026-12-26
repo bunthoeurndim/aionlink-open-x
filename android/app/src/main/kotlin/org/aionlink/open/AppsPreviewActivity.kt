@@ -390,7 +390,7 @@ class AppsPreviewActivity : ComponentActivity() {
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setBackgroundColor(0xCC8A5A00.toInt())
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12); leftMargin = dp(160); rightMargin = dp(24) }
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(12); leftMargin = dp(72); rightMargin = dp(16) }
             visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
         }.also { root.addView(it) }
         shellLoading = LinearLayout(this).apply {

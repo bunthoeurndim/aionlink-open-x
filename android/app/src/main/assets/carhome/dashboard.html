@@ -1250,7 +1250,7 @@ body.aa-theme.aa-portrait.aa-focus-media #mediaPill{height:62%;width:auto}
 body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:26%;width:auto}
 body.aa-theme.aa-portrait .art-rect{width:min(260px,34%)}
 body.aa-theme.aa-portrait #searchPill{left:184px;right:24px;width:auto}
-@media (prefers-reduced-motion:reduce){body.aa-theme #mediaPill{transition:none}}
+body.aa-theme #mediaPill{transition:width .65s cubic-bezier(.22,1,.36,1),height .65s cubic-bezier(.22,1,.36,1)!important}
 </style>
 </head>
 <body>
@@ -4325,9 +4325,19 @@ body.aa-theme.aa-portrait #searchPill{left:184px;right:24px;width:auto}
   /* Tapping the pill opens the screen that OWNS the current
      source: the Radio screen while a stream is loaded, the
      Media screen for the phone's music. */
+  function aaAnimatePill(toPct){
+    var pill=$('mediaPill'), portrait=document.body.classList.contains('aa-portrait');
+    var r=pill.getBoundingClientRect(), parent=pill.offsetParent||document.body;
+    var scale=parent.getBoundingClientRect().width/(parent.clientWidth||1)||1;
+    var from=portrait?r.height/scale:r.width/scale;
+    var base=portrait?(parent.clientHeight||innerHeight):(parent.clientWidth||innerWidth);
+    var to=base*toPct/100;
+    if(pill.animate){ var a=pill.animate(portrait?[{height:from+'px'},{height:to+'px'}]:[{width:from+'px'},{width:to+'px'}],{duration:650,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'}); a.onfinish=function(){a.cancel()}; }
+  }
   $('mediaPill').addEventListener('click', function(ev){
     if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
        && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){
+      aaAnimatePill(document.body.classList.contains('aa-portrait')?62:53);
       document.body.classList.add('aa-focus-media');
       document.body.classList.remove('aa-focus-map');
       return;
@@ -4344,6 +4354,7 @@ body.aa-theme.aa-portrait #searchPill{left:184px;right:24px;width:auto}
     if(homeTheme!=='auto') return;
     if(ev.target.closest && ev.target.closest('button,input,select,textarea,a')) return;
     if(aaMapDown && Math.hypot(ev.clientX-aaMapDown[0], ev.clientY-aaMapDown[1])>14) return;
+    aaAnimatePill(document.body.classList.contains('aa-portrait')?26:22);
     document.body.classList.add('aa-focus-map');
     document.body.classList.remove('aa-focus-media');
   });
