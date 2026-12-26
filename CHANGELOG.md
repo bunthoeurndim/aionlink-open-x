@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.175-research — 2026-12-26
+
+Shell binder fix: loopback exec ok but binder timed out (174 log).
+Fresh start kills stale ShellServiceMain from older APK before
+launch, binder receiver re-registered dynamically, binder sent to
+explicit receiver twice, stale tcpip pin cleared (old boot/invalid
+or loopback failure, then normal exec fallback). Phone proof pending.
+
 ## 0.42.0.174-research — 2026-12-26
 
 Crash fix: 4 reports NetworkOnMainThreadException in

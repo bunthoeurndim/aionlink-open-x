@@ -75,7 +75,16 @@ object ShellService {
     fun pinnedPort(context: Context): Int {
         val p = context.getSharedPreferences("shellpin", Context.MODE_PRIVATE)
         val port = p.getInt("port", 0); val boot = p.getInt("boot", -2)
-        return if (pinUsable(port, boot, bootCount(context))) port else 0
+        if (pinUsable(port, boot, bootCount(context))) return port
+        // Build175: stale pin (old boot / invalid) must not be trusted
+        // or shown as pinnedPort while pinDetail says not armed.
+        if (port != 0) { p.edit().clear().apply(); pinDetail = "tcpip pin: stale pin cleared (port=$port boot=$boot)"
+            log("Shell $pinDetail") }
+        return 0
+    }
+    fun clearPin(context: Context, why: String) {
+        context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit().clear().apply()
+        pinDetail = "tcpip pin: cleared ($why)"; log("Shell $pinDetail")
     }
     @Volatile private var pinning = false
     fun pinTcpip(context: Context) {
@@ -384,6 +393,29 @@ object ShellService {
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
         "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
         "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
+    /** Build175 fresh start: kill stale ShellServiceMain from older
+     * APK (its binder broadcast goes nowhere / old code) before
+     * launching ours. Bracket trick so pkill does not match itself. */
+    fun freshShellCommand(sourceDir: String, pkg: String): String =
+        "pkill -f '[S]hellServiceMain' 2>/dev/null; sleep 1; " + detachedShellCommand(sourceDir, pkg)
+    @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
+    /** Re-register binder callback dynamically: manifest receiver can
+     * be missed after app update / stopped-package state. */
+    fun registerBinderReceiver(context: Context) {
+        if (dynamicReceiver != null) return
+        try { val r = ShellBinderReceiver(); dynamicReceiver = r
+            val f = android.content.IntentFilter(ACTION_BINDER)
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                context.applicationContext.registerReceiver(r, f, Context.RECEIVER_EXPORTED)
+            else context.applicationContext.registerReceiver(r, f)
+            log("Shell binder receiver re-registered (dynamic, exported)")
+        } catch (e: Exception) { dynamicReceiver = null
+            log("Shell binder receiver register FAILED ${e.javaClass.simpleName}: ${e.message}") }
+    }
+    fun unregisterBinderReceiver(context: Context) {
+        dynamicReceiver?.let { try { context.applicationContext.unregisterReceiver(it) } catch (_: Exception) {} }
+        dynamicReceiver = null
+    }
     fun start(context: Context, onResult: (String) -> Unit) {
         suppressAutoRestart = false
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
@@ -411,11 +443,14 @@ object ShellService {
     private fun startInner(context: Context, onResult: (String) -> Unit) {
         if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
         status = "Shell service: starting via embedded shell..."
-        val cmd = detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)
+        registerBinderReceiver(context)
+        val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
         val pinned = pinnedPort(context)
         log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
-        if (pinned != 0) Thread { log("Shell watchdog exec via loopback=$pinned ok=" +
-            ShellSpike.execLoopback(context, pinned, cmd)) }.apply { isDaemon = true }.start()
+        if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
+            log("Shell watchdog exec via loopback=$pinned ok=$ok")
+            if (!ok) { clearPin(context, "loopback exec failed"); ShellSpike.exec(context, cmd) }
+        }.apply { isDaemon = true }.start()
         else ShellSpike.exec(context, cmd)
         Thread {
             // Build 158: hotspot path needs hotspot start + wireless
@@ -434,7 +469,7 @@ object ShellService {
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
-            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
         }.start()
     }
 
@@ -464,7 +499,7 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
         }.start()
     }
 }
@@ -502,9 +537,12 @@ object ShellServiceMain {
                 .let { at.getMethod("getSystemContext").invoke(it) } as Context
             val binder: IBinder = ShizukuAudioService(systemContext)
             val bundle = Bundle().apply { putBinder("binder", binder) }
-            systemContext.sendBroadcast(Intent(ShellService.ACTION_BINDER)
-                .setPackage(pkg).putExtra("bundle", bundle)
-                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+            val intent = Intent(ShellService.ACTION_BINDER)
+                .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
+                .putExtra("bundle", bundle)
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            systemContext.sendBroadcast(intent)
+            Thread.sleep(1500); systemContext.sendBroadcast(intent)
         } catch (e: Exception) { System.err.println("binder send failed: $e") }
         Looper.loop()
     }
