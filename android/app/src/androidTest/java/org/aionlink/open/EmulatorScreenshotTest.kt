@@ -235,6 +235,11 @@ class EmulatorScreenshotTest {
             }
         }
         assertTrue(ShellSpike.readStreamTolerant(input) == "detached")
+        // Build189: launch log redirect + plain fallback, no /dev/null stderr
+        val det = ShellService.detachedShellCommand("/data/app/base.apk", "org.aionlink.open")
+        val plain = ShellService.plainShellCommand("/data/app/base.apk", "org.aionlink.open")
+        assertTrue(det.contains(ShellService.SHELL_LOG) && !det.contains(">/dev/null 2>&1"))
+        assertTrue(!plain.contains("nohup") && !plain.contains("setsid") && plain.contains(ShellService.SHELL_LOG))
         val ctx = instr.targetContext
         val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val threads = (1..3).map { Thread { results.add(ShellSpike.execLoopback(ctx, 5555, "echo aionlink188")) } }

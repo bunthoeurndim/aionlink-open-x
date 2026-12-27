@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.189-research — 2026-12-27
+
+Detached shell launch binder fix (diag32): spike connect+id works,
+detached echo prints, binder never arrives, stderr went to
+/dev/null so app_process death was invisible. Launch now logs to
+/data/local/tmp/aionlink-shell.log with ShellServiceMain markers
+(start/binder/broadcast/stack), plain app_process fallback at 12s
+(no nohup/setsid), binder timeout dumps ps + launch log into
+diagnostics, normal exec reads stream to EOF like spike.
+
 ## 0.42.0.188-research — 2026-12-27
 
 Shell loopback Stream-closed root fix (diag31): concurrent

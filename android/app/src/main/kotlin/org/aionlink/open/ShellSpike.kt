@@ -126,6 +126,8 @@ object ShellSpike {
     @Volatile var lastExecDetail: String = "adb: not tried yet"
     @Volatile var adbConnected: Boolean? = null
     @Volatile var authFailed: Boolean = false
+    /** Build189: full last loopback output for launch-log dump. */
+    @Volatile var lastLoopbackOutput: String = ""
 
     /** Pairing key presence (validity itself is only proven by a
      * successful authenticated connect; authFailed records that). */
@@ -197,7 +199,7 @@ object ShellSpike {
                     ShellService.log("Shell watchdog $lastExecDetail")
                     if (ok) {
                         val out = readStreamTolerant(m.openStream("shell:$command").openInputStream())
-                        authFailed = false
+                        authFailed = false; lastLoopbackOutput = out
                         ShellService.log("Shell watchdog loopback exec output: ${out.take(120)}")
                         return true }
                 } catch (e: Exception) {
@@ -232,9 +234,13 @@ object ShellSpike {
             try {
                 val m = manager(context)
                 if (!ensureConnected(context, m)) return@Thread
-                m.openStream("shell:$command")
+                // Build189 diag32: spike reads stream to EOF and
+                // works; exec opened stream and never read it.
+                // Read tolerant like spike, log output.
+                val out = readStreamTolerant(m.openStream("shell:$command").openInputStream())
                 authFailed = false
-                lastExecDetail += " stream opened"
+                lastExecDetail += " stream read"
+                ShellService.log("Shell exec output: ${out.take(200)}")
             } catch (e: Exception) { noteFailure(e) }
             finally { activeExecs.decrementAndGet() }
         }.apply { isDaemon = true }.start()

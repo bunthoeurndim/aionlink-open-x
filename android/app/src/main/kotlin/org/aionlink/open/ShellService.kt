@@ -420,9 +420,20 @@ object ShellService {
      * OFF. Root cause 169: app_process was child of adbd shell stream;
      * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
      * setsid+redirect so shell process outlives adbd entirely. */
+    /** Build189 diag32: spike id works, detached echo prints, binder
+     * never arrives, stderr went to /dev/null so app_process death
+     * was invisible. Redirect to a shell-writable log; markers in
+     * ShellServiceMain + timeout ps/cat dump prove where it dies. */
+    const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
         "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
-        "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
+        "org.aionlink.open.ShellServiceMain $pkg' >>$SHELL_LOG 2>&1 < /dev/null & echo detached:\$!"
+    /** Plain fallback if nohup/setsid applet missing/failing on
+     * Samsung toybox (silent death before exec): direct app_process
+     * background, same log. */
+    fun plainShellCommand(sourceDir: String, pkg: String): String =
+        "CLASSPATH=$sourceDir app_process /system/bin " +
+        "org.aionlink.open.ShellServiceMain $pkg >>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!"
     /** Build175 fresh start: kill stale ShellServiceMain from older
      * APK (its binder broadcast goes nowhere / old code) before
      * launching ours. Bracket trick so pkill does not match itself. */
@@ -496,15 +507,34 @@ object ShellService {
             while (service == null && waited < 25000) {
                 Thread.sleep(500); waited += 500
                 if (service == null && waited % 4000 == 0 && !pinning) {
+                    // Build189: at 12s switch to plain launch (no
+                    // nohup/setsid) in case that applet path dies.
+                    val cmd = if (waited >= 12000) plainShellCommand(context.applicationInfo.sourceDir, context.packageName)
+                              else detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)
+                    if (waited == 12000) log("Shell binder not yet 12s, plain launch fallback")
                     val freshPin = pinnedPort(context)
-                    if (freshPin != 0) Thread { ShellSpike.execLoopback(context, freshPin, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
-                    else if (!ShellSpike.isExecRunning()) ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
+                    if (freshPin != 0) Thread { ShellSpike.execLoopback(context, freshPin, cmd) }.apply { isDaemon = true }.start()
+                    else if (!ShellSpike.isExecRunning()) ShellSpike.exec(context, cmd)
                 }
             }
+            if (service == null) dumpShellLaunchLog(context)
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 25s — ${diagnoseDetail(context)}"
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
+    }
+
+    /** Build189: on binder timeout, pull shell launch log + process
+     * list into diagnostics so death point is visible, not guessed. */
+    fun dumpShellLaunchLog(context: Context) {
+        val cmd = "echo ---ps---; ps -A | grep -i shellservice; echo ---log---; tail -c 3000 $SHELL_LOG"
+        try {
+            val pinned = pinnedPort(context)
+            val out = if (pinned != 0) {
+                if (ShellSpike.execLoopback(context, pinned, cmd)) ShellSpike.lastLoopbackOutput else null
+            } else ShellSpike.execSync(context, cmd)
+            log("Shell launch dump: ${out?.take(3000) ?: "unavailable"}")
+        } catch (e: Exception) { log("Shell launch dump FAILED ${e.javaClass.simpleName}: ${e.message}") }
     }
 
     fun stop(context: Context) {
@@ -564,9 +594,14 @@ class ShellBinderReceiver : BroadcastReceiver() {
 
 /** Entry point run by app_process as shell uid. */
 object ShellServiceMain {
+    private fun mark(s: String) {
+        try { java.io.File(ShellService.SHELL_LOG).appendText("main ${System.currentTimeMillis()} $s\n") } catch (_: Exception) {}
+        System.err.println("ShellServiceMain $s")
+    }
     @JvmStatic fun main(args: Array<String>) {
+        mark("start args=${args.joinToString()}")
         Looper.prepareMainLooper()
-        val pkg = args.firstOrNull() ?: return
+        val pkg = args.firstOrNull() ?: run { mark("no pkg arg, exit"); return }
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)
@@ -577,9 +612,11 @@ object ShellServiceMain {
                 .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            mark("binder created, sending broadcast to $pkg")
             systemContext.sendBroadcast(intent)
             Thread.sleep(1500); systemContext.sendBroadcast(intent)
-        } catch (e: Exception) { System.err.println("binder send failed: $e") }
+            mark("broadcast sent x2, looping")
+        } catch (e: Exception) { mark("FAILED ${e.javaClass.name}: ${e.message}\n${e.stackTraceToString().take(2000)}") }
         Looper.loop()
     }
 }
