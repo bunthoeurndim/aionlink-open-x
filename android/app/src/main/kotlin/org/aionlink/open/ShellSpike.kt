@@ -173,7 +173,13 @@ object ShellSpike {
                     adbConnected = ok
                     lastExecDetail = "adb loopback 127.0.0.1:$port attempt=$attempt connect=$ok"
                     ShellService.log("Shell watchdog $lastExecDetail")
-                    if (ok) { m.openStream("shell:$command"); authFailed = false; return true }
+                    if (ok) { // Build187: read stream to EOF — openStream alone
+                        // never proved command ran (diag30 exec ok, no binder).
+                        val out = m.openStream("shell:$command").openInputStream()
+                            .bufferedReader().readText().trim()
+                        authFailed = false
+                        ShellService.log("Shell watchdog loopback exec output: ${out.take(120)}")
+                        return true }
                 } catch (e: Exception) {
                     val cause = generateSequence(e as Throwable) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}:${it.message}" }
                     lastExecDetail = "adb loopback attempt=$attempt FAILED $cause"

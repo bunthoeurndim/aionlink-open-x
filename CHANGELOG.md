@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.187-research — 2026-12-27
+
+Shell pin-arm binder death fix (diag30): loopback exec now reads
+stream to EOF (openStream alone never proved command ran);
+pin thread restarts shell via loopback immediately instead of
+queueing behind 50s single-flight waiter; waiter polls 500ms,
+retries 4s via fresh pin, max 25s; binder receiver stays
+registered. Preview/car shell-on after pin-arm.
+
 ## 0.42.0.186-research — 2026-12-27
 
 AA OSM panel offset/black gap root fix: clip-path px were unscaled

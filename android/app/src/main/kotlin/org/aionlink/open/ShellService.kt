@@ -87,6 +87,7 @@ object ShellService {
         pinDetail = "tcpip pin: cleared ($why)"; log("Shell $pinDetail")
     }
     @Volatile private var pinning = false
+    fun isPinning(): Boolean = pinning
     fun pinTcpip(context: Context) {
         if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
         pinning = true
@@ -105,7 +106,16 @@ object ShellService {
                         .putInt("port", port).putInt("boot", bootCount(context)).apply()
                     pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot (open ADB listener until reboot, key required)"
                     log("Shell $pinDetail reply=$reply")
-                    if (!isRunning()) start(context) { log("Shell watchdog after pin: $it") }
+                    if (!isRunning()) { // Build187: immediate loopback restart,
+                        // NOT start() — that queued behind the 50s waiter
+                        // single-flight and binder never returned (diag30).
+                        registerBinderReceiver(context)
+                        val ok = ShellSpike.execLoopback(context, port,
+                            detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
+                        log("Shell watchdog after pin: loopback restart ok=$ok, verifying binder")
+                        for (i in 1..20) { if (isRunning()) break; Thread.sleep(500) }
+                        log("Shell watchdog after pin: binder ${if (isRunning()) "RUNNING" else "not yet, waiter retries"}")
+                    }
                 } else { pinDetail = "tcpip pin: FAILED port $port not listening reply=$reply"; log("Shell $pinDetail") }
             } catch (e: Exception) { pinDetail = "tcpip pin: FAILED ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail") }
             finally { pinning = false }
@@ -473,25 +483,21 @@ object ShellService {
         }.apply { isDaemon = true }.start()
         else ShellSpike.exec(context, cmd)
         Thread {
-            // Build 158: hotspot path needs hotspot start + wireless
-            // restart + mDNS re-advertise + discovery retries; 20s
-            // was too short. Wait up to ~50s, re-exec each round.
-            for (i in 1..25) {
-                if (service != null) break
-                Thread.sleep(2000)
-                if (service == null && i % 5 == 0) {
-                    if (ShellSpike.isExecRunning()) {
-                        log("Shell exec retry skipped: previous discovery still running")
-                    } else if (pinned != 0) {
-                        // Retry detached only: never pkill a shell that
-                        // may be starting / healthy, binder just slow.
-                        Thread { ShellSpike.execLoopback(context, pinned, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
-                    } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
+            // Build187: poll 500ms, retry every 4s via FRESH pin
+            // (pin may arm mid-wait; captured pinned=0 sent retries
+            // down dead normal exec). Max 25s, no 50s loop.
+            var waited = 0
+            while (service == null && waited < 25000) {
+                Thread.sleep(500); waited += 500
+                if (service == null && waited % 4000 == 0 && !pinning) {
+                    val freshPin = pinnedPort(context)
+                    if (freshPin != 0) Thread { ShellSpike.execLoopback(context, freshPin, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
+                    else if (!ShellSpike.isExecRunning()) ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
-                      else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
-            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
+                      else "Shell service: binder not received in 25s — ${diagnoseDetail(context)}"
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
 
@@ -535,7 +541,9 @@ class ShellBinderReceiver : BroadcastReceiver() {
             ShellService.service = null; ShellService.status = "Shell service: died, restart needed"
             // Spontaneous binder death: restart via current
             // network (real Wi-Fi / car P2P). Bank stop suppresses.
-            if (!ShellService.suppressAutoRestartFlag()) {
+            if (ShellService.isPinning()) {
+                ShellService.log("Shell binder died during pin-arm, pin thread restarts via loopback")
+            } else if (!ShellService.suppressAutoRestartFlag()) {
                 ShellService.log("Shell binder died, auto-restart via current network")
                 ShellService.start(app) { ShellService.log("Shell auto-restart result: $it") }
             } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
