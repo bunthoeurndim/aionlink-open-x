@@ -112,6 +112,18 @@ class AppsPreviewActivity : ComponentActivity() {
                 } else { shellBanner?.visibility = View.VISIBLE; shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi." }
             }
         }
+        // Build 193 one truth: poll live binder; late shell clears
+        // banner/loading and refreshes dashboard once.
+        var wasOn = shellOn
+        val poll = object : Runnable { override fun run() {
+            if (isFinishing || isDestroyed) return
+            val on = ShellService.isRunning()
+            if (on) { shellLoading?.visibility = View.GONE; shellBanner?.visibility = View.GONE
+                if (!wasOn && miniAppSurface?.visibility != View.VISIBLE) { MiniAppLog.add("preview shell arrived (poll): refreshing dashboard"); webView?.reload() } }
+            wasOn = on
+            android.os.Handler(mainLooper).postDelayed(this, 1000)
+        } }
+        android.os.Handler(mainLooper).postDelayed(poll, 1000)
     }
 
     private fun initPreview() {

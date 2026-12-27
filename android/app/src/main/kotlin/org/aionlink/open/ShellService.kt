@@ -373,8 +373,8 @@ object ShellService {
         setupProblem(context)?.let { onResult(it + "\n\n" + blockerText(blocker(context))); return }
         onStep("Waiting: shell starting (pairing / binder)…")
         start(context) { msg ->
-            if (service != null) onStep("Ready: shell + sound route")
-            if (service == null) {
+            if (isRunning()) onStep("Ready: shell + sound route")
+            if (!isRunning()) {
                 val b = blocker(context)
                 log("Shell diagnose after start ($source): ${diagnoseDetail(context)}")
                 // Auto re-pair flow when pairing is the blocker — phone
@@ -489,7 +489,7 @@ object ShellService {
                     } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
-            val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
+            val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
             status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
         }.start()

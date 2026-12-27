@@ -642,7 +642,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } else prepareConnectionInternal(peerId, readOnly, skipQuick)
     }
     private fun prepareConnectionInternal(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
-        event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
+        event("Connect mode=${projection.quality.mode()} shell=${ShellService.isRunning()} bank=${BankMode.isOn(getApplication())}")
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {
             // Build 71, issue 3 — Wi-Fi gate, before ANY connect work:
@@ -1843,7 +1843,7 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
+            Text("Phone status: shell ${if (shizukuStatus == ShizukuStatus.READY) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
                 ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not running yet. Tap Start shell service below (wireless debugging must be on). Pair only if starting fails."
@@ -1978,7 +1978,7 @@ class MainActivity : ComponentActivity() {
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
             OutlinedButton(onClick = {
                 ShellService.ensureReady(context, "start-button") { msg ->
-                    if (ShellService.service == null) shellSetupMsg = msg
+                    if (!ShellService.isRunning()) shellSetupMsg = msg
                     spikeStatus = msg; model.event(msg)
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }

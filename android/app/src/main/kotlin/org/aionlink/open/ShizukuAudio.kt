@@ -90,7 +90,7 @@ object ShizukuAudio {
     }
 
     fun status(context: Context): ShizukuStatus {
-        if (ShellService.service != null) return ShizukuStatus.READY
+        if (ShellService.isRunning()) return ShizukuStatus.READY
         // Binder first: renamed (stealth) manager still delivers binder.
         if (Shizuku.pingBinder()) {
             return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)

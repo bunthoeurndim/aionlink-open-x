@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.193-research — 2026-12-27
+
+One truth for shell state: ShellService.isRunning() (live binder
+ping) drives phone status, sound status and Preview. Preview polls
+that truth every second, so banner/loading clear and dashboard
+refreshes when shell arrives late instead of sticking on Shell OFF
+while Start shell says already running.
+
 ## 0.42.0.192-research — 2026-12-27
 
 Restore whole shell path to proven 178 exactly (ShellService,
