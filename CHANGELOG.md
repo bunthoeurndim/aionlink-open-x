@@ -9,6 +9,9 @@ detached echo prints, binder never arrives, stderr went to
 (start/binder/broadcast/stack), plain app_process fallback at 12s
 (no nohup/setsid), binder timeout dumps ps + launch log into
 diagnostics, normal exec reads stream to EOF like spike.
+Emulator loopback calls bounded: execLoopback overall timeout
+(45s default, 15s test) + disconnect unblock, dedupe retained,
+so hung adbd auth cannot block completion assert.
 
 ## 0.42.0.188-research — 2026-12-27
 

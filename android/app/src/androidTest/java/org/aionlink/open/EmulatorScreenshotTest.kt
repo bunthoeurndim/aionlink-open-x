@@ -242,8 +242,8 @@ class EmulatorScreenshotTest {
         assertTrue(!plain.contains("nohup") && !plain.contains("setsid") && plain.contains(ShellService.SHELL_LOG))
         val ctx = instr.targetContext
         val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
-        val threads = (1..3).map { Thread { results.add(ShellSpike.execLoopback(ctx, 5555, "echo aionlink188")) } }
-        threads.forEach { it.start() }; threads.forEach { it.join(90000) }
+        val threads = (1..3).map { Thread { results.add(ShellSpike.execLoopback(ctx, 5555, "echo aionlink188", 15000)) } }
+        val t0 = System.currentTimeMillis(); threads.forEach { it.start() }; threads.forEach { it.join(30000) }; assertTrue("loopback bounded elapsed=${System.currentTimeMillis()-t0}", System.currentTimeMillis()-t0 < 30000)
         android.util.Log.i("AionLink188", "emulator loopback results=$results detail=${ShellSpike.lastExecDetail}")
         assertTrue("loopback calls completed", results.size == 3)
     }

@@ -181,11 +181,27 @@ object ShellSpike {
     } catch (e: Exception) { noteFailure(e); null }
 
     /** Build 169: exec via pinned loopback TCP port, no mDNS/Wi-Fi. */
-    fun execLoopback(context: Context, port: Int, command: String): Boolean {
+    fun execLoopback(context: Context, port: Int, command: String, timeoutMs: Long = 45000): Boolean {
         if (!loopbackInFlight.compareAndSet(false, true)) {
             ShellService.log("Shell watchdog loopback exec already in flight, deduped")
             return true
         }
+        // Build189 emulator: adbd connect/read can hang unbounded
+        // (auth wait) -> loopback calls never completed, assert
+        // timeout. Bound whole call; on timeout disconnect manager
+        // to unblock socket read, return false (retry via waiter).
+        val fut = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r).apply { isDaemon = true; name = "shell-loopback" } }
+            .submit<Boolean> { execLoopbackInner(context, port, command) }
+        return try { fut.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        catch (e: java.util.concurrent.TimeoutException) {
+            ShellService.log("Shell watchdog loopback exec timeout ${timeoutMs}ms port=$port")
+            lastExecDetail = "adb loopback timeout ${timeoutMs}ms port=$port"
+            synchronized(this) { try { manager?.disconnect() } catch (_: Exception) {}; manager = null }
+            fut.cancel(true); false
+        } catch (e: Exception) { lastExecDetail = "adb loopback FAILED ${e.message}"; false }
+    }
+    private fun execLoopbackInner(context: Context, port: Int, command: String): Boolean {
         activeExecs.incrementAndGet()
         adbLock.lock()
         try {
