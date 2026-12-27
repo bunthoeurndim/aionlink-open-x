@@ -896,9 +896,6 @@ class DashboardBridge(
     @JavascriptInterface
     fun localNowPlaying(): String = LocalMusicPlayer.stateJson(appContext)
 
-    @JavascriptInterface fun localPlayIndex(i: Int): Boolean =
-        LocalMusicPlayer.playTrack(appContext, i)
-
     @JavascriptInterface
     fun localPlayIndex(i: Int, positionSec: Int): Boolean =
         LocalMusicPlayer.playTrack(appContext, i, positionSec.coerceAtLeast(0) * 1000L)

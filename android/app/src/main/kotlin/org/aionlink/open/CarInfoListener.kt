@@ -379,9 +379,8 @@ class CarInfoListener : NotificationListenerService() {
         }
 
         /**
-         * Clear every captured notification, on the phone as well as locally.
-         * Cancels each key individually plus cancel-all (some Samsung/group
-         * rows survive cancel-all alone). False when the listener is not
+         * Clear every captured notification in AionLink ONLY (185: phone
+         * notifications stay). False when the listener is not
          * connected (permission revoked / not yet rebound after an update):
          * the page then hides rows locally and the badge still resets, and
          * a rebind is requested so the next clear reaches the phone.
@@ -395,10 +394,9 @@ class CarInfoListener : NotificationListenerService() {
                 updateNotifications { emptyList() }
                 return false
             }
-            items.forEach { item -> try { listener.cancelNotification(item.key) } catch (_: Exception) { } }
-            try { listener.cancelAllNotifications() } catch (_: Exception) { }
+            // 185 Naomi: Clear all clears AionLink list ONLY, never phone.
             updateNotifications { emptyList() }
-            FallbackLog.add("clearNotifications: cleared ${items.size}")
+            FallbackLog.add("clearNotifications: cleared ${items.size} in AionLink only")
             return true
         }
 

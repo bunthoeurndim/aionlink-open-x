@@ -1309,6 +1309,26 @@ body.aa-theme.aa-portrait.aa-focus-media #mediaPill{height:64%}
 body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:30%}
 body.aa-theme .mp-controls .ctl{width:72px;height:72px}
 body.aa-theme #pillPlay{width:88px;height:88px}
+
+/* 185: OSM inside AA map panel only (clipped), panels fill vertical,
+   rail never eats other pages (content offset past 176 rail). */
+body.aa-theme #mediaPill{top:12px;bottom:12px;right:12px}
+body.aa-theme.aa-osm #mapFixed{clip-path:inset(12px calc(36% + 24px) 12px 188px round 36px)}
+body.aa-theme.aa-osm.aa-focus-media #mapFixed{clip-path:inset(12px calc(56% + 24px) 12px 188px round 36px)}
+body.aa-theme.aa-osm.aa-focus-map #mapFixed{clip-path:inset(12px calc(30% + 24px) 12px 188px round 36px)}
+body.aa-theme.aa-osm #mapFixed>*{display:block!important}
+body.aa-theme.aa-osm #searchPill{display:flex!important;left:212px;top:36px;right:auto;width:34%}
+body.aa-theme.aa-osm.aa-focus-media #searchPill{width:24%}
+body.aa-theme.aa-portrait.aa-osm #mapFixed{clip-path:inset(12px 12px calc(42% + 24px) 188px round 36px)}
+body.aa-theme.aa-portrait.aa-osm.aa-focus-media #mapFixed{clip-path:inset(12px 12px calc(64% + 24px) 188px round 36px)}
+body.aa-theme.aa-portrait.aa-osm.aa-focus-map #mapFixed{clip-path:inset(12px 12px calc(30% + 24px) 188px round 36px)}
+body.aa-theme.aa-portrait #mediaPill{left:188px;right:12px;bottom:12px}
+body.aa-theme .sub-screen{left:200px;top:12px;bottom:12px;right:12px}
+body.aa-theme .full-screen,body.aa-theme .wx-screen,body.aa-theme .gnav-screen{left:176px}
+body.aa-theme #mediaScreen{left:176px}
+body.aa-theme #mediaScreen .sub-bar{padding-left:48px}
+body.aa-theme #mediaScreen .media-body{padding-left:48px}
+body.aa-theme .notif-banner .nb-open{display:none!important}
 </style>
 </head>
 <body>
@@ -1347,8 +1367,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
       <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
         <span class="nb-sender" id="nbSender"></span><br>
         <span class="nb-text" id="nbText"></span></span>
-      <button class="nb-open" id="nbOpen" type="button">Open</button>
-      <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
+            <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
     </div>
     <div class="dash rail-icons" id="dash">
       <div class="scrim"></div>
@@ -2385,9 +2404,10 @@ body.aa-theme #pillPlay{width:88px;height:88px}
        Either way the scale is one uniform factor and the stage is
        centred in the visible box. */
     document.body.classList.toggle('aa-portrait', box.h>box.w);
-    var W=DESIGN_W, H=(fitMode==='fit') ? Math.round(DESIGN_W*box.h/Math.max(box.w,1)) : DESIGN_H;
+    var aaFit=document.body.classList.contains('aa-theme');
+    var W=DESIGN_W, H=(fitMode==='fit'||aaFit) ? Math.round(DESIGN_W*box.h/Math.max(box.w,1)) : DESIGN_H;
     stageW=W; stageH=H;
-    var s=(fitMode==='fit') ? box.w/W : Math.min(box.w/W, box.h/H);
+    var s=(fitMode==='fit'||aaFit) ? box.w/W : Math.min(box.w/W, box.h/H);
     if(!(s>0) || !isFinite(s)) s=1;
     /* Target: the stage centred in the visible box (client space). */
     var cx=box.x+box.w/2, cy=box.y+box.h/2;
@@ -2822,8 +2842,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
     },
     localPlayIndex: function(i, posSec){
       if (nativeBridge && nativeBridge.localPlayIndex){ try {
-        if(typeof posSec==='number') return !!nativeBridge.localPlayIndex(i, posSec);
-        return !!nativeBridge.localPlayIndex(i);
+        return !!nativeBridge.localPlayIndex(i, (typeof posSec==='number')?posSec:0);
       } catch(e){} }
       return false;
     },
@@ -2839,6 +2858,8 @@ body.aa-theme #pillPlay{width:88px;height:88px}
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
+    reportHomeTheme: function(mode){ if (nativeBridge && nativeBridge.reportHomeTheme){ try { nativeBridge.reportHomeTheme(mode); } catch(e){} } },
+    reportAaFocus: function(mode){ if (nativeBridge && nativeBridge.reportAaFocus){ try { nativeBridge.reportAaFocus(mode); } catch(e){} } },
     getDisplayMode: function(){ if (nativeBridge && nativeBridge.getDisplayMode){ try { return nativeBridge.getDisplayMode()||''; } catch(e){} } return ''; },
     setDisplayMode: function(mode){ if (nativeBridge && nativeBridge.setDisplayMode){ try { nativeBridge.setDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
@@ -3194,12 +3215,12 @@ body.aa-theme #pillPlay{width:88px;height:88px}
     var sh=(lastFit&&lastFit.stageH>0)?lastFit.stageH:DESIGN_H;
     var pct=aaMediaPct();
     if(document.body.classList.contains('aa-portrait')){
-      return {x:200,y:24,w:Math.max(50,DESIGN_W-200-24),
-        h:Math.max(50,sh*(100-pct)/100-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+      return {x:188,y:12,w:Math.max(50,DESIGN_W-188-12),
+        h:Math.max(50,sh*(100-pct)/100-24),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
     }
     var mediaW=DESIGN_W*pct/100;
-    return {x:200,y:24,w:Math.max(50,DESIGN_W-200-mediaW-48),
-      h:Math.max(50,Math.min(sh,960)-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+    return {x:188,y:12,w:Math.max(50,DESIGN_W-188-mediaW-24),
+      h:Math.max(50,sh-24),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
   }
   window.__aaMapRect=function(){ var r=aaMapRect(); return r?JSON.stringify(r):'null'; };
   function refreshHomeMini(){
@@ -3207,6 +3228,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
        home-map toggle used to re-show Google Maps over Settings/Media/etc.
        Home mini-app only ever shows on Home. */
     if(typeof currentScreen==='string' && currentScreen!=='home') return;
+    document.body.classList.toggle('aa-osm', homeMapMode!=='google');
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
@@ -3218,7 +3240,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
   function setHomeMapMode(mode){
-    homeMapMode=mode;
+    homeMapMode=mode; document.body.classList.toggle('aa-osm', mode!=='google');
     try { localStorage.setItem('homeMapMode', mode); } catch(e){}
     PhoneBridge.setHomeMapMode(mode);
     if(mode==='google') refreshHomeMini();
@@ -3232,7 +3254,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
   }
   $('setHomeOsm').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
   $('setHomeGoogle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
-  syncHomeMapSeg();
+  syncHomeMapSeg(); document.body.classList.toggle('aa-osm', homeMapMode!=='google');
   $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
   $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
@@ -3634,7 +3656,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
   var homeTheme='nightmap';
   function setHomeTheme(mode, fromUser){
     homeTheme=(mode==='auto')?'auto':'nightmap';
-    document.body.classList.toggle('aa-theme', homeTheme==='auto');
+    document.body.classList.toggle('aa-theme', homeTheme==='auto'); if(typeof fit==='function') fit();
     if(homeTheme!=='auto') document.body.classList.remove('aa-focus-media','aa-focus-map');
     syncSettingsUI(); saveSession();
     try{ if(window.PhoneBridge&&PhoneBridge.reportHomeTheme) PhoneBridge.reportHomeTheme(homeTheme); }catch(e){}
@@ -4649,7 +4671,7 @@ body.aa-theme #pillPlay{width:88px;height:88px}
       $('msLocalAllow').hidden=false;
       return;
     }
-    if(localListStale || !localList){ localList=PhoneBridge.getLocalTracks(); localListStale=false; }
+    if(localListStale || !localList || !localList.length){ localList=PhoneBridge.getLocalTracks(); localListStale=false; }
     var list=localList;
     if(!list || !list.length){
       body.style.display='none'; empty.style.display='flex';

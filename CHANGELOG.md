@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.185-research — 2026-12-27
+
+AA: OSM selected shows inside map panel (clipped), Google tap-focus
+root fix (reportAaFocus/reportHomeTheme missing from JS bridge
+wrapper — native never knew media focused / theme not reported);
+rail no longer eats menu pages (content offset past 176 rail);
+home panels fill vertical (AA fit-height, 12px insets, map rect
+uncapped); local music reloads library when empty + single
+localPlayIndex signature; notification Open button removed,
+Clear all clears AionLink only, never phone notifications.
+
 ## 0.42.0.184-research — 2026-12-27
 
 AA fixes (Naomi screenshots): prototype-size consistent rail

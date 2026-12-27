@@ -209,6 +209,7 @@ object LocalMusicPlayer {
      * local music takes the sound. False when there is no such track.
      */
     fun playTrack(context: Context, index: Int, positionMs: Long = 0L): Boolean {
+        if (tracks.isEmpty()) loadTracks(context)
         val list = tracks
         if (index !in list.indices) return false
         val exo = ensurePlayer(context)
@@ -240,6 +241,7 @@ object LocalMusicPlayer {
      * first track (or the saved resume track). False when the library
      * is empty. */
     fun playPause(context: Context): Boolean {
+        if (tracks.isEmpty()) loadTracks(context)
         val exo = player
         if (exo == null || currentIndex !in tracks.indices) {
             val resume = savedResume(context)
