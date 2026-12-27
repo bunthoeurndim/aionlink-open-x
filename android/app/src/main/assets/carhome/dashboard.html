@@ -1326,6 +1326,12 @@ body.aa-theme.aa-portrait #mediaPill{left:188px;right:12px;bottom:12px}
 body.aa-theme .sub-screen{left:200px;top:12px;bottom:12px;right:12px}
 body.aa-theme .full-screen,body.aa-theme .wx-screen,body.aa-theme .gnav-screen{left:176px}
 body.aa-theme #mediaScreen{left:176px}
+/* #phoneScreen{left:0;top:0;bottom:0;right:0} (ID) beats the
+   .sub-screen rule above, so AA geometry must be explicit by ID;
+   inner padding drops from rail-clearance 166 to panel 48. */
+body.aa-theme #phoneScreen{left:200px;top:12px;bottom:12px;right:12px}
+body.aa-theme #phoneScreen .sub-bar{padding-left:48px}
+body.aa-theme #phoneScreen .phone-body{padding-left:48px}
 body.aa-theme #mediaScreen .sub-bar{padding-left:48px}
 body.aa-theme #mediaScreen .media-body{padding-left:48px}
 body.aa-theme .notif-banner .nb-open{display:none!important}

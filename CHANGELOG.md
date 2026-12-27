@@ -10,6 +10,8 @@ home panels fill vertical (AA fit-height, 12px insets, map rect
 uncapped); local music reloads library when empty + single
 localPlayIndex signature; notification Open button removed,
 Clear all clears AionLink only, never phone notifications.
+Phone page AA geometry explicit by ID (left 200, 12 insets) —
+#phoneScreen left:0 beat .sub-screen rule (emulator subLeft=0).
 
 ## 0.42.0.184-research — 2026-12-27
 
