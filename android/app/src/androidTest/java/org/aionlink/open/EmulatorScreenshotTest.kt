@@ -152,6 +152,10 @@ class EmulatorScreenshotTest {
             assertTrue("google contained $contained", contained.contains("overlap=false"))
             val railStyle = js(scenario, "(function(){var b=document.querySelector('.rail button.on')||document.querySelector('.rail button');var n=b.querySelector('.r-name');return getComputedStyle(document.getElementById('rail')).backgroundColor+'|label='+getComputedStyle(n).display+'|'+n.textContent})()")
             assertTrue("rail prototype $railStyle", railStyle.contains("label=block"))
+            // 182: every rail label fully visible — height >= 1.25x font,
+            // no scrollHeight overflow (flex-shrink clipped labels half).
+            val labelH = js(scenario, "(function(){var ns=[].slice.call(document.querySelectorAll('.rail button .r-name'));var bad=ns.filter(function(n){var fs=parseFloat(getComputedStyle(n).fontSize);return n.getBoundingClientRect().height<fs*1.25||n.scrollHeight>n.clientHeight+1});return 'labels='+ns.length+' bad='+bad.length+' minH='+Math.min.apply(null,ns.map(function(n){return Math.round(n.getBoundingClientRect().height)}))})()")
+            assertTrue("rail label height $labelH", labelH.contains("bad=0"))
             Thread.sleep(400); shotFast("aa-fake-google-contained-landscape")
             js(scenario, "document.getElementById('fakeGoogle').remove();'removed'")
             Thread.sleep(900); shotFast("aa-anim-split-landscape")

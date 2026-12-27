@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.182-research — 2026-12-27
+
+Android Auto rail labels fully visible: rail buttons no longer
+flex-shrink below content height (labels clipped half height);
+label line-height 1.4, icon/label flex-none. Emulator asserts
+every rail label height vs font size + scrollHeight.
+
 ## 0.42.0.181-research — 2026-12-27
 
 Android Auto prototype parity: Google Maps mini-app contained
