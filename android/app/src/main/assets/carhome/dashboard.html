@@ -1258,6 +1258,21 @@ body.aa-portrait #mediaScreen .media-body{flex-direction:column;overflow-y:auto}
 body.aa-portrait #mediaScreen .np-card{width:auto;flex:none}
 body.aa-portrait #mediaScreen .media-art{height:300px}
 body.aa-portrait #mediaScreen .media-side{flex:none;min-height:420px}
+/* No-clipping pass (emulator 180 visual fails): panel children can
+   never exceed panel; full Media stacks in portrait by orientation
+   too, not only the aa-portrait class (rotation race left queue
+   clipped right); source tabs + queue keep min-width:0. */
+body.aa-theme #mediaPill>*{max-width:100%;box-sizing:border-box;min-width:0}
+body.aa-theme .mp-controls{max-width:100%}
+body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:100%;box-sizing:border-box}
+#mediaScreen .media-body,#mediaScreen .media-side,#mediaScreen .ms-src{min-width:0;box-sizing:border-box}
+#mediaScreen .ms-src button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:portrait){
+  #mediaScreen .media-body{flex-direction:column;overflow-y:auto;overflow-x:hidden}
+  #mediaScreen .np-card{width:auto;max-width:100%;flex:none}
+  #mediaScreen .media-side{flex:none;width:100%;min-height:420px}
+  #mediaScreen .media-art{height:300px}
+}
 </style>
 </head>
 <body>

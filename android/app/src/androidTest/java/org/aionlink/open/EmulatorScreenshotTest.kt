@@ -130,6 +130,12 @@ class EmulatorScreenshotTest {
     private fun width(scenario: ActivityScenario<Activity>): Double =
         js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
 
+    // Right-edge regression (emulator 180: repeat/time + queue clipped):
+    // every named element must end inside the viewport width.
+    private fun assertRightEdges(scenario: ActivityScenario<Activity>, label: String, selector: String) {
+        val out = js(scenario, "(function(){var els=document.querySelectorAll('$selector');var bad=[];els.forEach(function(e){var r=e.getBoundingClientRect();if(r.width>0&&r.right>innerWidth+2)bad.push((e.id||e.className)+':'+Math.round(r.right)+'>'+innerWidth)});return bad.length?bad.join(','):'ok:'+els.length})()")
+        assertTrue("right edges $label $out", out.contains("ok:"))
+    }
     private fun waitLoadingGone() { for (i in 1..50) { if (device.findObject(androidx.test.uiautomator.By.textContains("Shell connecting")) == null) return; Thread.sleep(500) } }
     // Prototype behaviour checklist: animation, focus, full, rail, menus.
     @Test fun androidAutoAnimationChecklist() {
@@ -148,6 +154,7 @@ class EmulatorScreenshotTest {
             js(scenario, "document.getElementById('pillTitle').click();'clicked'")
             Thread.sleep(300); shotFast("aa-anim-media-mid-landscape")
             Thread.sleep(900); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
+            assertRightEdges(scenario, "focus-landscape", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
             // In-page rAF samples: bridge/screenshot latency cannot miss mid.
             val samples = js(scenario, "(window.__aaSamples||[]).join(',')").trim('"')
             val widths = samples.split(",").mapNotNull { it.substringAfter(":").toDoubleOrNull() }
@@ -158,6 +165,7 @@ class EmulatorScreenshotTest {
             val full = js(scenario, "(function(){var s=document.getElementById('mediaScreen');var side=document.querySelector('#mediaScreen .media-side');var r=side?side.getBoundingClientRect():null;return (!s.hidden)+':sideRight='+(r?Math.round(r.right):-1)+':vw='+innerWidth})()")
             shotFast("aa-anim-media-full-landscape")
             assertTrue("full media $full", full.contains("true"))
+            assertRightEdges(scenario, "full-landscape", "#mediaScreen .np-card,#mediaScreen .media-side,#msSrcRow")
             // Back home, map focus (tap map area)
             js(scenario, "NightMapTest.railTap('home');'home'"); Thread.sleep(700)
             js(scenario, "(function(){var m=document.getElementById('ferrostarMap')||document.getElementById('schematicMap');if(m)m.click();return document.body.className})()")
@@ -180,6 +188,9 @@ class EmulatorScreenshotTest {
             Thread.sleep(1200); shotFast("aa-anim-split-portrait")
             js(scenario, "NightMapTest.railTap('home');document.getElementById('pillTitle').click();'c'")
             Thread.sleep(220); shotFast("aa-anim-media-mid-portrait"); Thread.sleep(900); shotFast("aa-anim-media-focus-portrait")
+            assertRightEdges(scenario, "focus-portrait", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
+            js(scenario, "document.getElementById('pillTitle').click();'c'"); Thread.sleep(900); shotFast("aa-anim-media-full-portrait")
+            assertRightEdges(scenario, "full-portrait", "#mediaScreen .np-card,#mediaScreen .media-side,#msSrcRow")
             js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-portrait")
         }
     }

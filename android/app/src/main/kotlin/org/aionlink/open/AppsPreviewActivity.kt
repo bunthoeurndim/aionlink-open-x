@@ -148,6 +148,19 @@ class AppsPreviewActivity : ComponentActivity() {
             setBackgroundColor(0xFF0B0F14.toInt())
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        // Edge-to-edge (targetSdk 35): without insets the WebView and
+        // shell banner draw UNDER the system nav bar — right edge in
+        // landscape (media panel repeat/time clipped), bottom in
+        // portrait (banner over nav buttons), emulator 180 shots.
+        // Pad root by system bars + cutout so every child (dashboard,
+        // banner, loading) sits inside the visible area.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         // Native YouTube screen (branch feature/native-youtube): embedded in the
         // dashboard's fitted stage by [youTubeOverlay] from the rect the page passes
         // (same inset as the car — right of the rail, below the top chrome — inside
