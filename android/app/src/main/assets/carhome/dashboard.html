@@ -7437,12 +7437,6 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     notifBannerCurrent=null;
     maybeShowNotifBanner();
   }
-  if($('nbOpen')) $('nbOpen').addEventListener('click', function(ev){
-    ev.stopPropagation();
-    var n=notifBannerCurrent; if(!n) return;
-    hideNotifBanner();
-    openNotifApp(n);
-  });
   if($('nbX')) $('nbX').addEventListener('click', function(ev){
     ev.stopPropagation();
     hideNotifBanner();
