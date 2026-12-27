@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.192-research — 2026-12-27
+
+Restore whole shell path to proven 178 exactly (ShellService,
+ShellSpike, ShellPairing byte-identical to main/178; BankMode was
+already identical). Removes 186-191 pin/loopback/pair-once/launch
+changes that broke shell start (diag30-32, diag23/24). Android Auto
+theme and all non-shell work kept unchanged.
+
 ## 0.42.0.191-research — 2026-12-27
 
 Restore 178 proven shell order: launch via normal wireless ADB

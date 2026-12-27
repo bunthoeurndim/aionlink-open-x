@@ -27,19 +27,7 @@ object ShellPairing {
      * entry must not depend on the notification reply action. */
     @Volatile var port: Int = -1
     @Volatile var paired: Boolean = false
-    @Volatile private var lastStartMs: Long = 0
-    /** Build190 pair once: key present + no auth failure = already
-     * paired, never show pairing notification again. Dedupe starts. */
-    fun shouldStartPairing(keyPresent: Boolean, authFailed: Boolean, nowMs: Long, lastMs: Long): Boolean =
-        (!keyPresent || authFailed) && nowMs - lastMs > 60000
     fun start(context: Context, openSettings: Boolean = true) {
-        val now = System.currentTimeMillis()
-        if (!shouldStartPairing(ShellSpike.keyState(context) == "present", ShellSpike.authFailed, now, lastStartMs)) {
-            status = if (ShellSpike.keyState(context) == "present" && !ShellSpike.authFailed)
-                "Shell pairing: already paired (pair once, reuse)" else "Shell pairing: already searching"
-            ShellService.log(status); return
-        }
-        lastStartMs = now
         status = "Shell pairing: searching for pairing service..."
         port = -1; paired = false
         context.startForegroundService(Intent(context, ShellPairingService::class.java).setAction("start"))
@@ -113,7 +101,7 @@ class ShellPairingService : Service() {
     private fun startSearch() {
         if (started) return; started = true
         mdns = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, port ->
-            if (port > 0 && port != ShellPairing.port) {
+            if (port > 0) {
                 ShellPairing.port = port
                 ShellPairing.status = "Shell pairing: pairing code dialog detected (port $port)"
                 getSystemService(NotificationManager::class.java).notify(4711, inputNotification(port))

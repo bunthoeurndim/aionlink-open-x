@@ -87,9 +87,7 @@ object ShellService {
         pinDetail = "tcpip pin: cleared ($why)"; log("Shell $pinDetail")
     }
     @Volatile private var pinning = false
-    fun isPinning(): Boolean = pinning
     fun pinTcpip(context: Context) {
-        if (isRunning()) { log("Shell tcpip pin skipped: shell running, protected (190)"); return }
         if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
         pinning = true
         Thread {
@@ -107,16 +105,7 @@ object ShellService {
                         .putInt("port", port).putInt("boot", bootCount(context)).apply()
                     pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot (open ADB listener until reboot, key required)"
                     log("Shell $pinDetail reply=$reply")
-                    if (!isRunning()) { // Build187: immediate loopback restart,
-                        // NOT start() — that queued behind the 50s waiter
-                        // single-flight and binder never returned (diag30).
-                        registerBinderReceiver(context)
-                        val ok = ShellSpike.execLoopback(context, port,
-                            detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
-                        log("Shell watchdog after pin: loopback restart ok=$ok, verifying binder")
-                        for (i in 1..20) { if (isRunning()) break; Thread.sleep(500) }
-                        log("Shell watchdog after pin: binder ${if (isRunning()) "RUNNING" else "not yet, waiter retries"}")
-                    }
+                    if (!isRunning()) start(context) { log("Shell watchdog after pin: $it") }
                 } else { pinDetail = "tcpip pin: FAILED port $port not listening reply=$reply"; log("Shell $pinDetail") }
             } catch (e: Exception) { pinDetail = "tcpip pin: FAILED ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail") }
             finally { pinning = false }
@@ -421,20 +410,9 @@ object ShellService {
      * OFF. Root cause 169: app_process was child of adbd shell stream;
      * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
      * setsid+redirect so shell process outlives adbd entirely. */
-    /** Build189 diag32: spike id works, detached echo prints, binder
-     * never arrives, stderr went to /dev/null so app_process death
-     * was invisible. Redirect to a shell-writable log; markers in
-     * ShellServiceMain + timeout ps/cat dump prove where it dies. */
-    const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
         "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
-        "org.aionlink.open.ShellServiceMain $pkg' >>$SHELL_LOG 2>&1 < /dev/null & echo detached:\$!"
-    /** Plain fallback if nohup/setsid applet missing/failing on
-     * Samsung toybox (silent death before exec): direct app_process
-     * background, same log. */
-    fun plainShellCommand(sourceDir: String, pkg: String): String =
-        "CLASSPATH=$sourceDir app_process /system/bin " +
-        "org.aionlink.open.ShellServiceMain $pkg >>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!"
+        "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
     /** Build175 fresh start: kill stale ShellServiceMain from older
      * APK (its binder broadcast goes nowhere / old code) before
      * launching ours. Bracket trick so pkill does not match itself. */
@@ -487,55 +465,34 @@ object ShellService {
         status = "Shell service: starting via embedded shell..."
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        Thread { val pinned = pinnedPort(context) //191: 178 proven order, no pin-before (tcpip restart broke binder catch)
+        val pinned = pinnedPort(context)
         log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
-        if (pinned != 0) { val ok = ShellSpike.execLoopback(context, pinned, cmd)
+        if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
             log("Shell watchdog exec via loopback=$pinned ok=$ok")
-            if (!ok) { // Build188: diag31 port still listening (connect=true
-                // every attempt) but pin cleared, losing the only route.
-                // Clear only when the pinned port is truly dead.
-                val alive = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", pinned), 800); true } } catch (_: Exception) { false }
-                if (alive) log("Shell tcpip pin kept: port $pinned still listening, exec retry via waiter")
-                else clearPin(context, "loopback port dead")
-                ShellSpike.exec(context, cmd) }
-        } else ShellSpike.exec(context, cmd)
-        }.apply { isDaemon = true; name = "shell-launch-190" }.start()
+            if (!ok) { clearPin(context, "loopback exec failed"); ShellSpike.exec(context, cmd) }
+        }.apply { isDaemon = true }.start()
+        else ShellSpike.exec(context, cmd)
         Thread {
-            // Build187: poll 500ms, retry every 4s via FRESH pin
-            // (pin may arm mid-wait; captured pinned=0 sent retries
-            // down dead normal exec). Max 25s, no 50s loop.
-            var waited = 0
-            while (service == null && waited < 25000) {
-                Thread.sleep(500); waited += 500
-                if (service == null && waited % 4000 == 0 && !pinning) {
-                    // Build189: at 12s switch to plain launch (no
-                    // nohup/setsid) in case that applet path dies.
-                    val cmd = if (waited >= 12000) plainShellCommand(context.applicationInfo.sourceDir, context.packageName)
-                              else detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)
-                    if (waited == 12000) log("Shell binder not yet 12s, plain launch fallback")
-                    val freshPin = pinnedPort(context)
-                    if (freshPin != 0) Thread { ShellSpike.execLoopback(context, freshPin, cmd) }.apply { isDaemon = true }.start()
-                    else if (!ShellSpike.isExecRunning()) ShellSpike.exec(context, cmd)
+            // Build 158: hotspot path needs hotspot start + wireless
+            // restart + mDNS re-advertise + discovery retries; 20s
+            // was too short. Wait up to ~50s, re-exec each round.
+            for (i in 1..25) {
+                if (service != null) break
+                Thread.sleep(2000)
+                if (service == null && i % 5 == 0) {
+                    if (ShellSpike.isExecRunning()) {
+                        log("Shell exec retry skipped: previous discovery still running")
+                    } else if (pinned != 0) {
+                        // Retry detached only: never pkill a shell that
+                        // may be starting / healthy, binder just slow.
+                        Thread { ShellSpike.execLoopback(context, pinned, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
+                    } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
-            if (service == null) dumpShellLaunchLog(context)
             val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
-                      else "Shell service: binder not received in 25s — ${diagnoseDetail(context)}"
-            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
+                      else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
+            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
         }.start()
-    }
-
-    /** Build189: on binder timeout, pull shell launch log + process
-     * list into diagnostics so death point is visible, not guessed. */
-    fun dumpShellLaunchLog(context: Context) {
-        val cmd = "echo ---ps---; ps -A | grep -i shellservice; echo ---log---; tail -c 3000 $SHELL_LOG"
-        try {
-            val pinned = pinnedPort(context)
-            val out = if (pinned != 0) {
-                if (ShellSpike.execLoopback(context, pinned, cmd)) ShellSpike.lastLoopbackOutput else null
-            } else ShellSpike.execSync(context, cmd)
-            log("Shell launch dump: ${out?.take(3000) ?: "unavailable"}")
-        } catch (e: Exception) { log("Shell launch dump FAILED ${e.javaClass.simpleName}: ${e.message}") }
     }
 
     fun stop(context: Context) {
@@ -564,25 +521,21 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
         }.start()
     }
 }
 
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ShellService.log("Shell binder broadcast received action=${intent.action} extras=${intent.extras?.keySet()}")
-        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: run { ShellService.log("Shell binder broadcast NO binder extra"); return }
-        if (ShellService.service?.asBinder() === binder && ShellService.isRunning()) return
+        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
         val app = context.applicationContext
         try { binder.linkToDeath({
             ShellService.service = null; ShellService.status = "Shell service: died, restart needed"
             // Spontaneous binder death: restart via current
             // network (real Wi-Fi / car P2P). Bank stop suppresses.
-            if (ShellService.isPinning()) {
-                ShellService.log("Shell binder died during pin-arm, pin thread restarts via loopback")
-            } else if (!ShellService.suppressAutoRestartFlag()) {
+            if (!ShellService.suppressAutoRestartFlag()) {
                 ShellService.log("Shell binder died, auto-restart via current network")
                 ShellService.start(app) { ShellService.log("Shell auto-restart result: $it") }
             } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
@@ -590,20 +543,16 @@ class ShellBinderReceiver : BroadcastReceiver() {
         ShellService.status = "Shell service: binder received"
         Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
         ShellService.log("Shell binder received: running shell protected")
-        ShellService.log("Shell running protected: no pin-arm while binder alive (190)")
+        if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
+        else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")
     }
 }
 
 /** Entry point run by app_process as shell uid. */
 object ShellServiceMain {
-    private fun mark(s: String) {
-        try { java.io.File(ShellService.SHELL_LOG).appendText("main ${System.currentTimeMillis()} $s\n") } catch (_: Exception) {}
-        System.err.println("ShellServiceMain $s")
-    }
     @JvmStatic fun main(args: Array<String>) {
-        mark("start args=${args.joinToString()}")
         Looper.prepareMainLooper()
-        val pkg = args.firstOrNull() ?: run { mark("no pkg arg, exit"); return }
+        val pkg = args.firstOrNull() ?: return
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)
@@ -614,13 +563,9 @@ object ShellServiceMain {
                 .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            mark("binder created, sending broadcast to $pkg")
-            for (delay in listOf(0L, 1500L, 3000L, 6000L, 10000L)) {
-                if (delay > 0) Thread.sleep(delay)
-                systemContext.sendBroadcast(intent); mark("broadcast sent delay=$delay")
-            }
-            mark("broadcast sent x5, looping")
-        } catch (e: Exception) { mark("FAILED ${e.javaClass.name}: ${e.message}\n${e.stackTraceToString().take(2000)}") }
+            systemContext.sendBroadcast(intent)
+            Thread.sleep(1500); systemContext.sendBroadcast(intent)
+        } catch (e: Exception) { System.err.println("binder send failed: $e") }
         Looper.loop()
     }
 }

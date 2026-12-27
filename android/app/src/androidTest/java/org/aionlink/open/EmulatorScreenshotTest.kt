@@ -220,31 +220,4 @@ class EmulatorScreenshotTest {
         }
     }
 
-    /** Build188: ADB shell logic inside GitHub emulator. Tolerant
-     * reader keeps output after Stream-closed; parallel loopback
-     * calls dedupe (no shared-manager disconnect race); real loopback
-     * attempt to emulator adbd 5555 logged, result not asserted
-     * (auth differs from Samsung — phone proof still required). */
-    @Test fun shellLoopbackLogic188() {
-        val input = object : java.io.InputStream() {
-            private val data = "detached\n".toByteArray(); private var i = 0
-            override fun read(): Int = if (i < data.size) data[i++].toInt() and 0xff else throw java.io.IOException("Stream closed")
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                if (i >= data.size) throw java.io.IOException("Stream closed")
-                val n = minOf(len, data.size - i); System.arraycopy(data, i, b, off, n); i += n; return n
-            }
-        }
-        assertTrue(ShellSpike.readStreamTolerant(input) == "detached")
-        // Build189: launch log redirect + plain fallback, no /dev/null stderr
-        val det = ShellService.detachedShellCommand("/data/app/base.apk", "org.aionlink.open")
-        val plain = ShellService.plainShellCommand("/data/app/base.apk", "org.aionlink.open")
-        assertTrue(det.contains(ShellService.SHELL_LOG) && !det.contains(">/dev/null 2>&1"))
-        assertTrue(!plain.contains("nohup") && !plain.contains("setsid") && plain.contains(ShellService.SHELL_LOG))
-        val ctx = instr.targetContext
-        val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
-        val threads = (1..3).map { Thread { results.add(ShellSpike.execLoopback(ctx, 5555, "echo aionlink188", 15000)) } }
-        val t0 = System.currentTimeMillis(); threads.forEach { it.start() }; threads.forEach { it.join(30000) }; assertTrue("loopback bounded elapsed=${System.currentTimeMillis()-t0}", System.currentTimeMillis()-t0 < 30000)
-        android.util.Log.i("AionLink188", "emulator loopback results=$results detail=${ShellSpike.lastExecDetail}")
-        assertTrue("loopback calls completed", results.size == 3)
-    }
 }
