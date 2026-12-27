@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.190-research — 2026-12-27
+
+Permanent shell: pair once (no pairing notification when key present),
+pin adbd BEFORE shell launch only (never pin-arm a running shell,
+diag30-32 regression), binder broadcast x5 + receiver always on,
+shell reuse wireless/Wi-Fi off, ABA wireless off after shell.
+
 ## 0.42.0.189-research — 2026-12-27
 
 Detached shell launch binder fix (diag32): spike connect+id works,

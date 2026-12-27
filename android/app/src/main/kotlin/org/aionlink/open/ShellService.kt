@@ -88,7 +88,33 @@ object ShellService {
     }
     @Volatile private var pinning = false
     fun isPinning(): Boolean = pinning
+    /** Build190 permanent: pin BEFORE shell launch only. Pinning
+     * after binder received restarts adbd and kills the shell
+     * (diag30-32 regression). Never pin a running shell. */
+    fun shouldPinBeforeShell(shellRunning: Boolean, pinned: Int, wifiConnected: Boolean): Boolean =
+        !shellRunning && pinned == 0 && wifiConnected
+    fun pinTcpipBeforeShell(context: Context): Int {
+        if (!shouldPinBeforeShell(isRunning(), pinnedPort(context), wifiState(context) == WifiState.CONNECTED)) return pinnedPort(context)
+        if (pinning) return 0
+        pinning = true
+        try {
+            val port = 20000 + java.security.SecureRandom().nextInt(25001)
+            log("Shell tcpip pin BEFORE shell: arming 127.0.0.1:$port (no binder to kill)")
+            val reply = ShellSpike.tcpipPin(context, port)
+            var listening = false
+            for (i in 1..15) { Thread.sleep(1000)
+                listening = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800); true } } catch (_: Exception) { false }
+                if (listening) break }
+            if (!listening) { pinDetail = "tcpip pin: FAILED before shell, normal start reply=$reply"; log("Shell $pinDetail"); return 0 }
+            context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit()
+                .putInt("port", port).putInt("boot", bootCount(context)).apply()
+            pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot before shell (key required)"
+            log("Shell $pinDetail reply=$reply"); return port
+        } catch (e: Exception) { pinDetail = "tcpip pin: FAILED before shell ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail"); return 0 }
+        finally { pinning = false }
+    }
     fun pinTcpip(context: Context) {
+        if (isRunning()) { log("Shell tcpip pin skipped: shell running, protected (190)"); return }
         if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
         pinning = true
         Thread {
@@ -486,9 +512,9 @@ object ShellService {
         status = "Shell service: starting via embedded shell..."
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        val pinned = pinnedPort(context)
+        Thread { val pinned = pinTcpipBeforeShell(context)
         log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
-        if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
+        if (pinned != 0) { val ok = ShellSpike.execLoopback(context, pinned, cmd)
             log("Shell watchdog exec via loopback=$pinned ok=$ok")
             if (!ok) { // Build188: diag31 port still listening (connect=true
                 // every attempt) but pin cleared, losing the only route.
@@ -497,8 +523,8 @@ object ShellService {
                 if (alive) log("Shell tcpip pin kept: port $pinned still listening, exec retry via waiter")
                 else clearPin(context, "loopback port dead")
                 ShellSpike.exec(context, cmd) }
-        }.apply { isDaemon = true }.start()
-        else ShellSpike.exec(context, cmd)
+        } else ShellSpike.exec(context, cmd)
+        }.apply { isDaemon = true; name = "shell-launch-190" }.start()
         Thread {
             // Build187: poll 500ms, retry every 4s via FRESH pin
             // (pin may arm mid-wait; captured pinned=0 sent retries
@@ -563,7 +589,7 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
 }
@@ -571,6 +597,7 @@ object ShellService {
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
+        if (ShellService.service?.asBinder() === binder && ShellService.isRunning()) return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
         val app = context.applicationContext
         try { binder.linkToDeath({
@@ -587,8 +614,7 @@ class ShellBinderReceiver : BroadcastReceiver() {
         ShellService.status = "Shell service: binder received"
         Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
         ShellService.log("Shell binder received: running shell protected")
-        if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
-        else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")
+        ShellService.log("Shell running protected: no pin-arm while binder alive (190)")
     }
 }
 
@@ -613,9 +639,11 @@ object ShellServiceMain {
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             mark("binder created, sending broadcast to $pkg")
-            systemContext.sendBroadcast(intent)
-            Thread.sleep(1500); systemContext.sendBroadcast(intent)
-            mark("broadcast sent x2, looping")
+            for (delay in listOf(0L, 1500L, 3000L, 6000L, 10000L)) {
+                if (delay > 0) Thread.sleep(delay)
+                systemContext.sendBroadcast(intent); mark("broadcast sent delay=$delay")
+            }
+            mark("broadcast sent x5, looping")
         } catch (e: Exception) { mark("FAILED ${e.javaClass.name}: ${e.message}\n${e.stackTraceToString().take(2000)}") }
         Looper.loop()
     }
