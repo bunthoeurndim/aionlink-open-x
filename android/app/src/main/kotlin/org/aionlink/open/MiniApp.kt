@@ -173,6 +173,8 @@ class MiniAppSurfaceView(
     private var downTime = 0L
     private var wanted = false
     private var pkg = MiniApp.GOOGLE_MAPS
+    private var aaBuffer: MutableList<android.view.MotionEvent>? = null
+    private var aaDownX = 0f; private var aaDownY = 0f
 
     init {
         visibility = GONE
@@ -187,6 +189,38 @@ class MiniAppSurfaceView(
             if (!wanted) return@setOnTouchListener false
             val id = displayId
             if (id < 0) return@setOnTouchListener true
+            // 184: Google surface eats map tap; when media focused, first
+            // tap focuses map (drag replays to Google untouched).
+            if (pkg == MiniApp.GOOGLE_MAPS && DashboardBridge.aaMediaFocused) {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        aaBuffer = mutableListOf(android.view.MotionEvent.obtain(event))
+                        aaDownX = event.x; aaDownY = event.y; return@setOnTouchListener true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val buf = aaBuffer
+                        if (buf != null) {
+                            if (kotlin.math.hypot(event.x - aaDownX, event.y - aaDownY) > 24f) {
+                                downTime = buf[0].downTime
+                                buf.forEach { e -> host?.touch(id, e.action, (0 until e.pointerCount).map { i -> Triple(e.getPointerId(i), e.getX(i) * displayW / view.width.coerceAtLeast(1), e.getY(i) * displayH / view.height.coerceAtLeast(1)) }, downTime); e.recycle() }
+                                aaBuffer = null
+                            } else { buf.add(android.view.MotionEvent.obtain(event)); return@setOnTouchListener true }
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        val buf = aaBuffer; aaBuffer = null
+                        if (buf != null) {
+                            buf.forEach { it.recycle() }
+                            if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                                DashboardBridge.aaMediaFocused = false
+                                DashboardBridge.aaMapTapListener?.invoke()
+                                MiniAppLog.add("aa map tap -> focus map")
+                            }
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+            }
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) downTime = event.downTime
             val scaleX = displayW.toFloat() / view.width.coerceAtLeast(1)
             val scaleY = displayH.toFloat() / view.height.coerceAtLeast(1)

@@ -676,6 +676,7 @@ class CarDashboardView(
 
     init {
         addView(webView)
+        DashboardBridge.aaMapTapListener = { main.post { webView.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
         addView(gnavView)
         addView(miniView)
         addView(gnavBackButton)

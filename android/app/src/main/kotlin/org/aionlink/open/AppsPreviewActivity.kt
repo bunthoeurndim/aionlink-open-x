@@ -264,6 +264,7 @@ class AppsPreviewActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
         webView = web
+        DashboardBridge.aaMapTapListener = { runOnUiThread { web.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
         root.addView(web)
         root.addView(gnavWebView)
         val mini = MiniAppSurfaceView(this) { status ->

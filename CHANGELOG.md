@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.184-research — 2026-12-27
+
+AA fixes (Naomi screenshots): prototype-size consistent rail
+(176 wide, 72 icon box, 20 labels); Google map first tap focuses
+map when media focused (drag replays to Google); media panel
+wider 36/56/30% unsquished; NO OSM background in AA (dark/Google
+only, search pill hidden). Diagnostics family: focus reported to
+native, shell grant bad-pkg fixed (shell context package).
+
 ## 0.42.0.183-research — 2026-12-27
 
 Rail label test root cause: stage transform scale made rect

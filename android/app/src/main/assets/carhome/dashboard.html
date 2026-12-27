@@ -1290,6 +1290,25 @@ body.aa-theme .rail .rail-more,body.aa-theme .rail .rail-exit{flex:none}
 body.aa-theme .rail-hint{border-radius:0}
 body.aa-theme #searchPill{left:160px}
 body.aa-theme.aa-portrait #mediaPill{left:160px}
+
+body.aa-theme{background:#101112}
+body.aa-theme #mapFixed{background:#101112}
+body.aa-theme #mapFixed>*{display:none!important}
+body.aa-theme #searchPill{display:none!important}
+body.aa-theme .rail-wrap{width:176px}
+body.aa-theme .rail{padding:20px 12px 64px;gap:8px}
+body.aa-theme .rail button{min-height:132px;border-radius:32px;padding:12px 4px 20px;gap:6px}
+body.aa-theme .rail button .r-ic{width:72px;height:72px;display:grid;place-items:center}
+body.aa-theme .rail button .r-ic svg,body.aa-theme .rail button .r-ic img{width:56px!important;height:56px!important;object-fit:contain}
+body.aa-theme .rail button .r-name{font-size:20px}
+body.aa-theme #mediaPill{width:36%;max-width:720px;padding:32px}
+body.aa-theme.aa-focus-media #mediaPill{width:56%;max-width:1080px}
+body.aa-theme.aa-focus-map #mediaPill{width:30%;max-width:600px}
+body.aa-theme.aa-portrait #mediaPill{left:200px;height:42%}
+body.aa-theme.aa-portrait.aa-focus-media #mediaPill{height:64%}
+body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:30%}
+body.aa-theme .mp-controls .ctl{width:72px;height:72px}
+body.aa-theme #pillPlay{width:88px;height:88px}
 </style>
 </head>
 <body>
@@ -3165,9 +3184,9 @@ body.aa-theme.aa-portrait #mediaPill{left:160px}
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
   function aaMediaPct(){ var b=document.body.classList;
-    return b.contains('aa-focus-media')?(b.contains('aa-portrait')?62:53)
-      :b.contains('aa-focus-map')?(b.contains('aa-portrait')?26:22)
-      :(b.contains('aa-portrait')?38:31.25); }
+    return b.contains('aa-focus-media')?(b.contains('aa-portrait')?64:56)
+      :b.contains('aa-focus-map')?30
+       :(b.contains('aa-portrait')?42:36); }
   /* Prototype split: Google mini-app lives ONLY in map panel,
      never over media/rail. Rect in design coords like stageViewRect. */
   function aaMapRect(base){
@@ -3175,11 +3194,11 @@ body.aa-theme.aa-portrait #mediaPill{left:160px}
     var sh=(lastFit&&lastFit.stageH>0)?lastFit.stageH:DESIGN_H;
     var pct=aaMediaPct();
     if(document.body.classList.contains('aa-portrait')){
-      return {x:160,y:24,w:Math.max(50,DESIGN_W-160-24),
+      return {x:200,y:24,w:Math.max(50,DESIGN_W-200-24),
         h:Math.max(50,sh*(100-pct)/100-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
     }
     var mediaW=DESIGN_W*pct/100;
-    return {x:160,y:24,w:Math.max(50,DESIGN_W-160-mediaW-48),
+    return {x:200,y:24,w:Math.max(50,DESIGN_W-200-mediaW-48),
       h:Math.max(50,Math.min(sh,960)-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
   }
   window.__aaMapRect=function(){ var r=aaMapRect(); return r?JSON.stringify(r):'null'; };
@@ -4400,9 +4419,9 @@ body.aa-theme.aa-portrait #mediaPill{left:160px}
     if(pill.animate){ var a=pill.animate(portrait?[{height:from+'px'},{height:to+'px'}]:[{width:from+'px'},{width:to+'px'}],{duration:650,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'}); a.onfinish=function(){a.cancel()}; }
   }
   /* Single focus path: ANY focus change animates first, then class. */
-  function aaSetFocus(mode){
+  function aaSetFocus(mode){ if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus(mode);
     var portrait=document.body.classList.contains('aa-portrait');
-    aaAnimatePill(mode==='media'?(portrait?62:53):(portrait?26:22));
+    aaAnimatePill(mode==='media'?(portrait?64:56):30);
     document.body.classList.toggle('aa-focus-media', mode==='media');
     document.body.classList.toggle('aa-focus-map', mode==='map');
     /* Google surface follows map panel through the 650ms resize. */
@@ -4412,6 +4431,7 @@ body.aa-theme.aa-portrait #mediaPill{left:160px}
         if(performance.now()-t0<680) requestAnimationFrame(step); })();
     }
   }
+  window.__aaFocusMap=function(){ if(homeTheme==='auto')aaSetFocus('map'); };
   $('mediaPill').addEventListener('click', function(ev){
     if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
        && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){

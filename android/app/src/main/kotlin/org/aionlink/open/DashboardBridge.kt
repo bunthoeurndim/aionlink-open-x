@@ -108,6 +108,8 @@ class DashboardBridge(
         @Volatile var locationDiagnostics: String = "no dashboard poll yet"
         @Volatile var displayModeDiagnostics: String = "not reported"
         @Volatile var homeThemeDiagnostics: String = "not reported"
+        @Volatile var aaMediaFocused: Boolean = false
+        @Volatile var aaMapTapListener: (() -> Unit)? = null
     }
 
     private val appContext = context.applicationContext
@@ -965,6 +967,8 @@ class DashboardBridge(
     fun reportDisplayMode(mode: String) {
         displayModeDiagnostics = mode.take(40)
     }
+    @JavascriptInterface
+    fun reportAaFocus(mode: String) { aaMediaFocused = mode == "media" }
     @JavascriptInterface
     fun reportHomeTheme(theme: String) {
         homeThemeDiagnostics = theme.take(40)

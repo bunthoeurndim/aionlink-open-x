@@ -160,6 +160,9 @@ class EmulatorScreenshotTest {
             // require no horizontal truncation either.
             val labelH = js(scenario, "(function(){var ns=[].slice.call(document.querySelectorAll('.rail button .r-name'));var bad=ns.filter(function(n){var fs=parseFloat(getComputedStyle(n).fontSize);return n.clientHeight<fs*1.25||n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1});return 'labels='+ns.length+' bad='+bad.length+' minH='+Math.min.apply(null,ns.map(function(n){return n.clientHeight}))+' badNames='+bad.map(function(n){return n.textContent+':'+n.clientHeight+'x'+n.clientWidth+'/'+n.scrollHeight+'x'+n.scrollWidth}).join(',')})()")
             assertTrue("rail label height $labelH", labelH.contains("bad=0"))
+            // 184: rail size, media unsquished, no OSM, map-focus hook
+            val v184 = js(scenario, "(function(){var rail=document.getElementById('railWrap');var pill=document.getElementById('mediaPill');var osm=document.getElementById('schematicMap');var fer=document.getElementById('ferrostarMap');return 'railW='+rail.clientWidth+' pillW='+pill.clientWidth+' osm='+(osm?getComputedStyle(osm).display:'none')+' fer='+(fer?getComputedStyle(fer).display:'none')+' hook='+typeof window.__aaFocusMap})()")
+            assertTrue("184 $v184", v184.contains("railW=176") && v184.contains("osm=none") && v184.contains("hook=function"))
             Thread.sleep(400); shotFast("aa-fake-google-contained-landscape")
             js(scenario, "document.getElementById('fakeGoogle').remove();'removed'")
             Thread.sleep(900); shotFast("aa-anim-split-landscape")

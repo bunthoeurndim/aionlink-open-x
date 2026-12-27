@@ -64,7 +64,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     override fun prepareBankMode(pkg: String?): String {
         // Build 106: only ever grant our own package, and report the
         // grant exit codes instead of an unconditional "ok".
-        if (pkg.isNullOrBlank() || pkg != context?.packageName) return "bad pkg"
+        if (pkg != "org.aionlink.open" && pkg != "org.aionlink.open.lab") return "bad pkg"
         val codes = listOf(
             arrayOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
             arrayOf("cmd", "appops", "set", pkg, "RECORD_AUDIO", "allow"),
