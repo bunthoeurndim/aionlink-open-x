@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.181-research — 2026-12-27
+
+Android Auto prototype parity: Google Maps mini-app contained
+in map panel only (was full-stage covering media, Naomi
+screenshot), rect animates with tap-focus; prototype solid rail
+with labels, active blue tint + dot; split/media/full/menus/
+settings/animation landscape+portrait. Emulator fake-surface
+covering test + screenshots before delivery.
+
 ## 0.42.0.180-research — 2026-12-27
 
 Android Auto theme fix: choosing Home theme applies immediately

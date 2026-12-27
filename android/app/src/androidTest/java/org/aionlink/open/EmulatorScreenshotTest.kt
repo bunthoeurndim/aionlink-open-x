@@ -147,6 +147,13 @@ class EmulatorScreenshotTest {
                 theme = js(scenario, "(function(){var b=document.querySelector('[data-home-theme=auto]');if(b)b.click();return document.body.className})()")
                 if (theme.contains("aa-theme")) break; Thread.sleep(700) }
             assertTrue("theme $theme", theme.contains("aa-theme")); waitLoadingGone()
+            // 181: fake Google surface at aaMapRect must not cover media/rail
+            val contained = js(scenario, "(function(){var r=JSON.parse(window.__aaMapRect());var pill=document.getElementById('mediaPill').getBoundingClientRect();var rail=document.getElementById('railWrap').getBoundingClientRect();var scale=pill.width/(1920*0.3125);var fakeRight=(160+r.w)*scale+rail.left;var d=document.createElement('div');d.id='fakeGoogle';d.style.cssText='position:fixed;z-index:35;background:repeating-linear-gradient(45deg,#1a73e8,#1a73e8 40px,#174ea6 40px,#174ea6 80px);color:#fff;font-size:42px;display:grid;place-items:center;border-radius:24px;left:'+(rail.right+12)+'px;top:24px;width:'+Math.max(50,pill.left-rail.right-36)+'px;bottom:24px';d.textContent='GOOGLE MAP (fake surface)';document.body.appendChild(d);var fr=d.getBoundingClientRect();return 'rect='+JSON.stringify(r)+' fakeRight='+Math.round(fr.right)+' pillLeft='+Math.round(pill.left)+' railRight='+Math.round(rail.right)+' overlap='+(fr.right>pill.left-4||fr.left<rail.right-4)})()")
+            assertTrue("google contained $contained", contained.contains("overlap=false"))
+            val railStyle = js(scenario, "(function(){var b=document.querySelector('.rail button.on')||document.querySelector('.rail button');var n=b.querySelector('.r-name');return getComputedStyle(document.getElementById('rail')).backgroundColor+'|label='+getComputedStyle(n).display+'|'+n.textContent})()")
+            assertTrue("rail prototype $railStyle", railStyle.contains("label=block"))
+            Thread.sleep(400); shotFast("aa-fake-google-contained-landscape")
+            js(scenario, "document.getElementById('fakeGoogle').remove();'removed'")
             Thread.sleep(900); shotFast("aa-anim-split-landscape")
             val ctl = js(scenario, "['pillShuffle','pillLike','pillPrev','pillPlay','pillNext','pillRepeat'].map(function(id){var e=document.getElementById(id);var r=e.getBoundingClientRect();return id+':'+Math.round(r.width)+'x'+Math.round(r.height)+':'+(r.right<=innerWidth+2)}).join(',')")
             assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))

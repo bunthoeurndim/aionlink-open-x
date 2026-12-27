@@ -1273,6 +1273,22 @@ body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:
   #mediaScreen .media-side{flex:none;width:100%;min-height:420px}
   #mediaScreen .media-art{height:300px}
 }
+
+/* 181 prototype parity: solid rail (94px prototype, scaled to design),
+   labels under icons, active blue tint + dot; map panel is a rounded
+   card and the Google mini-app is contained inside it (native rect). */
+body.aa-theme .rail-wrap{left:0;top:0;bottom:0;width:136px}
+body.aa-theme .rail{background:#101112;border:0;border-right:1px solid #2a2c2e;border-radius:0;backdrop-filter:none;padding:20px 10px 64px;gap:6px}
+body.aa-theme .rail button{flex-direction:column;gap:4px;min-height:96px;border-radius:28px;color:#e8eaed;padding:10px 0 16px}
+body.aa-theme .rail button .r-ic{background:transparent;width:52px;height:52px}
+body.aa-theme .rail button .r-name{display:block;font-size:17px;font-weight:500;color:#e8eaed;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body.aa-theme .rail button.on{background:rgba(138,180,248,.22);color:#c7dbfc}
+body.aa-theme .rail button.on .r-ic{background:transparent}
+body.aa-theme .rail button.on .r-name{color:#c7dbfc}
+body.aa-theme .rail button.on::after{content:"";position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:#8ab4f8}
+body.aa-theme .rail-hint{border-radius:0}
+body.aa-theme #searchPill{left:160px}
+body.aa-theme.aa-portrait #mediaPill{left:160px}
 </style>
 </head>
 <body>
@@ -3147,6 +3163,25 @@ body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:
   try { homeMapMode=localStorage.getItem('homeMapMode')==='google' ? 'google' : 'osm'; } catch(e){}
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
+  function aaMediaPct(){ var b=document.body.classList;
+    return b.contains('aa-focus-media')?(b.contains('aa-portrait')?62:53)
+      :b.contains('aa-focus-map')?(b.contains('aa-portrait')?26:22)
+      :(b.contains('aa-portrait')?38:31.25); }
+  /* Prototype split: Google mini-app lives ONLY in map panel,
+     never over media/rail. Rect in design coords like stageViewRect. */
+  function aaMapRect(base){
+    var r=base||stageViewRect(); if(!r) return null;
+    var sh=(lastFit&&lastFit.stageH>0)?lastFit.stageH:DESIGN_H;
+    var pct=aaMediaPct();
+    if(document.body.classList.contains('aa-portrait')){
+      return {x:160,y:24,w:Math.max(50,DESIGN_W-160-24),
+        h:Math.max(50,sh*(100-pct)/100-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+    }
+    var mediaW=DESIGN_W*pct/100;
+    return {x:160,y:24,w:Math.max(50,DESIGN_W-160-mediaW-48),
+      h:Math.max(50,Math.min(sh,960)-48),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+  }
+  window.__aaMapRect=function(){ var r=aaMapRect(); return r?JSON.stringify(r):'null'; };
   function refreshHomeMini(){
     /* Build 155: retry timers (blocked 3s / rect 600ms) and the Settings
        home-map toggle used to re-show Google Maps over Settings/Media/etc.
@@ -3158,6 +3193,7 @@ body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:
     var r=stageViewRect();
     if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
     r.h=Math.max(50, Math.min(r.h,960)-198);
+    if(homeTheme==='auto'){ var ar=aaMapRect(r); if(ar) r=ar; }
     document.body.classList.add('google-home');
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
   }
@@ -4368,6 +4404,12 @@ body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:
     aaAnimatePill(mode==='media'?(portrait?62:53):(portrait?26:22));
     document.body.classList.toggle('aa-focus-media', mode==='media');
     document.body.classList.toggle('aa-focus-map', mode==='map');
+    /* Google surface follows map panel through the 650ms resize. */
+    if(homeMapMode==='google' && currentScreen==='home'){
+      var t0=performance.now();
+      (function step(){ refreshHomeMini();
+        if(performance.now()-t0<680) requestAnimationFrame(step); })();
+    }
   }
   $('mediaPill').addEventListener('click', function(ev){
     if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
