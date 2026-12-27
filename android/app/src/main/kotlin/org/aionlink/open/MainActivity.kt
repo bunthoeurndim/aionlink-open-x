@@ -602,10 +602,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             val ws = ShellService.wifiState(getApplication())
             val shell = ShellService.isRunning()
             val bank = BankMode.isOn(getApplication())
-            val pinned = ShellService.pinnedPort(getApplication())
+            ShellService.pinnedPort(getApplication()) // clears stale pin (194)
             val path = when {
                 shell -> "shell-running"
-                pinned != 0 -> "shell-dead-loopback-pin-start"
                 ShellService.noNetworkBlocker(ws) -> "road-no-real-wifi"
                 else -> "shell-dead-real-wifi-background-start"
             }
@@ -615,10 +614,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             if (shell) {
                 // ABA-safe: wireless OFF, never turn it on for a running shell.
                 ShellService.ensureReadyAndVerify(getApplication(), "connect") { event("Pre-connect shell: $it") }
-            } else if (pinned != 0 || !ShellService.noNetworkBlocker(ws)) {
+            } else if (!ShellService.noNetworkBlocker(ws)) {
                 // Build176 owner: manual/auto car connect first ensures
                 // shell + wireless debugging connecting, before/with car.
-                // Loopback pin needs no Wi-Fi prerequisite.
                 ShellService.ensureReadyAndVerify(getApplication(), "connect-background") {
                     event("Background shell: $it")
                     mutableConnectionNotice.value = if (ShellService.isRunning()) "Shell ready — connecting car…" else "Shell OFF — connecting car, sound fallback"
@@ -627,7 +625,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         val holdForShell = !readOnly && projection.quality.mode() != ProjectionMode.LITE &&
             !ShellService.isRunning() &&
-            (ShellService.pinnedPort(getApplication()) != 0 || !ShellService.noNetworkBlocker(ShellService.wifiState(getApplication())))
+            !ShellService.noNetworkBlocker(ShellService.wifiState(getApplication()))
         if (holdForShell) {
             event("Connect hold: shell connecting, dashboard held until ready/timeout")
             val started = android.os.SystemClock.elapsedRealtime()

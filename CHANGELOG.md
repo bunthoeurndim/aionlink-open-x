@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.194-research — 2026-12-28
+
+Remove tcpip pin-arm entirely: arming restarted adbd and killed
+the just-received shell binder (owner log: binder received, pin
+arming, binder died, 50s timeout, setup popup). Detached shell
+stays alive wireless/Wi-Fi off; restart after reboot/death needs
+real Wi-Fi once. Stale saved pin cleared, loopback restart paths
+removed, healthy = status RUNNING + Preview shell on.
+
 ## 0.42.0.193-research — 2026-12-27
 
 One truth for shell state: ShellService.isRunning() (live binder

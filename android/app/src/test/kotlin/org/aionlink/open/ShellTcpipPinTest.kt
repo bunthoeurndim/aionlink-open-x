@@ -1,16 +1,15 @@
 package org.aionlink.open
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-/** Build 169: tcpip pin port/boot guards. */
+/** Build 194: pin-arm removed entirely (killed binder). */
 class ShellTcpipPinTest {
-    @Test fun portRange() {
-        assertTrue(ShellService.pinPortValid(20000)); assertTrue(ShellService.pinPortValid(45000))
-        assertFalse(ShellService.pinPortValid(5555)); assertFalse(ShellService.pinPortValid(45001))
-    }
-    @Test fun pinOnlySameBoot() {
-        assertTrue(ShellService.pinUsable(30000, 7, 7))
-        assertFalse(ShellService.pinUsable(30000, 7, 8))
-        assertFalse(ShellService.pinUsable(0, 7, 7))
-    }
+ @Test fun noPinArm() {
+  val svc=java.io.File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
+  val spike=java.io.File("src/main/kotlin/org/aionlink/open/ShellSpike.kt").readText()
+  assertFalse(svc.contains("fun pinTcpip"))
+  assertFalse(svc.contains("pinTcpip(app)"))
+  assertFalse(spike.contains("fun tcpipPin"))
+  assertFalse(spike.contains("fun execLoopback"))
+  assertTrue(svc.contains("pin-arm REMOVED"))
+ }
 }

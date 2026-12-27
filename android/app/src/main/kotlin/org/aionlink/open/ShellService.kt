@@ -48,68 +48,31 @@ object ShellService {
     @Volatile var lastConnectedWifi: Boolean = false
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
-    enum class WorkflowPath { SHELL_ON, LOOPBACK_RESTART, WIFI_START, ROAD_DEGRADED }
+    enum class WorkflowPath { SHELL_ON, WIFI_START, ROAD_DEGRADED }
     /** Build170 owner workflow matrix: shell-on always wins; pinned
      * loopback next; real Wi-Fi start next; else connect degraded.
      * Entry (preview/car/auto/manual), wireless and Bank never hold. */
-    fun workflowPath(shellOn:Boolean, wifiConnected:Boolean, pinned:Boolean): WorkflowPath = when {
+    fun workflowPath(shellOn:Boolean, wifiConnected:Boolean): WorkflowPath = when {
         shellOn -> WorkflowPath.SHELL_ON
-        pinned -> WorkflowPath.LOOPBACK_RESTART
         wifiConnected -> WorkflowPath.WIFI_START
         else -> WorkflowPath.ROAD_DEGRADED
     }
 
-    /** Build 169 tcpip pin: binder dies on Wi-Fi disconnect AND
-     * wireless-off (owner logs 168), so pin adbd TCP once per boot
-     * while shell alive on real Wi-Fi; watchdog restarts shell via
-     * 127.0.0.1:port with no Wi-Fi/mDNS. Security: unencrypted ADB
-     * listener on all interfaces until reboot; authorized key still
-     * required. Random high port, never 5555. */
-    @Volatile var pinDetail: String = "tcpip pin: not armed this boot"
-    fun pinPortValid(port: Int): Boolean = port in 20000..45000
-    fun pinUsable(savedPort: Int, savedBoot: Int, boot: Int): Boolean =
-        pinPortValid(savedPort) && savedBoot == boot && boot >= 0
-    private fun bootCount(context: Context): Int = try {
-        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
-    } catch (_: Exception) { -1 }
+    /** Build 194: tcpip pin-arm REMOVED entirely. Owner log proved
+     * arming restarted adbd and killed the just-received binder
+     * (binder received -> pin arming -> binder died -> 50s timeout),
+     * so shell never stayed up. Detached shell process stays alive
+     * wireless/Wi-Fi off; restart only after reboot/death needs
+     * real Wi-Fi once. Stale saved pin cleared, never used. */
+    @Volatile var pinDetail: String = "tcpip pin: removed (build 194)"
     fun pinnedPort(context: Context): Int {
         val p = context.getSharedPreferences("shellpin", Context.MODE_PRIVATE)
-        val port = p.getInt("port", 0); val boot = p.getInt("boot", -2)
-        if (pinUsable(port, boot, bootCount(context))) return port
-        // Build175: stale pin (old boot / invalid) must not be trusted
-        // or shown as pinnedPort while pinDetail says not armed.
-        if (port != 0) { p.edit().clear().apply(); pinDetail = "tcpip pin: stale pin cleared (port=$port boot=$boot)"
-            log("Shell $pinDetail") }
+        if (p.getInt("port", 0) != 0) { p.edit().clear().apply(); log("Shell tcpip pin: stale pin cleared, pin-arm removed (194)") }
         return 0
     }
     fun clearPin(context: Context, why: String) {
         context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit().clear().apply()
-        pinDetail = "tcpip pin: cleared ($why)"; log("Shell $pinDetail")
-    }
-    @Volatile private var pinning = false
-    fun pinTcpip(context: Context) {
-        if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
-        pinning = true
-        Thread {
-            try {
-                val port = 20000 + java.security.SecureRandom().nextInt(25001)
-                log("Shell tcpip pin: arming 127.0.0.1:$port (adbd restart may drop binder; watchdog restarts via loopback)")
-                val reply = ShellSpike.tcpipPin(context, port)
-                var listening = false
-                for (i in 1..15) { Thread.sleep(1000)
-                    listening = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800); true } }
-                                catch (_: Exception) { false }
-                    if (listening) break }
-                if (listening) {
-                    context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit()
-                        .putInt("port", port).putInt("boot", bootCount(context)).apply()
-                    pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot (open ADB listener until reboot, key required)"
-                    log("Shell $pinDetail reply=$reply")
-                    if (!isRunning()) start(context) { log("Shell watchdog after pin: $it") }
-                } else { pinDetail = "tcpip pin: FAILED port $port not listening reply=$reply"; log("Shell $pinDetail") }
-            } catch (e: Exception) { pinDetail = "tcpip pin: FAILED ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail") }
-            finally { pinning = false }
-        }.apply { isDaemon = true; name = "shell-tcpip-pin" }.start()
+        pinDetail = "tcpip pin: removed (build 194)"; log("Shell $pinDetail ($why)")
     }
 
     /** Fast exact blocker when no infrastructure Wi-Fi can carry adbd:
@@ -350,8 +313,6 @@ object ShellService {
         if (isRunning()) {
             if (!BankMode.isOn(context)) { BankMode.set(context, true, shellRunning = true); log("Shell ensureReady ($source): shell running, wireless debugging turned OFF (ABA-safe)") }
             log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
-        if (pinnedPort(context) != 0) { onStep("Shell watchdog: restarting via pinned loopback port…")
-            start(context) { onResult("$it ($source)") }; return }
         if (BankMode.isOn(context)) {
             // Shell dead here (running returned above): wireless ON to start it.
             onStep("Waiting: turning Bank mode OFF (wireless debugging on to start shell)…")
@@ -396,7 +357,7 @@ object ShellService {
                     log("Shell auto-verify ($source): $probe")
                     onResult("$msg; auto-verify ${if (probe.contains("uid=")) "id OK" else probe} ($source)")
                 }
-            } else if (pinnedPort(context) != 0 || wifiState(context) == WifiState.CONNECTED) {
+            } else if (wifiState(context) == WifiState.CONNECTED) {
                 log("Shell auto-verify ($source): ensure failed, probing id then retry")
                 ShellSpike.connectAndProbe(context) { probe ->
                     log("Shell auto-verify probe ($source): $probe")
@@ -439,12 +400,12 @@ object ShellService {
     fun start(context: Context, onResult: (String) -> Unit) {
         suppressAutoRestart = false
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
-        val pinned = pinnedPort(context)
-        if (pinned == 0 && service == null) setupProblem(context)?.let {
+        pinnedPort(context) // clears stale pin, never arms (194)
+        if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
         }
         val ws = wifiState(context)
-        if (pinned == 0 && noNetworkBlocker(ws) && !lastConnectedWifi) {
+        if (noNetworkBlocker(ws) && !lastConnectedWifi) {
             val msg = "Shell service: cannot start ($ws) — Android wireless debugging requires a real Wi-Fi connection once; shell stays alive on the road"
             status = msg; log("Shell start skipped: $wifiDetail"); onResult(msg); return
         }
@@ -465,13 +426,9 @@ object ShellService {
         status = "Shell service: starting via embedded shell..."
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        val pinned = pinnedPort(context)
-        log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
-        if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
-            log("Shell watchdog exec via loopback=$pinned ok=$ok")
-            if (!ok) { clearPin(context, "loopback exec failed"); ShellSpike.exec(context, cmd) }
-        }.apply { isDaemon = true }.start()
-        else ShellSpike.exec(context, cmd)
+        pinnedPort(context)
+        log("Shell start detached (survives wireless/Wi-Fi off, no pin-arm 194)")
+        ShellSpike.exec(context, cmd)
         Thread {
             // Build 158: hotspot path needs hotspot start + wireless
             // restart + mDNS re-advertise + discovery retries; 20s
@@ -482,10 +439,6 @@ object ShellService {
                 if (service == null && i % 5 == 0) {
                     if (ShellSpike.isExecRunning()) {
                         log("Shell exec retry skipped: previous discovery still running")
-                    } else if (pinned != 0) {
-                        // Retry detached only: never pkill a shell that
-                        // may be starting / healthy, binder just slow.
-                        Thread { ShellSpike.execLoopback(context, pinned, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
                     } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
@@ -543,8 +496,7 @@ class ShellBinderReceiver : BroadcastReceiver() {
         ShellService.status = "Shell service: binder received"
         Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
         ShellService.log("Shell binder received: running shell protected")
-        if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
-        else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")
+        ShellService.log("Shell binder healthy check: running=${ShellService.isRunning()} (no pin-arm, 194)")
     }
 }
 

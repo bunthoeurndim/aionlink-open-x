@@ -145,46 +145,7 @@ object ShellSpike {
             ?.invoke(manager) } catch (_: Exception) {}
     }
 
-    /** Build 169: adb tcpip equivalent over own paired connection.
-     * Restarts adbd listening on TCP port (wildcard incl loopback).
-     * Returns adbd reply; connection drops as adbd restarts. */
-    fun tcpipPin(context: Context, port: Int): String? = try {
-        val m = manager(context)
-        if (!ensureConnected(context, m)) null
-        else {
-            val out = try { m.openStream("tcpip:$port").openInputStream().bufferedReader().readText().trim() }
-                      catch (e: Exception) { "stream closed (${e.javaClass.simpleName})" }
-            lastExecDetail = "adb tcpip:$port reply=$out"; ShellService.log("Shell $lastExecDetail"); out
-        }
-    } catch (e: Exception) { noteFailure(e); null }
-
-    /** Build 169: exec via pinned loopback TCP port, no mDNS/Wi-Fi. */
-    fun execLoopback(context: Context, port: Int, command: String): Boolean {
-        activeExecs.incrementAndGet()
-        try {
-            // Build 170: legacy TCP auth uses RSA key (TLS pairing cert
-            // is separate); stale manager state after adbd restart gave
-            // IOException:null in 169. Fresh manager + retries each time.
-            for (attempt in 1..5) {
-                try {
-                    synchronized(this) { try { manager?.disconnect() } catch (_: Exception) {}; manager = null }
-                    val m = manager(context)
-                    val ok = m.connect("127.0.0.1", port)
-                    adbConnected = ok
-                    lastExecDetail = "adb loopback 127.0.0.1:$port attempt=$attempt connect=$ok"
-                    ShellService.log("Shell watchdog $lastExecDetail")
-                    if (ok) { m.openStream("shell:$command"); authFailed = false; return true }
-                } catch (e: Exception) {
-                    val cause = generateSequence(e as Throwable) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}:${it.message}" }
-                    lastExecDetail = "adb loopback attempt=$attempt FAILED $cause"
-                    ShellService.log("Shell watchdog $lastExecDetail")
-                    synchronized(this) { manager = null }
-                }
-                if (attempt < 5) Thread.sleep(2000L * attempt)
-            }
-            return false
-        } finally { activeExecs.decrementAndGet() }
-    }
+    // Build 194: tcpip pin + loopback exec REMOVED (pin-arm killed binder).
 
     /** Run command, return output (null on failure). Blocking. */
     fun execSync(context: Context, command: String): String? = try {
