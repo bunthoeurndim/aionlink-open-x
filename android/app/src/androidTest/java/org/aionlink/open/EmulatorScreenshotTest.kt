@@ -154,7 +154,11 @@ class EmulatorScreenshotTest {
             assertTrue("rail prototype $railStyle", railStyle.contains("label=block"))
             // 182: every rail label fully visible — height >= 1.25x font,
             // no scrollHeight overflow (flex-shrink clipped labels half).
-            val labelH = js(scenario, "(function(){var ns=[].slice.call(document.querySelectorAll('.rail button .r-name'));var bad=ns.filter(function(n){var fs=parseFloat(getComputedStyle(n).fontSize);return n.getBoundingClientRect().height<fs*1.25||n.scrollHeight>n.clientHeight+1});return 'labels='+ns.length+' bad='+bad.length+' minH='+Math.min.apply(null,ns.map(function(n){return Math.round(n.getBoundingClientRect().height)}))})()")
+            // Stage is transform-scaled (1920 design -> viewport), so
+            // getBoundingClientRect is scaled while computed fontSize is
+            // design px: compare in design units via clientHeight, and
+            // require no horizontal truncation either.
+            val labelH = js(scenario, "(function(){var ns=[].slice.call(document.querySelectorAll('.rail button .r-name'));var bad=ns.filter(function(n){var fs=parseFloat(getComputedStyle(n).fontSize);return n.clientHeight<fs*1.25||n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1});return 'labels='+ns.length+' bad='+bad.length+' minH='+Math.min.apply(null,ns.map(function(n){return n.clientHeight}))+' badNames='+bad.map(function(n){return n.textContent+':'+n.clientHeight+'x'+n.clientWidth+'/'+n.scrollHeight+'x'+n.scrollWidth}).join(',')})()")
             assertTrue("rail label height $labelH", labelH.contains("bad=0"))
             Thread.sleep(400); shotFast("aa-fake-google-contained-landscape")
             js(scenario, "document.getElementById('fakeGoogle').remove();'removed'")

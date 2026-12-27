@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.183-research — 2026-12-27
+
+Rail label test root cause: stage transform scale made rect
+height 8px vs design font 17px (all labels 'bad'); assert now
+uses design-unit clientHeight + scrollWidth truncation check.
+Long rail labels wrap fully instead of ellipsis truncation.
+
 ## 0.42.0.182-research — 2026-12-27
 
 Android Auto rail labels fully visible: rail buttons no longer
