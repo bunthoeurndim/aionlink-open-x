@@ -1,5 +1,13 @@
 # Changes
 
+## 0.42.0.186-research — 2026-12-27
+
+AA OSM panel offset/black gap root fix: clip-path px were unscaled
+viewport px on map layer (188px vs design 188xscale) — panel too
+far right, map centre in right half. Map layer now sized to panel
+rect in fit() (aaMapRect design coords x scale, landscape+portrait,
+focus animated via rAF refit), fills panel, rounded corners.
+
 ## 0.42.0.185-research — 2026-12-27
 
 AA: OSM selected shows inside map panel (clipped), Google tap-focus

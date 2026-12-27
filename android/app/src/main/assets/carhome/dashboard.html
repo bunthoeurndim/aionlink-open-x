@@ -1313,15 +1313,13 @@ body.aa-theme #pillPlay{width:88px;height:88px}
 /* 185: OSM inside AA map panel only (clipped), panels fill vertical,
    rail never eats other pages (content offset past 176 rail). */
 body.aa-theme #mediaPill{top:12px;bottom:12px;right:12px}
-body.aa-theme.aa-osm #mapFixed{clip-path:inset(12px calc(36% + 24px) 12px 188px round 36px)}
-body.aa-theme.aa-osm.aa-focus-media #mapFixed{clip-path:inset(12px calc(56% + 24px) 12px 188px round 36px)}
-body.aa-theme.aa-osm.aa-focus-map #mapFixed{clip-path:inset(12px calc(30% + 24px) 12px 188px round 36px)}
+/* 186: OSM map layer itself is sized to panel rect in fit() (design
+   coords x fit scale) — clip-path px were unscaled viewport px, so
+   panel started too far right with black gap, map centre right half. */
+body.aa-theme.aa-osm #mapFixed{clip-path:none;border-radius:36px}
 body.aa-theme.aa-osm #mapFixed>*{display:block!important}
 body.aa-theme.aa-osm #searchPill{display:flex!important;left:212px;top:36px;right:auto;width:34%}
 body.aa-theme.aa-osm.aa-focus-media #searchPill{width:24%}
-body.aa-theme.aa-portrait.aa-osm #mapFixed{clip-path:inset(12px 12px calc(42% + 24px) 188px round 36px)}
-body.aa-theme.aa-portrait.aa-osm.aa-focus-media #mapFixed{clip-path:inset(12px 12px calc(64% + 24px) 188px round 36px)}
-body.aa-theme.aa-portrait.aa-osm.aa-focus-map #mapFixed{clip-path:inset(12px 12px calc(30% + 24px) 188px round 36px)}
 body.aa-theme.aa-portrait #mediaPill{left:188px;right:12px;bottom:12px}
 body.aa-theme .sub-screen{left:200px;top:12px;bottom:12px;right:12px}
 body.aa-theme .full-screen,body.aa-theme .wx-screen,body.aa-theme .gnav-screen{left:176px}
@@ -2435,8 +2433,18 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
       wrap.style.width=w+'px'; wrap.style.height=h+'px';
       stage.style.width=W+'px'; stage.style.height=H+'px';
       stage.style.transform='scale('+s+')';
-      mf.style.left=left+'px'; mf.style.top=top+'px';
-      mf.style.width=w+'px'; mf.style.height=h+'px';
+      /* AA+OSM: map layer = map panel rect (aaMapRect design coords
+         x scale), fills panel, centre = panel centre. Else full stage. */
+      var aaOsm=document.body.classList.contains('aa-theme')&&document.body.classList.contains('aa-osm');
+      var mX=left,mY=top,mW=w,mH=h;
+      if(aaOsm){ var pct=aaMediaPct();
+        if(document.body.classList.contains('aa-portrait')){
+          mX=left+188*s; mY=top+12*s; mW=(W-200)*s; mH=(H*(100-pct)/100-24)*s;
+        } else { mX=left+188*s; mY=top+12*s; mW=(W-188-W*pct/100-24)*s; mH=(H-24)*s; }
+        mf.style.borderRadius=(36*s)+'px';
+      } else mf.style.borderRadius='0px';
+      mf.style.left=mX+'px'; mf.style.top=mY+'px';
+      mf.style.width=mW+'px'; mf.style.height=mH+'px';
       mf.style.right='auto'; mf.style.bottom='auto';
       /* Ferrostar/MapLibre sizes its own canvas to its container; there
          is no oversized tile square to size on a refit. */
@@ -2448,8 +2456,8 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
                    r.right<=box.x+box.w+tol && r.bottom<=box.y+box.h+tol;
       var centred = Math.abs((r.left+r.right)/2-cx)<=tol &&
                     Math.abs((r.top+r.bottom)/2-cy)<=tol;
-      var mapMatch = Math.abs(mr.left-r.left)<=1.5 && Math.abs(mr.top-r.top)<=1.5 &&
-                     Math.abs(mr.width-r.width)<=1.5 && Math.abs(mr.height-r.height)<=1.5;
+      var mapMatch = Math.abs(mr.left-mX)<=1.5 && Math.abs(mr.top-mY)<=1.5 &&
+                     Math.abs(mr.width-mW)<=1.5 && Math.abs(mr.height-mH)<=1.5;
       if(inside && centred && mapMatch){ valid=true; break; }
       corrected=true;
       if(r.width>box.w+tol || r.height>box.h+tol){
@@ -3250,7 +3258,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     try { localStorage.setItem('homeMapMode', mode); } catch(e){}
     PhoneBridge.setHomeMapMode(mode);
     if(mode==='google') refreshHomeMini();
-    else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); }
+    else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); fit(); }
   }
   function syncHomeMapSeg(){
     $('setHomeOsm').classList.toggle('on', homeMapMode!=='google');
@@ -4453,9 +4461,9 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     document.body.classList.toggle('aa-focus-media', mode==='media');
     document.body.classList.toggle('aa-focus-map', mode==='map');
     /* Google surface follows map panel through the 650ms resize. */
-    if(homeMapMode==='google' && currentScreen==='home'){
+    if(currentScreen==='home'){
       var t0=performance.now();
-      (function step(){ refreshHomeMini();
+      (function step(){ if(homeMapMode==='google') refreshHomeMini(); else fit();
         if(performance.now()-t0<680) requestAnimationFrame(step); })();
     }
   }
