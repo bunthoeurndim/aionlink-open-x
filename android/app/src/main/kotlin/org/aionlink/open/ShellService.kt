@@ -88,31 +88,6 @@ object ShellService {
     }
     @Volatile private var pinning = false
     fun isPinning(): Boolean = pinning
-    /** Build190 permanent: pin BEFORE shell launch only. Pinning
-     * after binder received restarts adbd and kills the shell
-     * (diag30-32 regression). Never pin a running shell. */
-    fun shouldPinBeforeShell(shellRunning: Boolean, pinned: Int, wifiConnected: Boolean): Boolean =
-        !shellRunning && pinned == 0 && wifiConnected
-    fun pinTcpipBeforeShell(context: Context): Int {
-        if (!shouldPinBeforeShell(isRunning(), pinnedPort(context), wifiState(context) == WifiState.CONNECTED)) return pinnedPort(context)
-        if (pinning) return 0
-        pinning = true
-        try {
-            val port = 20000 + java.security.SecureRandom().nextInt(25001)
-            log("Shell tcpip pin BEFORE shell: arming 127.0.0.1:$port (no binder to kill)")
-            val reply = ShellSpike.tcpipPin(context, port)
-            var listening = false
-            for (i in 1..15) { Thread.sleep(1000)
-                listening = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800); true } } catch (_: Exception) { false }
-                if (listening) break }
-            if (!listening) { pinDetail = "tcpip pin: FAILED before shell, normal start reply=$reply"; log("Shell $pinDetail"); return 0 }
-            context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit()
-                .putInt("port", port).putInt("boot", bootCount(context)).apply()
-            pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot before shell (key required)"
-            log("Shell $pinDetail reply=$reply"); return port
-        } catch (e: Exception) { pinDetail = "tcpip pin: FAILED before shell ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail"); return 0 }
-        finally { pinning = false }
-    }
     fun pinTcpip(context: Context) {
         if (isRunning()) { log("Shell tcpip pin skipped: shell running, protected (190)"); return }
         if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
@@ -512,7 +487,7 @@ object ShellService {
         status = "Shell service: starting via embedded shell..."
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        Thread { val pinned = pinTcpipBeforeShell(context)
+        Thread { val pinned = pinnedPort(context) //191: 178 proven order, no pin-before (tcpip restart broke binder catch)
         log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
         if (pinned != 0) { val ok = ShellSpike.execLoopback(context, pinned, cmd)
             log("Shell watchdog exec via loopback=$pinned ok=$ok")
@@ -596,7 +571,8 @@ object ShellService {
 
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
+        ShellService.log("Shell binder broadcast received action=${intent.action} extras=${intent.extras?.keySet()}")
+        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: run { ShellService.log("Shell binder broadcast NO binder extra"); return }
         if (ShellService.service?.asBinder() === binder && ShellService.isRunning()) return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
         val app = context.applicationContext

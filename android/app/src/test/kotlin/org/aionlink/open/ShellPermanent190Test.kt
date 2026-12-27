@@ -8,10 +8,9 @@ class ShellPermanent190Test {
   assertTrue(ShellPairing.shouldStartPairing(true,true,100000,0))
   assertFalse(ShellPairing.shouldStartPairing(false,false,30000,0))
  }
- @Test fun pinBeforeShellOnly() {
-  assertTrue(ShellService.shouldPinBeforeShell(false,0,true))
-  assertFalse(ShellService.shouldPinBeforeShell(true,0,true))
-  assertFalse(ShellService.shouldPinBeforeShell(false,12345,true))
-  assertFalse(ShellService.shouldPinBeforeShell(false,0,false))
+ @Test fun noPinBeforeShell191() {
+  //191: 178 order restored, pin-before removed (broke binder catch)
+  val src=java.io.File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
+  assertFalse(src.contains("pinTcpipBeforeShell"))
  }
 }

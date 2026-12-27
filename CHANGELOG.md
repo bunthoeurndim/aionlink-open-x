@@ -1,5 +1,12 @@
 # Changes
 
+## 0.42.0.191-research — 2026-12-27
+
+Restore 178 proven shell order: launch via normal wireless ADB
+first, binder catch, no pin-before-shell (190 tcpip restart broke
+loopback/binder, diag23). Existing pin reused only. Binder
+receiver logs every broadcast. Pair-once retained.
+
 ## 0.42.0.190-research — 2026-12-27
 
 Permanent shell: pair once (no pairing notification when key present),
