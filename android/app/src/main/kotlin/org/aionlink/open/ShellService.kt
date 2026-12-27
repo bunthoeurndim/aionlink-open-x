@@ -479,7 +479,13 @@ object ShellService {
         log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
         if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
             log("Shell watchdog exec via loopback=$pinned ok=$ok")
-            if (!ok) { clearPin(context, "loopback exec failed"); ShellSpike.exec(context, cmd) }
+            if (!ok) { // Build188: diag31 port still listening (connect=true
+                // every attempt) but pin cleared, losing the only route.
+                // Clear only when the pinned port is truly dead.
+                val alive = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", pinned), 800); true } } catch (_: Exception) { false }
+                if (alive) log("Shell tcpip pin kept: port $pinned still listening, exec retry via waiter")
+                else clearPin(context, "loopback port dead")
+                ShellSpike.exec(context, cmd) }
         }.apply { isDaemon = true }.start()
         else ShellSpike.exec(context, cmd)
         Thread {

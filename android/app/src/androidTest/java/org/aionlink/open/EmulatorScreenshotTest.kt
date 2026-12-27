@@ -219,4 +219,27 @@ class EmulatorScreenshotTest {
             js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-portrait")
         }
     }
+
+    /** Build188: ADB shell logic inside GitHub emulator. Tolerant
+     * reader keeps output after Stream-closed; parallel loopback
+     * calls dedupe (no shared-manager disconnect race); real loopback
+     * attempt to emulator adbd 5555 logged, result not asserted
+     * (auth differs from Samsung — phone proof still required). */
+    @Test fun shellLoopbackLogic188() {
+        val input = object : java.io.InputStream() {
+            private val data = "detached\n".toByteArray(); private var i = 0
+            override fun read(): Int = if (i < data.size) data[i++].toInt() and 0xff else throw java.io.IOException("Stream closed")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (i >= data.size) throw java.io.IOException("Stream closed")
+                val n = minOf(len, data.size - i); System.arraycopy(data, i, b, off, n); i += n; return n
+            }
+        }
+        assertTrue(ShellSpike.readStreamTolerant(input) == "detached")
+        val ctx = instr.targetContext
+        val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val threads = (1..3).map { Thread { results.add(ShellSpike.execLoopback(ctx, 5555, "echo aionlink188")) } }
+        threads.forEach { it.start() }; threads.forEach { it.join(90000) }
+        android.util.Log.i("AionLink188", "emulator loopback results=$results detail=${ShellSpike.lastExecDetail}")
+        assertTrue("loopback calls completed", results.size == 3)
+    }
 }

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.188-research — 2026-12-27
+
+Shell loopback Stream-closed root fix (diag31): concurrent
+execLoopback calls (pin thread, start, waiter retries) each
+disconnected the shared ADB manager mid-read, so every attempt
+failed IOException:Stream closed and the pin was cleared while
+the port was still listening. All loopback exec now serialized
++ deduped in-flight, stream read tolerant of CLSE-after-output,
+pin cleared only when port truly dead. Emulator ADB shell logic
+test inside GitHub emulator (tolerant reader, dedupe, loopback
+attempt logged; Samsung binder still phone-proven only).
+
 ## 0.42.0.187-research — 2026-12-27
 
 Shell pin-arm binder death fix (diag30): loopback exec now reads

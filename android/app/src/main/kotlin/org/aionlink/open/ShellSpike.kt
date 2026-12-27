@@ -86,6 +86,26 @@ object ShellSpike {
     }
 
     @Volatile private var manager: Manager? = null
+    // Build188 diag31 root: concurrent execLoopback calls (pin thread,
+    // startInner, waiter retries every 4s) each disconnected the SHARED
+    // manager singleton mid-read -> every attempt IOException:Stream
+    // closed, pin cleared, Preview/car degraded. Serialize all ADB
+    // exec paths on one lock; dedupe loopback while one is in flight.
+    private val adbLock = java.util.concurrent.locks.ReentrantLock()
+    private val loopbackInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Tolerant stream read: libadb throws IOException("Stream closed")
+     * when adbd sends CLSE after output (detached echo). Output already
+     * received is proof the command ran; never throw it away. */
+    fun readStreamTolerant(input: java.io.InputStream): String {
+        val buf = java.io.ByteArrayOutputStream(); val chunk = ByteArray(4096)
+        try { while (true) { val n = input.read(chunk); if (n <= 0) break; buf.write(chunk, 0, n) } }
+        catch (e: java.io.IOException) {
+            if (buf.size() == 0) throw e
+            ShellService.log("Shell stream closed after ${buf.size()} bytes output (accepted)")
+        }
+        return buf.toString(Charsets.UTF_8.name()).trim()
+    }
     private fun manager(context: Context): Manager =
         manager ?: synchronized(this) { manager ?: Manager(context.applicationContext).also { manager = it } }
 
@@ -160,11 +180,13 @@ object ShellSpike {
 
     /** Build 169: exec via pinned loopback TCP port, no mDNS/Wi-Fi. */
     fun execLoopback(context: Context, port: Int, command: String): Boolean {
+        if (!loopbackInFlight.compareAndSet(false, true)) {
+            ShellService.log("Shell watchdog loopback exec already in flight, deduped")
+            return true
+        }
         activeExecs.incrementAndGet()
+        adbLock.lock()
         try {
-            // Build 170: legacy TCP auth uses RSA key (TLS pairing cert
-            // is separate); stale manager state after adbd restart gave
-            // IOException:null in 169. Fresh manager + retries each time.
             for (attempt in 1..5) {
                 try {
                     synchronized(this) { try { manager?.disconnect() } catch (_: Exception) {}; manager = null }
@@ -173,10 +195,8 @@ object ShellSpike {
                     adbConnected = ok
                     lastExecDetail = "adb loopback 127.0.0.1:$port attempt=$attempt connect=$ok"
                     ShellService.log("Shell watchdog $lastExecDetail")
-                    if (ok) { // Build187: read stream to EOF — openStream alone
-                        // never proved command ran (diag30 exec ok, no binder).
-                        val out = m.openStream("shell:$command").openInputStream()
-                            .bufferedReader().readText().trim()
+                    if (ok) {
+                        val out = readStreamTolerant(m.openStream("shell:$command").openInputStream())
                         authFailed = false
                         ShellService.log("Shell watchdog loopback exec output: ${out.take(120)}")
                         return true }
@@ -189,7 +209,7 @@ object ShellSpike {
                 if (attempt < 5) Thread.sleep(2000L * attempt)
             }
             return false
-        } finally { activeExecs.decrementAndGet() }
+        } finally { adbLock.unlock(); activeExecs.decrementAndGet(); loopbackInFlight.set(false) }
     }
 
     /** Run command, return output (null on failure). Blocking. */
@@ -197,7 +217,7 @@ object ShellSpike {
         val m = manager(context)
         if (!ensureConnected(context, m)) null
         else {
-            val out = m.openStream("shell:$command").openInputStream().bufferedReader().readText().trim()
+            val out = readStreamTolerant(m.openStream("shell:$command").openInputStream())
             authFailed = false; out
         }
     } catch (e: Exception) { noteFailure(e); null }
