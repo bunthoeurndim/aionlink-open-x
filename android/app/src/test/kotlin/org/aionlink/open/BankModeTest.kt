@@ -9,7 +9,7 @@ class BankModeTest {
         assertFalse(BankMode.shouldEnableWireless(on = true, shellRunning = false))
     }
     @Test fun bankOffRunningShellStaysAbaSafe() =
-        assertFalse(BankMode.shouldEnableWireless(on = false, shellRunning = true))
+        assertTrue(BankMode.shouldEnableWireless(on = false, shellRunning = true)) // 200 keep wireless ON
     @Test fun bankOffDeadShellEnablesWireless() =
         assertTrue(BankMode.shouldEnableWireless(on = false, shellRunning = false))
 }

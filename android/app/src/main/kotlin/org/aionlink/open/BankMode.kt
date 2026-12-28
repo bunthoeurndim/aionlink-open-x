@@ -23,7 +23,7 @@ object BankMode {
     } catch (_: Exception) { false }
 
     /** Wireless debugging is enabled only to start a dead shell. */
-    fun shouldEnableWireless(on: Boolean, shellRunning: Boolean): Boolean = !on && !shellRunning
+    fun shouldEnableWireless(on: Boolean, shellRunning: Boolean): Boolean = !on // 200 keep ON running or not
 
     fun set(context: Context, on: Boolean, shellRunning: Boolean = false): Boolean {
         if (!canWrite(context)) { lastSetDetail="WRITE_SECURE_SETTINGS not granted (fresh install; shell grants it on start)"; return false }
@@ -36,15 +36,18 @@ object BankMode {
                 if (Settings.Global.getInt(r, key, -1) != v) Settings.Global.putInt(r, key, v)
             }
             putIfChanged(Settings.Global.ADB_ENABLED, 0) // USB stays OFF
-            if (shouldEnableWireless(on, shellRunning)) {
+            // 200: wireless OFF kills plain-launched shell (199 diag:
+            // RUNNING -> wireless OFF -> binder died). Until survival
+            // variant proven, only explicit manual Bank ON (on=true)
+            // writes wireless OFF, with honest warning. Bank OFF /
+            // car paths keep wireless ON, running or not.
+            if (on) {
+                putIfChanged("adb_wifi_enabled", 0)
+            } else {
                 putIfChanged(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
                 putIfChanged("adb_wifi_enabled", 1)
-            } else {
-                // Bank ON, or Bank OFF with shell already running:
-                // wireless stays OFF, shell is never stopped.
-                putIfChanged("adb_wifi_enabled", 0)
             }
-            val ok=isOn(context) == !shouldEnableWireless(on, shellRunning)
+            val ok=isOn(context) == on
             lastSetDetail=if(ok) "ok wireless=${if(isOn(context)) "OFF" else "ON"}" else "write reverted by Android (no Wi-Fi STA?) wireless=${if(isOn(context)) "OFF" else "ON"}"
             ok
         } catch (e: Exception) { lastSetDetail="${e.javaClass.simpleName}: ${e.message}"; false }
@@ -74,9 +77,10 @@ object BankMode {
         return if (canWrite(context)) set(context, false, shellRunning) else false
     }
 
-    /** Car disconnected: Bank ON (wireless OFF), shell keeps running. */
+    /** 200: car disconnected must NOT turn wireless OFF — that
+     * kills the shell (199). Keep wireless ON until survival proven. */
     fun onCarDisconnected(context: Context): Boolean {
         prefs(context).edit().remove("manual").apply()
-        return if (canWrite(context)) set(context, true) else false
+        return if (canWrite(context)) set(context, false, shellRunning = true) else false
     }
 }

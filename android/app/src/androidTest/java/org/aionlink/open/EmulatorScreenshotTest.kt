@@ -76,6 +76,10 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.launchLogResetCommand().contains("> /data/local/tmp/aionlink-shell.log"))
         assertTrue(ShellService.fallbackShellCommand("/data/app/base.apk","org.aionlink.open.lab").contains("echo fallback:"))
         assertTrue(ShellService.dumpCommand().contains("app_process"))
+        // 200 survival variants command shape only; Samsung proof phone
+        assertTrue(ShellService.survivalCommand("setsid-sleep","/data/app/base.apk","org.aionlink.open.lab").contains("setsid app_process"))
+        assertTrue(ShellService.survivalCommand("setsid-protect","/data/app/base.apk","org.aionlink.open.lab").contains(" protect "))
+        android.util.Log.i("AionLink200", "survival variants ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

@@ -324,7 +324,7 @@ object ShellService {
         // car connect / Preview. Bank ON turns OFF first, then wireless
         // debugging, then shell binder (pairing) — only then proceed.
         if (isRunning()) {
-            if (!BankMode.isOn(context)) { BankMode.set(context, true, shellRunning = true); log("Shell ensureReady ($source): shell running, wireless debugging turned OFF (ABA-safe)") }
+            log("Shell ensureReady ($source): shell running, wireless kept ON (200: wireless OFF kills shell, survival unproven)")
             log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
         if (BankMode.isOn(context)) {
             // Shell dead here (running returned above): wireless ON to start it.
@@ -530,6 +530,75 @@ object ShellService {
         }.start()
     }
 
+
+    /** 200 survival variants. 199: plain shell RUNNING, wireless
+     * OFF killed binder. Test each launch form honestly: fresh log,
+     * binder, wireless OFF, wait 10s, ping, PASS/FAIL, wireless ON. */
+    fun survivalCommand(variant: String, sourceDir: String, pkg: String): String {
+        val base = "C=org.aionlink.open.ShellService; C=${'$'}{C}Main; "
+        return when (variant) {
+            "plain" -> plainShellCommand(sourceDir, pkg)
+            "setsid-sleep" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo setsid:${'$'}!; sleep 2"
+            "nohup-sleep" -> base + "CLASSPATH=$sourceDir nohup app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo nohup:${'$'}!; sleep 2"
+            "setsid-protect" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg protect </dev/null >>$SHELL_LOG 2>&1 & echo protect:${'$'}!; sleep 2"
+            else -> plainShellCommand(sourceDir, pkg)
+        }
+    }
+    val survivalVariants = listOf("plain", "setsid-sleep", "nohup-sleep", "setsid-protect")
+    @Volatile var survivalRunning = false
+    fun survivalTest(context: Context, onResult: (String) -> Unit) {
+        if (survivalRunning) { onResult("Shell survival test already running"); return }
+        if (!BankMode.canWrite(context)) { onResult("Shell survival test: start shell once first (needs settings write grant)"); return }
+        setupProblem(context)?.let { onResult("Shell survival test: $it"); return }
+        survivalRunning = true
+        Thread {
+            val results = mutableListOf<String>()
+            try {
+                suppressAutoRestart = true
+                log("Shell survival test START (200) variants=$survivalVariants")
+                for (variant in survivalVariants) {
+                    // Stop any previous shell, wireless ON for launch.
+                    BankMode.set(context, false, shellRunning = false)
+                    Thread.sleep(2500)
+                    ShellSpike.execSync(context, "pkill -f '[S]hellServiceMain'; echo killed")
+                    service = null; currentBinder = null
+                    Thread.sleep(1000)
+                    registerBinderReceiver(context)
+                    ShellSpike.execSync(context, launchLogResetCommand())
+                    val cmd = survivalCommand(variant, context.applicationInfo.sourceDir, context.packageName)
+                    log("Shell survival [$variant] launch cmd=$cmd")
+                    val out = ShellSpike.execSync(context, cmd)
+                    log("Shell survival [$variant] exec out=${out?.take(120)}")
+                    var binder = false
+                    for (i in 1..30) { if (isRunning()) { binder = true; break }; Thread.sleep(500) }
+                    if (!binder) {
+                        val tail = ShellSpike.execSync(context, proofCommand())
+                        log("Shell survival [$variant] FAIL no binder freshLog=${tail?.takeLast(400)}")
+                        results += "$variant=FAIL(no-binder)"; continue
+                    }
+                    log("Shell survival [$variant] binder OK, turning wireless OFF")
+                    BankMode.set(context, true, shellRunning = true)
+                    Thread.sleep(10000)
+                    val alive = isRunning()
+                    log("Shell survival [$variant] ${if (alive) "PASS" else "FAIL"} binderAliveAfterWirelessOff10s=$alive")
+                    results += "$variant=${if (alive) "PASS" else "FAIL(died)"}"
+                    BankMode.set(context, false, shellRunning = alive)
+                    Thread.sleep(3000)
+                }
+            } catch (e: Exception) {
+                log("Shell survival test FAILED ${e.javaClass.simpleName}: ${e.message}")
+                results += "error=${e.javaClass.simpleName}"
+            } finally {
+                BankMode.set(context, false, shellRunning = isRunning())
+                suppressAutoRestart = false
+                survivalRunning = false
+                val msg = "Shell survival test done (200): ${results.joinToString(" ")} — wireless left ON, Save diagnostics"
+                log(msg); status = msg; onResult(msg)
+                if (!isRunning()) start(context) { log("Shell survival test restore start: $it") }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     fun stop(context: Context) {
         suppressAutoRestart = true
         log("Shell stop: explicit stop only — Bank mode never stops the shell (build 166)")
@@ -642,10 +711,33 @@ class ShellBinderProvider : ContentProvider() {
 
 /** Entry point run by app_process as shell uid. */
 object ShellServiceMain {
+    /** 200 setsid-protect variant: ignore hangup/term/pipe and try
+     * moving own pid out of adbd cgroup (Shizuku starter moves,
+     * Java-only). Every attempt logged; Samsung may refuse. */
+    private fun protectSelf() {
+        for (sig in listOf("HUP", "TERM", "PIPE")) {
+            try {
+                val cls = Class.forName("sun.misc.Signal")
+                val handler = Class.forName("sun.misc.SignalHandler")
+                val ign = handler.getField("SIG_IGN").get(null)
+                cls.getMethod("handle", cls, handler).invoke(null, cls.getConstructor(String::class.java).newInstance(sig), ign)
+                println("ShellServiceMain protect signal SIG$sig ignored"); System.out.flush()
+            } catch (e: Exception) { println("ShellServiceMain protect signal SIG$sig FAILED: $e"); System.out.flush() }
+        }
+        val pid = android.os.Process.myPid()
+        for (root in listOf("/acct", "/dev/cg2_bpf", "/sys/fs/cgroup", "/dev/memcg/apps")) {
+            try {
+                java.io.File("$root/cgroup.procs").appendText("$pid\n")
+                println("ShellServiceMain protect cgroup $root OK pid=$pid"); System.out.flush()
+            } catch (e: Exception) { println("ShellServiceMain protect cgroup $root FAILED: $e"); System.out.flush() }
+        }
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         Looper.prepareMainLooper()
         val pkg = args.firstOrNull() ?: return
-        println("ShellServiceMain start args=$pkg"); System.out.flush()
+        println("ShellServiceMain start args=$pkg protect=${args.contains("protect")}"); System.out.flush()
+        if (args.contains("protect")) protectSelf()
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)

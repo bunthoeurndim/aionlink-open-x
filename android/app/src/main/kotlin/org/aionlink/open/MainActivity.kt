@@ -1600,11 +1600,11 @@ class MainActivity : ComponentActivity() {
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             // Build 154: live pending checklist like Preview — every blocker
             // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Wireless debugging OFF (ABA-safe)", if (ShellService.isRunning()) "OFF is fine — shell running, ABA works"
-                    else "OFF = ABA-safe; shell start turns it on once",
-                ShellService.isRunning() || !BankMode.isOn(context), "Turn off") {
+            add(SetupItem("Wireless debugging ON (shell survival)", if (ShellService.isRunning()) "ON kept — wireless OFF kills shell (199), survival test in Advanced"
+                    else "ON needed to start shell; ABA may block while ON",
+                ShellService.isRunning() || !BankMode.isOn(context), "Turn on") {
                 BankMode.onCarConnected(context, ShellService.isRunning()); resumeTick++ })
-            add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "OFF is fine — shell already running, ABA-safe"
+            add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "ON kept while shell running (200)"
                     else "Developer options → Wireless debugging ON to start shell · " + ShellService.diagnoseDetail(context),
                 ShellService.isRunning() || ShellService.setupProblem(context) == null, "Open Developer options") {
                 try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -1912,16 +1912,14 @@ class MainActivity : ComponentActivity() {
             var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
             var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
-                if (bankMode && ShellService.isRunning()) {
-                    model.event("Wireless debugging stays OFF (ABA-safe): shell already running.")
-                } else if (bankMode) {
+                if (bankMode) {
                     if (BankMode.setManual(context, false, ShellService.isRunning())) {
                         bankMode = false; bankManual = false
-                        model.event("Wireless debugging on, starting AionLink shell service...")
+                        model.event("Wireless debugging ON, starting shell...")
                         ShellService.start(context) { model.event(it) }
                     } else model.event("Wireless debugging: cannot write settings yet")
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.") }
+                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF: ABA-safe, but shell will stop (200). Turn ON again to restart shell.") }
                 } else {
                     // Embedded shell first (Shizuku may be absent: binder haven't been received)
                     val svc = ShellService.service
@@ -1929,13 +1927,13 @@ class MainActivity : ComponentActivity() {
                         Thread { val r=try{svc.prepareBankMode(context.packageName)}catch(e:Exception){"${e.javaClass.simpleName}: ${e.message}"}
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                                    bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.")
+                                    bankMode = true; bankManual = true; model.event("Wireless debugging OFF: ABA-safe, but shell will stop (200). Turn ON again to restart shell.")
                                 } else model.event("Wireless debugging setup: $r / ${BankMode.lastSetDetail} — start shell on Wi-Fi once, then retry")
                             } }.apply{isDaemon=true}.start()
                     } else model.event("Wireless debugging setup: start shell on Wi-Fi once first (it grants the setting), then retry")
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stays)" else "Wireless debugging: ON") +
+                Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stops)" else "Wireless debugging: ON (shell alive)") +
                     (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
             }
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
@@ -1974,6 +1972,15 @@ class MainActivity : ComponentActivity() {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            var survivalStatus by remember { mutableStateOf("Shell survival test: not run (takes ~2 min, wireless toggles)") }
+            OutlinedButton(onClick = {
+                survivalStatus = "Shell survival test running… plain / setsid / nohup / protect, wireless OFF each, please wait"
+                model.event(survivalStatus)
+                ShellService.survivalTest(context) { msg -> survivalStatus = msg; model.event(msg) }
+            }, enabled = !ShellService.survivalRunning, modifier = Modifier.fillMaxWidth()) {
+                Text("Shell survival test (wireless OFF variants)")
+            }
+            Text(survivalStatus)
             // 198: visible background progress — Start used to look
             // like nothing happened for up to 50s.
             var shellStarting by remember { mutableStateOf(false) }

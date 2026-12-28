@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.200-research — 2026-12-28
+
+Keep wireless ON for now (owner decision): 199 connected once
+then wireless OFF killed shell. Auto wireless-OFF removed from
+ensureReady, car connect/disconnect and checklist; manual Bank
+OFF warns shell will stop. Trade-off: ABA may block while
+wireless ON. Advanced Shell survival test: plain / direct
+setsid+sleep / nohup+sleep / setsid+Java signal-ignore+cgroup,
+each fresh log -> binder -> wireless OFF -> 10s ping ->
+PASS/FAIL logged, wireless restored ON, shell restarted.
+Emulator verifies command/logic only; Samsung survival is
+phone proof, one tap + Save diagnostics.
+
 ## 0.42.0.199-research — 2026-12-28
 
 Plain launch primary again (deep check vs official docs:
