@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.204-research — 2026-12-28
+
+Shell dashboard (owner flow): Advanced card shows Shell
+RUNNING/STOPPED/STARTING, Wireless ON/OFF, Wi-Fi
+connected/none, Bank ON/OFF, with Start / Resume shell
+(one click, auto), Bank Stop, Upload diagnostics. Start:
+alive = nothing; dead = wait for real Wi-Fi (ask connect
+home/car Wi-Fi, auto-continue when connected, 3 min),
+wireless ON, probe/start, verify RUNNING, retry 3x.
+Bank Stop: bank intent + wireless OFF, shell stops,
+ABA-safe, auto paths cannot flip wireless ON. Resume
+after bank now waits for Wi-Fi automatically instead of
+failing, intent kept while waiting. Alive shell needs no
+Wi-Fi (drive away keeps running, wireless stays ON).
+Emulator verifies status/logic only; Samsung dashboard/
+bank/resume is phone proof.
+
 ## 0.42.0.203-research — 2026-12-28
 
 Bank intent + verified Resume (owner workflow: Bank ON =

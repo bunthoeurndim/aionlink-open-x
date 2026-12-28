@@ -61,6 +61,51 @@ object ShellService {
     @Volatile var lastConnectedWifi: Boolean = false
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
+    fun isStarting(): Boolean = starting
+    /** 204: one-line shell dashboard status for Advanced. */
+    fun dashboardStatus(context: Context): String {
+        val shell = when { isRunning() -> "RUNNING"; starting -> "STARTING"; else -> "STOPPED" }
+        val wireless = if (BankMode.isOn(context)) "OFF" else "ON"
+        val wifi = if (wifiState(context) == WifiState.CONNECTED) "connected" else "none"
+        val bank = if (BankMode.bankIntent(context)) "ON" else "OFF"
+        return "Shell: $shell \u00b7 Wireless: $wireless \u00b7 Wi-Fi: $wifi \u00b7 Bank: $bank"
+    }
+    /** 204: wait (poll) for real Wi-Fi instead of failing fast.
+     * Resume/Start ask owner to connect home/car Wi-Fi, then the
+     * flow continues automatically. Callbacks on main thread. */
+    fun waitForWifi(context: Context, onStep: (String) -> Unit, timeoutMs: Long = 180_000, onDone: (Boolean) -> Unit) {
+        if (wifiState(context) == WifiState.CONNECTED) { onDone(true); return }
+        onStep("Waiting for Wi-Fi: connect home/car Wi-Fi now \u2014 shell will start automatically when connected (204)")
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val end = System.currentTimeMillis() + timeoutMs; var ok = false
+            while (System.currentTimeMillis() < end) {
+                Thread.sleep(2000)
+                if (wifiState(context) == WifiState.CONNECTED) { ok = true; break }
+            }
+            log("Shell waitForWifi (204): connected=$ok $wifiDetail")
+            main.post { onDone(ok) }
+        }.apply { isDaemon = true }.start()
+    }
+    /** 204: one-click Start/Resume. Alive -> nothing. Bank intent
+     * -> verified Resume (Wi-Fi wait). Dead -> Wi-Fi wait, wireless
+     * ON via ensureReady, verify RUNNING, whole-cycle retry 3x. */
+    fun startOrResume(context: Context, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        if (isRunning()) { onResult("Shell service: already RUNNING \u2014 nothing to do (204)"); return }
+        if (BankMode.bankIntent(context)) { resumeFromBank(context, onStep, onResult); return }
+        waitForWifi(context, onStep) { ok ->
+            if (!ok) { onResult("Start shell: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Start / Resume shell again. Upload diagnostics if it repeats."); return@waitForWifi }
+            fun attempt(n: Int) {
+                onStep("Start $n/3: wireless ON, probing + starting shell\u2026")
+                ensureReady(context, "dashboard204") { msg ->
+                    if (isRunning()) onResult("Shell RUNNING, wireless ON \u2014 drive away, Wi-Fi disconnect keeps shell alive (204)")
+                    else if (n < 3) { onStep("Start $n/3 failed, retrying\u2026"); attempt(n + 1) }
+                    else onResult("Start shell failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
+                }
+            }
+            attempt(1)
+        }
+    }
     enum class WorkflowPath { SHELL_ON, WIFI_START, ROAD_DEGRADED }
     /** Build170 owner workflow matrix: shell-on always wins; pinned
      * loopback next; real Wi-Fi start next; else connect degraded.
@@ -373,7 +418,12 @@ object ShellService {
         if (!BankMode.canWrite(context)) {
             onResult("Resume needs the settings grant first: start shell once on home Wi-Fi (it grants it), or Settings > Developer options > Wireless debugging ON, then Start shell. Bank mode stays ON."); return }
         if (wifiState(context) != WifiState.CONNECTED) {
-            onResult("Resume needs real home Wi-Fi connected first (wireless debugging cannot restart on road/car Wi-Fi). Bank mode stays ON, wireless OFF."); return }
+            // 204: ask + wait automatically; bank intent kept while
+            // waiting (wireless stays OFF, ABA-safe until Wi-Fi ready).
+            waitForWifi(context, onStep) { ok ->
+                if (ok) resumeFromBank(context, onStep, onResult)
+                else onResult("Resume: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank mode stays ON, wireless OFF.")
+            }; return }
         fun attempt(n: Int) {
             onStep("Resume $n/3: turning wireless debugging ON…")
             BankMode.setBankIntent(context, false)

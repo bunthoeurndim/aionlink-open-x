@@ -12,7 +12,7 @@ class BankIntent203Test {
   assertTrue(svc.contains("bank intent ON (203), wireless stays OFF"))
   assertTrue(svc.contains("no auto-restart, wireless stays OFF until Resume"))
   assertTrue(svc.contains("fun resumeFromBank"))
-  assertTrue(svc.contains("Resume needs real home Wi-Fi"))
+  assertTrue(svc.contains("waitForWifi")) // 204 wifi wait supersedes fail-fast
   assertTrue(svc.contains("attempt(n + 1)"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
   assertTrue(main.contains("tap Resume (wireless ON + restart shell)"))

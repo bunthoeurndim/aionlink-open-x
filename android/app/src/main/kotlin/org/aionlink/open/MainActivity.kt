@@ -1854,6 +1854,39 @@ class MainActivity : ComponentActivity() {
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
             Text("Phone status: shell ${if (shizukuStatus == ShizukuStatus.READY) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
+            // 204: shell dashboard — status + one-click Start/Resume,
+            // Bank Stop, Upload diagnostics.
+            var dashStatus by remember { mutableStateOf("") }
+            var dashBusy by remember { mutableStateOf(false) }
+            var dashUpload by remember { mutableStateOf("") }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Shell dashboard (204)", style = MaterialTheme.typography.titleMedium)
+                    Text(ShellService.dashboardStatus(context))
+                    Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
+                    Button(onClick = {
+                        dashBusy = true; dashStatus = "Start / Resume: checking shell\u2026"; model.event(dashStatus)
+                        ShellService.startOrResume(context,
+                            onStep = { st -> dashStatus = st; model.event(st) },
+                            onResult = { msg -> dashBusy = false; dashStatus = msg; model.event(msg)
+                                shizukuStatus = ShizukuAudio.status(context) })
+                    }, enabled = !dashBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (dashBusy) "Working\u2026 see status below" else "Start / Resume shell (one click, auto)")
+                    }
+                    OutlinedButton(onClick = {
+                        if (BankMode.bankIntent(context)) { dashStatus = "Bank mode already ON \u2014 wireless OFF, ABA-safe. Tap Start / Resume on Wi-Fi when done."; model.event(dashStatus) }
+                        else if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
+                            dashStatus = "Bank Stop: wireless OFF, shell stopped, ABA-safe (204). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
+                        } else { dashStatus = "Bank Stop needs the settings grant: Start shell once on Wi-Fi first, then retry."; model.event(dashStatus) }
+                    }, enabled = !dashBusy, modifier = Modifier.fillMaxWidth()) { Text("Bank Stop (wireless OFF, ABA-safe)") }
+                    OutlinedButton(onClick = {
+                        dashUpload = ReportUploader.uploadStatus202("uploading")
+                        model.uploadDiagnostics { msg -> dashUpload = msg }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Upload diagnostics") }
+                    if (dashStatus.isNotEmpty()) Text(dashStatus)
+                    if (dashUpload.isNotEmpty()) Text(dashUpload)
+                }
+            }
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
                 ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not running yet. Tap Start shell service below (wireless debugging must be on). Pair only if starting fails."

@@ -96,6 +96,10 @@ class EmulatorScreenshotTest {
         BankMode.setBankIntent(ctx201, false)
         assertTrue(!BankMode.bankIntent(ctx201))
         android.util.Log.i("AionLink203", "bank intent ok")
+        // 204 dashboard status shape; Samsung flow = phone proof
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Shell:"))
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Bank:"))
+        android.util.Log.i("AionLink204", "dashboard " + ShellService.dashboardStatus(ctx201))
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()
