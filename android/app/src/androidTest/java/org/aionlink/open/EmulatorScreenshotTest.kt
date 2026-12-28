@@ -89,6 +89,13 @@ class EmulatorScreenshotTest {
         assertTrue(ReportUploader.uploadStatus202("ok","t").contains("uploaded"))
         assertTrue(ReportUploader.uploadStatus202("uploading").contains("Uploading"))
         android.util.Log.i("AionLink202", "upload status ok")
+        // 203 bank intent persists; Samsung bank/resume = phone proof
+        BankMode.setBankIntent(ctx201, true)
+        assertTrue(BankMode.bankIntent(ctx201))
+        assertTrue(!BankMode.onCarConnected(ctx201, shellRunning = false))
+        BankMode.setBankIntent(ctx201, false)
+        assertTrue(!BankMode.bankIntent(ctx201))
+        android.util.Log.i("AionLink203", "bank intent ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

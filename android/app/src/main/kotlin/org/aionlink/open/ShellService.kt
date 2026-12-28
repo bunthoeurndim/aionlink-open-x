@@ -323,6 +323,9 @@ object ShellService {
         // Build 151 (owner rule): WAIT until everything is ready before
         // car connect / Preview. Bank ON turns OFF first, then wireless
         // debugging, then shell binder (pairing) — only then proceed.
+        if (BankMode.bankIntent(context) && source != "resume") {
+            log("Shell ensureReady ($source): bank intent ON (203), wireless stays OFF, degraded")
+            onResult("Bank mode ON — wireless OFF, shell stopped, ABA-safe. Tap Resume (wireless ON + restart shell) on home Wi-Fi when done banking. ($source)"); return }
         if (isRunning()) {
             log("Shell ensureReady ($source): shell running, wireless kept ON (200: wireless OFF kills shell, survival unproven)")
             log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
@@ -358,6 +361,36 @@ object ShellService {
             }
             else onResult("$msg ($source)")
         }
+    }
+
+    /** 203: verified Resume from Bank mode. Prechecks keep bank
+     * intent on failure (wireless stays OFF, ABA-safe); explicit
+     * Resume clears intent only when wireless is turned ON.
+     * Whole-cycle retry 3x; visible steps; verify RUNNING. */
+    fun resumeFromBank(context: Context, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        if (isRunning()) { BankMode.setBankIntent(context, false)
+            onResult("Shell service: already RUNNING — bank intent cleared"); return }
+        if (!BankMode.canWrite(context)) {
+            onResult("Resume needs the settings grant first: start shell once on home Wi-Fi (it grants it), or Settings > Developer options > Wireless debugging ON, then Start shell. Bank mode stays ON."); return }
+        if (wifiState(context) != WifiState.CONNECTED) {
+            onResult("Resume needs real home Wi-Fi connected first (wireless debugging cannot restart on road/car Wi-Fi). Bank mode stays ON, wireless OFF."); return }
+        fun attempt(n: Int) {
+            onStep("Resume $n/3: turning wireless debugging ON…")
+            BankMode.setBankIntent(context, false)
+            if (!BankMode.set(context, false, shellRunning = false)) {
+                onResult("Resume failed: could not turn wireless ON (${BankMode.lastSetDetail}). Upload diagnostics."); return }
+            onStep("Resume $n/3: probing shell (id)…")
+            ShellSpike.connectAndProbe(context) { probe ->
+                log("Shell resume probe $n/3: $probe")
+                onStep("Resume $n/3: starting shell…")
+                ensureReady(context, "resume") { msg ->
+                    if (isRunning()) onResult("Resume OK: shell RUNNING, wireless ON ($msg)")
+                    else if (n < 3) { onStep("Resume $n/3 failed, retrying…"); attempt(n + 1) }
+                    else onResult("Resume failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
+                }
+            }
+        }
+        attempt(1)
     }
 
     /** Build 177: ensure shell AND auto-verify with connect+id
@@ -680,7 +713,9 @@ object ShellService {
             }
             ShellService.service = null; ShellService.currentBinder = null
             ShellService.status = "Shell service: died, restart needed"
-            if (ShellService.suppressAutoRestartFlag()) {
+            if (BankMode.bankIntent(app)) {
+                ShellService.log("Shell binder died, bank intent ON (203): no auto-restart, wireless stays OFF until Resume")
+            } else if (ShellService.suppressAutoRestartFlag()) {
                 ShellService.log("Shell binder died after explicit stop, no auto-restart")
             } else if (!ShellService.shouldAutoRestart(ShellService.autoRestartAttemptsPublic())) {
                 ShellService.log("Shell binder died, auto-restart cap reached (197) — Start shell manually on Wi-Fi")
@@ -690,7 +725,7 @@ object ShellService {
                 ShellService.log("Shell binder died, auto-restart $attempt/3 in ${delay}ms (197 backoff)")
                 Thread {
                     Thread.sleep(delay)
-                    if (ShellService.isRunning()) return@Thread
+                    if (ShellService.isRunning() || BankMode.bankIntent(app)) return@Thread
                     // Wireless recovery: turn wireless back ON to
                     // restart (only when real Wi-Fi can carry adbd).
                     if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED)

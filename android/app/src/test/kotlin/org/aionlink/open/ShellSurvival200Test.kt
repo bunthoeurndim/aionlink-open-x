@@ -24,7 +24,7 @@ class ShellSurvival200Test {
   assertFalse(bank.contains("return if (canWrite(context)) set(context, true) else false"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
   assertTrue(main.contains("Shell survival test (wireless OFF variants)"))
-  assertTrue(main.contains("shell will stop (200)"))
+  assertTrue(main.contains("Bank mode ON")) // 203 text supersedes 200
   assertFalse(main.contains("shell keeps running, bank apps can open"))
  }
  @Test fun persisted201() {

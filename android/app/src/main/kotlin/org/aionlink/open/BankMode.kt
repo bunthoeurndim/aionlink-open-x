@@ -64,15 +64,28 @@ object BankMode {
             else -> null
         }
 
-    /** Manual adjustment: apply now, hold until the next car transition. */
+    /** 203: persisted bank intent. Owner tapped Bank ON: wireless
+     * must stay OFF until explicit Resume. Auto-restart / Preview /
+     * car paths must never flip wireless ON while intent set
+     * (202 analysis: death handler re-enabled wireless ~5s after
+     * Bank ON at home, silently breaking ABA-safe). */
+    fun bankIntent(context: Context): Boolean =
+        prefs(context).getBoolean("bank_intent", false)
+    fun setBankIntent(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("bank_intent", on).commit()
+    }
+    /** Manual adjustment. Bank ON records intent BEFORE writing
+     * wireless OFF, so the binder-death handler already sees it. */
     fun setManual(context: Context, on: Boolean, shellRunning: Boolean = false): Boolean {
-        if (!set(context, on, shellRunning)) return false
+        if (on) setBankIntent(context, true)
+        if (!set(context, on, shellRunning)) { if (on) setBankIntent(context, false); return false }
         prefs(context).edit().putString("manual", if (on) "on" else "off").apply()
         return true
     }
 
     /** Car connected: wireless ON only if shell dead; running shell stays ABA-safe. */
     fun onCarConnected(context: Context, shellRunning: Boolean = false): Boolean {
+        if (bankIntent(context)) { lastSetDetail="bank intent ON (203): wireless stays OFF until Resume"; return false }
         prefs(context).edit().remove("manual").apply()
         return if (canWrite(context)) set(context, false, shellRunning) else false
     }
@@ -80,6 +93,7 @@ object BankMode {
     /** 200: car disconnected must NOT turn wireless OFF — that
      * kills the shell (199). Keep wireless ON until survival proven. */
     fun onCarDisconnected(context: Context): Boolean {
+        if (bankIntent(context)) { lastSetDetail="bank intent ON (203): wireless stays OFF until Resume"; return false }
         prefs(context).edit().remove("manual").apply()
         return if (canWrite(context)) set(context, false, shellRunning = true) else false
     }

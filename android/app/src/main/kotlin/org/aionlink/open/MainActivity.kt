@@ -1921,17 +1921,19 @@ class MainActivity : ComponentActivity() {
             }
             // Build 152: re-read on resume — auto Bank mode can flip while
             // the app is backgrounded and the label used to stay stale.
-            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
+            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.bankIntent(context) || BankMode.isOn(context)) }
+            var resumeStatus by remember { mutableStateOf("") }
             var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
-                    if (BankMode.setManual(context, false, ShellService.isRunning())) {
-                        bankMode = false; bankManual = false
-                        model.event("Wireless debugging ON, starting shell...")
-                        ShellService.start(context) { model.event(it) }
-                    } else model.event("Wireless debugging: cannot write settings yet")
+                    resumeStatus = "Resume: checking Wi-Fi + grant…"; model.event(resumeStatus)
+                    ShellService.resumeFromBank(context,
+                        onStep = { s -> resumeStatus = s; model.event(s) },
+                        onResult = { msg -> resumeStatus = msg; model.event(msg)
+                            bankMode = BankMode.bankIntent(context); bankManual = BankMode.manualOverride(context) })
+
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF: ABA-safe, but shell will stop (200). Turn ON again to restart shell.") }
+                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.") }
                 } else {
                     // Embedded shell first (Shizuku may be absent: binder haven't been received)
                     val svc = ShellService.service
@@ -1939,15 +1941,16 @@ class MainActivity : ComponentActivity() {
                         Thread { val r=try{svc.prepareBankMode(context.packageName)}catch(e:Exception){"${e.javaClass.simpleName}: ${e.message}"}
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                                    bankMode = true; bankManual = true; model.event("Wireless debugging OFF: ABA-safe, but shell will stop (200). Turn ON again to restart shell.")
+                                    bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.")
                                 } else model.event("Wireless debugging setup: $r / ${BankMode.lastSetDetail} — start shell on Wi-Fi once, then retry")
                             } }.apply{isDaemon=true}.start()
                     } else model.event("Wireless debugging setup: start shell on Wi-Fi once first (it grants the setting), then retry")
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stops)" else "Wireless debugging: ON (shell alive)") +
-                    (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
+                Text(if (bankMode) "Bank mode ON — wireless OFF, ABA-safe — tap Resume (wireless ON + restart shell)"
+                    else "Wireless debugging: ON (shell alive) — tap Bank mode (wireless OFF, shell stops)")
             }
+            if (resumeStatus.isNotEmpty()) Text(resumeStatus)
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
             var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
             var shellSetupMsg by remember { mutableStateOf<String?>(null) }

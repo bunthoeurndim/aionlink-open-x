@@ -111,6 +111,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             event("Bank mode OFF (car connected): wireless debugging on to start shell")
             ShellService.start(context) { event(it) }
         }
+        else if (BankMode.bankIntent(context)) event("Bank mode ON (203): car connects degraded, wireless stays OFF until Resume")
         else if (BankMode.canWrite(context)) event("Bank mode: could not turn off for car session")
         localAddress = local
         uibcKey = sessionKey.copyOf()

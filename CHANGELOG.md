@@ -1,5 +1,20 @@
 # Changes
 
+## 0.42.0.203-research — 2026-12-28
+
+Bank intent + verified Resume (owner workflow: Bank ON =
+wireless OFF for ABA, Resume = wireless ON + shell restart).
+Critical fix: binder-death auto-restart used to turn wireless
+back ON ~5s after Bank ON at home, silently breaking ABA-safe.
+Persisted bank intent set before wireless OFF; death handler,
+ensureReady (Preview/car/checklist) and car connect/disconnect
+never flip wireless ON while intent set — only explicit Resume.
+Resume prechecks grant + real Wi-Fi (intent kept on failure),
+wireless ON, probe id, start, verify RUNNING, whole-cycle
+retry 3x, visible step progress. Restart still needs real
+Wi-Fi once; mini-apps relaunch fresh. Emulator verifies
+state/logic only; Samsung bank/resume is phone proof.
+
 ## 0.42.0.202-research — 2026-12-28
 
 Upload diagnostics button with visible status (owner request):
