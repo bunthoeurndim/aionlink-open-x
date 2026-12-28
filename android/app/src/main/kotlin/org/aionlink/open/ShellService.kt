@@ -55,7 +55,8 @@ object ShellService {
         if (flowBusy) flowCancelling = true
         log("Shell Start/Resume cancelled ($reason, 209) gen=$flowGen busy=$flowBusy starting=$starting")
         if (flowBusy) Thread {
-            Thread.sleep(1200) // probe/wait callbacks land
+            // 209 fix: idle flow settles at once (emulator busy=true);
+            // only a launching/exec flow waits for its threads to land.
             val end = System.currentTimeMillis() + 60_000
             while ((starting || ShellSpike.isExecRunning()) && System.currentTimeMillis() < end) Thread.sleep(200)
             synchronized(this) { if (flowGen == cancelGen) { flowBusy = false; flowCancelling = false } }

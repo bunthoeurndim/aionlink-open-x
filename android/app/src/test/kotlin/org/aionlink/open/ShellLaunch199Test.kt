@@ -18,7 +18,8 @@ class ShellLaunch199Test {
   val svc=File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
   assertTrue(svc.contains("takeLast(3000)"))
   assertTrue(svc.contains("Shell launch proof: fresh start line"))
-  assertTrue(svc.contains("NO proof in fresh log"))
+  assertTrue(svc.contains("launch proof pending hold-stream")) // 209: no fallback without pid-dead evidence
+  assertTrue(svc.contains("no fallback without evidence"))
   assertFalse(svc.contains("dump?.take(3000)"))
  }
 }

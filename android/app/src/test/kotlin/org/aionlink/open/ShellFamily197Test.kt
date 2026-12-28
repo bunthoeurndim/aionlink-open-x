@@ -27,7 +27,7 @@ class ShellFamily197Test {
   assertTrue(svc.contains("stale binder died, healthy binder kept"))
   assertTrue(svc.contains("receiver kept registered (permanent"))
   assertTrue(svc.contains("no ADB probe after wireless off"))
-  assertTrue(svc.contains("previous exec never launched"))
+  assertTrue(svc.contains("one launch only")) // 209 hold-stream replaces 197 exec guard
   assertFalse(svc.contains("unregisterReceiver(it)"))
   val spike=File("src/main/kotlin/org/aionlink/open/ShellSpike.kt").readText()
   assertTrue(spike.contains("Shell ADB reset skipped: shell running, protected (205)"))
