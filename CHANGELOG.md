@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.198-research — 2026-12-28
+
+Binder direct-pull fallback (197: shell sent binder broadcast
+x5, receiver silent, action/package/export all matched).
+Shell process now also calls exported ShellBinderProvider
+(content://<pkg>.shellbinder, method binder) with binder in
+extras — direct binder IPC to app process, no broadcast
+delivery. Single onBinderReceived intake for provider +
+broadcast, source logged in diagnostics. Emulator verifies
+provider/intake shape only; Samsung binder arrival is phone
+proof: Start shell RUNNING -> Preview shell-on.
+
 ## 0.42.0.197-research — 2026-12-28
 
 Shell family audit fix (196: shell RUNNING, then binder died when

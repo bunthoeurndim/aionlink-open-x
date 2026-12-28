@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.net.Uri
+import android.content.ContentProvider
+import android.database.Cursor
 
 /** Phase 2: AionLink's own shell-uid service (no Shizuku). */
 object ShellService {
@@ -524,12 +527,13 @@ object ShellService {
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
-}
 
-class ShellBinderReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val binder = intent.getBundleExtra("bundle")?.getBinder("binder")
-        ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} binder=${binder != null}")
+    /** 198: single binder intake for broadcast AND provider
+     * direct-pull. Broadcast sent x5 but receiver silent on
+     * Samsung (197 diag); provider call is binder IPC direct
+     * to app process, no broadcast delivery involved. */
+    fun onBinderReceived(context: Context, binder: IBinder?, source: String) {
+        log("Shell binder intake source=$source pkg=${context.packageName} binder=${binder != null} (198)")
         if (binder == null) return
         // 197 dedupe: keep first healthy binder; duplicate/repeat
         // broadcasts and other shell processes never replace it.
@@ -573,7 +577,35 @@ class ShellBinderReceiver : BroadcastReceiver() {
         ShellService.resetAutoRestartAttempts()
         ShellService.log("Shell binder received: running shell protected")
         ShellService.log("Shell binder healthy check: running=${ShellService.isRunning()} (no pin-arm, 194)")
+    
     }
+}
+
+class ShellBinderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} (198)")
+        ShellService.onBinderReceived(context, intent.getBundleExtra("bundle")?.getBinder("binder"), "broadcast")
+    }
+}
+
+/** 198 direct-pull fallback: shell process calls this provider
+ * with binder in extras; exported so shell uid can reach it. */
+class ShellBinderProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val ctx = context ?: return null
+        ShellService.log("Shell binder provider call method=$method arg=$arg (198)")
+        if (method == "binder") {
+            ShellService.onBinderReceived(ctx, extras?.getBundle("bundle")?.getBinder("binder") ?: extras?.getBinder("binder"), "provider")
+            return Bundle().apply { putBoolean("ok", ShellService.isRunning()) }
+        }
+        return null
+    }
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, v: android.content.ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?): Int = 0
+    override fun update(uri: Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?): Int = 0
 }
 
 /** Entry point run by app_process as shell uid. */
@@ -596,6 +628,11 @@ object ShellServiceMain {
             // Repeat: receiver may register a moment after launch.
             for (delay in longArrayOf(0, 1500, 3000, 6000, 10000)) {
                 if (delay > 0) Thread.sleep(1500)
+                try {
+                    val uri = Uri.parse("content://$pkg.shellbinder")
+                    val res = systemContext.contentResolver.call(uri, "binder", pkg, Bundle().apply { putBundle("bundle", bundle) })
+                    println("ShellServiceMain provider call delay=$delay ok=${res?.getBoolean("ok")}"); System.out.flush()
+                } catch (e: Exception) { println("ShellServiceMain provider call FAILED delay=$delay: $e"); System.out.flush() }
                 systemContext.sendBroadcast(intent)
                 println("ShellServiceMain broadcast sent delay=$delay"); System.out.flush()
             }

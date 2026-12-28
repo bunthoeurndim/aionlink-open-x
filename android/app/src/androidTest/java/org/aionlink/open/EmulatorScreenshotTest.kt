@@ -78,6 +78,9 @@ class EmulatorScreenshotTest {
         val c = ShellService.dumpCommand()
         assertTrue(c, c.contains("ps -A") && c.contains("aionlink-shell.log"))
         android.util.Log.i("AionLink196", "dump cmd ok: $c")
+        // 198: provider direct-pull intake exists, null binder safe
+        ShellService.onBinderReceived(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext, null, "emulator198")
+        android.util.Log.i("AionLink198", "provider intake null-safe ok")
     }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
