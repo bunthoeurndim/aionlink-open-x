@@ -106,6 +106,10 @@ object ShellSpike {
      * connection: Stream closed x3, PORT_NOT_FOUND, Wi-Fi OK. */
     fun resetManager(reason: String) {
         if (ShellService.isRunning()) { ShellService.log("Shell ADB reset skipped: shell running, protected (205)"); return }
+        // 209 root: never reset/disconnect while a launch is in
+        // flight — closing the adbd session can kill the shell
+        // child before its binder broadcast repeats finish.
+        if (ShellService.launchSent) { ShellService.log("Shell ADB reset skipped: launch in flight, stream held (209) reason=$reason"); return }
         synchronized(this) {
             try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
                 ?.invoke(manager) } catch (_: Exception) {}

@@ -345,3 +345,18 @@ for change), mini-app wake lock re-acquire after 4h expiry,
 thermalStatus/battery/temp/flow counters in diagnostics.
 No fps/res/bitrate quality change without evidence; next
 step is A/B batterystats with these counters in the log.
+
+209 compile fix: closing brace inside a // comment
+(ShellService resume wait) cascaded private-local/annotation/
+recursive errors; watchThermal() between if/else branches
+(CarModeDisplay). Both fixed, syntax-checked all sources.
+
+209 launch root fix: hold ADB stream open ~15s after launch
+(sleep in same shell session, fresh+fallback commands) until
+binder/proof, so closing the stream cannot kill the shell
+child before binder repeats finish; never reset/disconnect
+ADB while launchSent (explicit Stop/Bank clears it first);
+one launch only — fallback only on pid-dead proof at ~17s
+(exit file or launched pid absent from ps), pid parsed from
+echo and logged; ShellServiceMain logs start+pid BEFORE
+Looper, catches Throwable, writes exit file + stderr stack.

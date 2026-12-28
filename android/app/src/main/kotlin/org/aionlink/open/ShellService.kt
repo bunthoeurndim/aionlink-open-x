@@ -19,6 +19,12 @@ object ShellService {
 
 
     @Volatile private var starting = false
+    // 209 root: launch sent, binder not yet received. ADB stream
+    // is held open ~15s (sleep in launch command) so the adbd
+    // session cannot close under the just-launched shell child;
+    // reset/disconnect is forbidden in this window.
+    @Volatile var launchSent = false
+    @Volatile var launchedPid = 0
     @Volatile var flowGen = 0 // 206 cancel token
     // 209: ONE Start/Resume flow state. Every surface (Before
     // connecting, dashboard, Phone status, Bank button) reads this;
@@ -44,6 +50,7 @@ object ShellService {
         if (gen == flowGen && flowBusy) { flowBusy = false; flowCancelling = false; log("Shell flow finish (209): $flowLabel elapsed=${flowElapsedSec()}s") }
     }
     fun cancelFlow(reason: String) {
+        launchSent = false // explicit Stop/Bank may reset ADB after
         val cancelGen = ++flowGen
         if (flowBusy) flowCancelling = true
         log("Shell Start/Resume cancelled ($reason, 209) gen=$flowGen busy=$flowBusy starting=$starting")
@@ -587,7 +594,7 @@ object ShellService {
     fun fallbackShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
         "sh -c \"CLASSPATH=$sourceDir app_process /system/bin \$C $pkg; echo exit:\$? >/data/local/tmp/aionlink-shell.exit\" " +
-        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!"
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!; echo holding-stream-15s; sleep 15; echo hold-done"
     fun proofCommand(): String = "tail -40 $SHELL_LOG; echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---exit---; cat /data/local/tmp/aionlink-shell.exit 2>/dev/null"
     fun plainShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
@@ -617,7 +624,11 @@ object ShellService {
      * 197). Wireless-off survival solved separately AFTER
      * binder works. Provider direct-pull (198) kept. */
     fun freshShellCommand(sourceDir: String, pkg: String): String =
-        plainShellCommand(sourceDir, pkg)
+        // 209 root: hold the ADB stream open ~15s after launch
+        // (sleep in the same shell session) until binder/proof;
+        // closing the stream immediately could kill the child
+        // before binder repeats (0/1.5/3/6/10s) finish.
+        plainShellCommand(sourceDir, pkg) + "; echo holding-stream-15s; sleep 15; echo hold-done"
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -681,9 +692,11 @@ object ShellService {
         fun launch(c: String, tag: String) {
             if (flowCancelling || (flowBusy && System.currentTimeMillis() > flowDeadline)) {
                 log("Shell launch $tag skipped (209: cancelled/deadline)"); return }
+            launchSent = true
             ShellSpike.exec(context, c) { ok, out ->
-                if (ok && (out.contains("plain:") || out.contains("fallback:"))) pidEchoed.set(true)
-                log("Shell launch exec tag=$tag ok=$ok pidEchoed=${pidEchoed.get()} out=${out.take(120)}")
+                val pid = Regex("(?:plain|fallback):(\\d+)").find(out)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (pid > 0) { pidEchoed.set(true); launchedPid = pid }
+                log("Shell launch exec tag=$tag ok=$ok pid=$pid holdStream15s out=${out.take(120)}")
             }
         }
         ShellSpike.exec(context, launchLogResetCommand()) { ok, _ ->
@@ -696,18 +709,23 @@ object ShellService {
                 if (flowCancelling || (flowBusy && System.currentTimeMillis() > flowDeadline)) {
                     log("Shell startInner stop (209: cancelled/90s deadline) i=$i"); break }
                 Thread.sleep(1000)
-                if (service == null && i == 4 && !proof.get()) {
+                if (service == null && (i == 4 || i == 17) && !proof.get()) {
                     val tail = ShellSpike.execSyncNoQueue(context, proofCommand(), 6_000) // 209 bounded proof
                     if (tail != null && tail.contains("ShellServiceMain start")) {
                         proof.set(true); log("Shell launch proof: fresh start line in log (199)")
                     } else if (tail == null) {
                         log("Shell launch proof exec null (209: no fallback without evidence)")
-                    } else if (tail.contains("app_process")) {
-                        log("Shell launch process alive in ps, no start line yet (209: no duplicate fallback) tail=${tail.takeLast(300)}")
-                    } else {
-                        log("Shell launch NO proof in fresh log after ~4s tail=${tail?.takeLast(300)} — fallback variant (199)")
-                        if (fellBack.compareAndSet(false, true)) // 206 fallback not suppressed
+                    } else if (i < 17) {
+                        // Stream still held; proof exec may be skipped.
+                        log("Shell launch proof pending hold-stream i=$i (209: one launch only)")
+                    } else if (tail.contains("exit:") || (launchedPid > 0 && !tail.contains(launchedPid.toString()))) {
+                        // 209: fallback ONLY on pid-dead proof.
+                        log("Shell launch pid $launchedPid dead proof (209) tail=${tail.takeLast(300)} — fallback once")
+                        launchSent = false
+                        if (fellBack.compareAndSet(false, true))
                             launch(fallbackShellCommand(context.applicationInfo.sourceDir, context.packageName), "fallback")
+                    } else {
+                        log("Shell launch pid $launchedPid alive, no binder yet (209: no duplicate launch) tail=${tail.takeLast(300)}")
                     }
                 }
                 // 209: no plain-retry duplicates; one plain + one
@@ -719,6 +737,7 @@ object ShellService {
             }
             val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
+            launchSent = false
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
@@ -853,6 +872,7 @@ object ShellService {
      * Samsung (197 diag); provider call is binder IPC direct
      * to app process, no broadcast delivery involved. */
     fun onBinderReceived(context: Context, binder: IBinder?, source: String) {
+        if (binder != null) launchSent = false
         log("Shell binder intake source=$source pkg=${context.packageName} binder=${binder != null} (198)")
         if (binder == null) return
         // 197 dedupe: keep first healthy binder; duplicate/repeat
@@ -955,9 +975,17 @@ object ShellServiceMain {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        // 209: log BEFORE Looper, catch Throwable — a death here
+        // used to leave zero evidence (pid echoed, ps empty).
+        val pkg = args.firstOrNull() ?: "?"
+        println("ShellServiceMain start pid=${android.os.Process.myPid()} args=$pkg protect=${args.contains("protect")}"); System.out.flush()
+        try { mainInner(args, pkg) } catch (t: Throwable) {
+            System.err.println("ShellServiceMain FATAL pid=${android.os.Process.myPid()}: $t"); t.printStackTrace(); System.err.flush()
+            try { java.io.File("/data/local/tmp/aionlink-shell.exit").writeText("exit:fatal $t\n") } catch (_: Throwable) {}
+        }
+    }
+    private fun mainInner(args: Array<String>, pkg: String) {
         Looper.prepareMainLooper()
-        val pkg = args.firstOrNull() ?: return
-        println("ShellServiceMain start args=$pkg protect=${args.contains("protect")}"); System.out.flush()
         if (args.contains("protect")) protectSelf()
         try {
             val at = Class.forName("android.app.ActivityThread")
@@ -981,7 +1009,8 @@ object ShellServiceMain {
                 systemContext.sendBroadcast(intent)
                 println("ShellServiceMain broadcast sent delay=$delay"); System.out.flush()
             }
-        } catch (e: Exception) { System.err.println("binder send failed: $e"); e.printStackTrace() }
+        } catch (t: Throwable) { System.err.println("binder send failed: $t"); t.printStackTrace(); System.err.flush() }
+        println("ShellServiceMain entering Looper pid=${android.os.Process.myPid()}"); System.out.flush()
         Looper.loop()
     }
 }
