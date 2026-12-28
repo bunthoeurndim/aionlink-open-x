@@ -316,6 +316,7 @@ class EmulatorScreenshotTest {
             js(scenario, "document.getElementById('pillTitle').click();'c'"); Thread.sleep(900); shotFast("aa-anim-media-full-portrait")
             assertRightEdges(scenario, "full-portrait", "#mediaScreen .np-card,#mediaScreen .media-side,#msSrcRow")
             js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-portrait")
+            assertTrue("settings portrait reached", js(scenario, "String(NightMapTest.screenOpen('settings'))").contains("true"))
         }
     }
 

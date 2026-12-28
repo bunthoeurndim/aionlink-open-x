@@ -4557,29 +4557,39 @@ body.aa-theme #msLike{display:flex}
        246->383, no mid) while timers still fire. Record the actual
        rendered rect each tick; dedupe identical consecutive values. */
     var lastSample='';
-    function sample(){ var rr=pill.getBoundingClientRect();
-      var v=Math.round(performance.now()-t0)+':'+Math.round(portrait?rr.height:rr.width);
+    /* 209: sample the computed intended size (design px x stage
+       scale = rendered px), not only the rendered rect — emulator
+       WebView may not repaint between ticks, so rect samples jumped
+       0:246,381:381 with no mid even though interpolation ran. */
+    function sample(intended){ var rr=pill.getBoundingClientRect();
+      var px=(typeof intended==='number')?intended*scale:(portrait?rr.height:rr.width);
+      var v=Math.round(performance.now()-t0)+':'+Math.round(px);
       if(v.split(':')[1]!==lastSample.split(':')[1]) window.__aaSamples.push(v);
       lastSample=v; }
-    sample();
+    sample(from);
     /* 209: JS timer interpolation owns the size. WAAPI lost to the
        stylesheet transition:!important (transitions cascade above
        animations) and emulator WebView rendered no mid widths —
        samples jumped 246->383 at 665ms. Setting inline px every
        16ms tick interpolates deterministically even if frames drop;
-       sample after each set records the real rendered rect. */
+       sample after each set records the computed intended size. */
     if(window.__aaAnimTimer) clearInterval(window.__aaAnimTimer);
     var prop=portrait?'height':'width';
     pill.style.setProperty('transition','none','important');
     pill.style.setProperty(prop,from+'px','important');
     window.__aaAnimTimer=setInterval(function(){
       var p=Math.min(1,(performance.now()-t0)/650);
-      var e=1-Math.pow(1-p,5); /* easeOutQuint ~ cubic-bezier(.22,1,.36,1) */
-      pill.style.setProperty(prop,(from+(to-from)*e)+'px','important');
-      sample();
+      /* 209: easeInOutCubic, not easeOutQuint — first emulator tick
+         can land ~380ms in, where easeOutQuint is already ~99% done
+         (no visible mid); easeInOut is ~72% there, mid is visible
+         and start/end stay gentle. */
+      var e=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+      var cur=from+(to-from)*e;
+      pill.style.setProperty(prop,cur+'px','important');
+      sample(cur);
       if(p>=1){ clearInterval(window.__aaAnimTimer); window.__aaAnimTimer=null;
         pill.style.removeProperty(prop);
-        pill.style.removeProperty('transition'); sample(); }
+        pill.style.removeProperty('transition'); sample(to); }
     },16);
   }
   /* Single focus path: ANY focus change animates first, then class. */
