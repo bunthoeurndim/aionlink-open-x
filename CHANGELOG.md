@@ -11,6 +11,8 @@ delivery. Single onBinderReceived intake for provider +
 broadcast, source logged in diagnostics. Emulator verifies
 provider/intake shape only; Samsung binder arrival is phone
 proof: Start shell RUNNING -> Preview shell-on.
+Start shell button now shows visible background progress
+(elapsed seconds, disabled while starting, RUNNING label).
 
 ## 0.42.0.197-research — 2026-12-28
 

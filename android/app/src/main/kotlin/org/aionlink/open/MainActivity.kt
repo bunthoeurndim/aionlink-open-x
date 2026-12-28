@@ -1974,12 +1974,36 @@ class MainActivity : ComponentActivity() {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            // 198: visible background progress — Start used to look
+            // like nothing happened for up to 50s.
+            var shellStarting by remember { mutableStateOf(false) }
+            var shellStartSecs by remember { mutableStateOf(0) }
+            LaunchedEffect(shellStarting) {
+                if (shellStarting) { shellStartSecs = 0
+                    while (shellStarting) { kotlinx.coroutines.delay(1000); shellStartSecs++ } }
+            }
             OutlinedButton(onClick = {
-                ShellService.ensureReady(context, "start-button") { msg ->
-                    if (!ShellService.isRunning()) shellSetupMsg = msg
-                    spikeStatus = msg; model.event(msg)
+                if (ShellService.isRunning()) {
+                    spikeStatus = "Shell service: already RUNNING"; model.event(spikeStatus)
+                } else {
+                    shellStarting = true
+                    spikeStatus = "Shell starting in background… please wait"
+                    model.event(spikeStatus)
+                    ShellService.ensureReady(context, "start-button") { msg ->
+                        shellStarting = false
+                        shizukuStatus = ShizukuAudio.status(context)
+                        if (!ShellService.isRunning()) shellSetupMsg = msg
+                        spikeStatus = msg; model.event(msg)
+                    }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
+            }, enabled = !shellStarting, modifier = Modifier.fillMaxWidth()) {
+                Text(when {
+                    shellStarting -> "Starting shell… ${shellStartSecs}s (running in background)"
+                    ShellService.isRunning() -> "Start shell service (RUNNING)"
+                    else -> "Start shell service"
+                })
+            }
+            if (shellStarting) Text("Shell starting… ${shellStartSecs}s — connecting wireless debugging, launching shell, waiting binder. You can leave this screen; it keeps running in background.")
             OutlinedButton(onClick = {
                 ShellService.soundTest(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Test sound via shell service") }
