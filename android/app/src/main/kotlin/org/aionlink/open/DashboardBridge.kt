@@ -110,6 +110,8 @@ class DashboardBridge(
         @Volatile var homeThemeDiagnostics: String = "not reported"
         @Volatile var aaMediaFocused: Boolean = false
         @Volatile var aaMapTapListener: (() -> Unit)? = null
+        @Volatile var aaFullMap: Boolean = false
+        @Volatile var aaMapButtonListener: ((String, Boolean, Double, Double, Double, Double, Double, Double, Double) -> Unit)? = null
     }
 
     private val appContext = context.applicationContext
@@ -965,10 +967,17 @@ class DashboardBridge(
         displayModeDiagnostics = mode.take(40)
     }
     @JavascriptInterface
-    fun reportAaFocus(mode: String) { aaMediaFocused = mode == "media" }
+    fun reportAaFocus(mode: String) { aaMediaFocused = mode == "media"; aaFullMap = mode == "full" }
+    /** 208: native Full map/Split pill above Google mini-app surface
+     *  (HTML button is eaten by the native surface in Google mode). */
+    @JavascriptInterface
+    fun reportAaMapButton(label: String, visible: Boolean, x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        aaMapButtonListener?.invoke(label.take(20), visible, x, y, w, h, scale, stageX, stageY)
+    }
     @JavascriptInterface
     fun reportHomeTheme(theme: String) {
         homeThemeDiagnostics = theme.take(40)
+        if (homeThemeDiagnostics != "auto") { aaFullMap = false; aaMediaFocused = false }
         android.util.Log.i("AionLink", "home theme=$homeThemeDiagnostics")
     }
 

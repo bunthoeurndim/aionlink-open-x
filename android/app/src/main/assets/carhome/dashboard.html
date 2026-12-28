@@ -1333,6 +1333,64 @@ body.aa-theme #phoneScreen .phone-body{padding-left:48px}
 body.aa-theme #mediaScreen .sub-bar{padding-left:48px}
 body.aa-theme #mediaScreen .media-body{padding-left:48px}
 body.aa-theme .notif-banner .nb-open{display:none!important}
+
+/* 208 prototype parity: sharp thumbnail + same art blurred behind,
+   dark scrim, symmetric two-row controls, Full map/Split. */
+.mp-bg,.mp-scrim,.ctl-label{display:none}
+body.aa-theme #mediaPill{background:#101112;border:1px solid rgba(255,255,255,.18);box-shadow:0 24px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14);isolation:isolate}
+body.aa-theme .mp-bg{display:block;position:absolute;inset:-56px;z-index:0;background-size:cover;background-position:center;filter:blur(48px) saturate(1.6) brightness(.68);transform:scale(1.18);opacity:0;transition:opacity .65s ease;pointer-events:none}
+body.aa-theme .mp-bg.on{opacity:1}
+body.aa-theme .mp-scrim{display:block;position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.42) 0%,rgba(0,0,0,.62) 48%,rgba(0,0,0,.84) 100%);pointer-events:none}
+body.aa-theme #mediaPill .mp-top,body.aa-theme #mediaPill .sprog{position:relative;z-index:2}
+body.aa-theme .art-rect{position:relative;border:1px solid rgba(255,255,255,.25);box-shadow:0 18px 44px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+body.aa-theme .art-rect::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.16),transparent 38%);pointer-events:none}
+body.aa-theme .art-rect img{transition:opacity .45s ease}
+body.aa-theme .meta .title{color:#fff;font-weight:650;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+body.aa-theme .meta .sub{color:rgba(255,255,255,.82);text-shadow:0 1px 10px rgba(0,0,0,.5)}
+body.aa-theme .meta .from-phone{color:rgba(255,255,255,.68);background:rgba(255,255,255,.14);text-shadow:0 1px 8px rgba(0,0,0,.45)}
+body.aa-theme .mp-controls{display:grid;grid-template-columns:repeat(3,1fr);align-items:center;justify-items:center;width:100%;gap:14px}
+body.aa-theme #pillPrev{order:1}body.aa-theme #pillPlay{order:2}body.aa-theme #pillNext{order:3}
+body.aa-theme #pillShuffle{order:4}body.aa-theme #pillLike{order:5}body.aa-theme #pillRepeat{order:6}
+body.aa-theme #pillPrev,body.aa-theme #pillNext{width:72px;height:72px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);color:#fff;backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 28px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.28)}
+body.aa-theme #pillPlay{width:88px;height:88px;background:#fff;color:#111;box-shadow:0 16px 38px rgba(0,0,0,.48),inset 0 1px 0 #fff}
+body.aa-theme #pillShuffle,body.aa-theme #pillLike,body.aa-theme #pillRepeat{width:100%;height:58px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.92);backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 26px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.24);font-size:19px;font-weight:700;gap:8px}
+body.aa-theme #pillShuffle.on,body.aa-theme #pillLike.on,body.aa-theme #pillRepeat.on{background:rgba(138,180,248,.34);color:#fff}
+body.aa-theme .ctl-label{display:inline}
+body.aa-theme .sp-track{background:rgba(255,255,255,.28)}
+body.aa-theme .sp-line{background:#fff}
+body.aa-theme .sp-wave path{stroke:#fff}
+body.aa-theme .sp-thumb{background:#fff;border-color:rgba(0,0,0,.18);box-shadow:0 2px 10px rgba(0,0,0,.55)}
+body.aa-theme .sp-times{color:rgba(255,255,255,.82);text-shadow:0 1px 8px rgba(0,0,0,.5)}
+body.aa-theme .sp-times .sp-cur{color:#fff}
+#aaFullMapBtn{display:none;position:absolute;z-index:30;align-items:center;gap:8px;padding:16px 26px;border-radius:999px;background:#1a73e8;color:#fff;font-size:22px;font-weight:800;box-shadow:0 14px 36px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.3)}
+body.aa-theme.aa-osm #aaFullMapBtn{display:flex}
+body.aa-theme.aa-full-map #mediaPill{width:0!important;max-width:0;padding-left:0;padding-right:0;opacity:0;pointer-events:none;border-width:0}
+body.aa-theme.aa-portrait.aa-full-map #mediaPill{height:0!important;width:auto!important;max-width:none;padding-top:0;padding-bottom:0}
+body.aa-theme.aa-full-map #searchPill{display:none!important}
+/* Full Media same prototype style */
+body.aa-theme #mediaScreen .np-card{position:relative;overflow:hidden;background:#101112;border:1px solid rgba(255,255,255,.18);box-shadow:0 24px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14);isolation:isolate}
+body.aa-theme #mediaScreen .np-card .mp-bg,body.aa-theme #mediaScreen .np-card .mp-scrim{display:block}
+body.aa-theme #mediaScreen .media-art,body.aa-theme #mediaScreen .media-meta,body.aa-theme #mediaScreen .sprog,body.aa-theme #mediaScreen .media-controls,body.aa-theme #mediaScreen .media-vol{position:relative;z-index:2}
+body.aa-theme.aa-focus-media .art-rect{width:min(360px,62%)}
+body.aa-theme.aa-portrait.aa-focus-media .art-rect{width:min(320px,42%)}
+body.aa-theme #mediaScreen .np-card{gap:12px;padding:24px 30px 20px}
+body.aa-theme #mediaScreen .media-art{height:248px;border:1px solid rgba(255,255,255,.25);box-shadow:0 18px 44px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+body.aa-theme #mediaScreen .media-title{color:#fff;font-weight:650;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+body.aa-theme #mediaScreen .media-sub{color:rgba(255,255,255,.82);text-shadow:0 1px 10px rgba(0,0,0,.5)}
+body.aa-theme #mediaScreen .media-controls{display:grid;grid-template-columns:repeat(3,1fr);align-items:center;justify-items:center;gap:14px}
+body.aa-theme #msPrev{order:1}body.aa-theme #msPlay{order:2}body.aa-theme #msNext{order:3}
+body.aa-theme #msShuffle{order:4}body.aa-theme #msLike{order:5}body.aa-theme #msRepeat{order:6}
+body.aa-theme #msPrev,body.aa-theme #msNext{width:72px;height:72px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);color:#fff;backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 28px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.28)}
+body.aa-theme #msPlay{width:88px;height:88px;background:#fff;color:#111;box-shadow:0 16px 38px rgba(0,0,0,.48)}
+body.aa-theme #msShuffle,body.aa-theme #msLike,body.aa-theme #msRepeat{width:100%;height:58px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.92);backdrop-filter:blur(18px) saturate(1.5);font-size:19px;font-weight:700;gap:8px}
+body.aa-theme #mediaScreen .sp-track{background:rgba(255,255,255,.28)}
+body.aa-theme #mediaScreen .sp-line{background:#fff}
+body.aa-theme #mediaScreen .sp-wave path{stroke:#fff}
+body.aa-theme #mediaScreen .sp-times{color:rgba(255,255,255,.82)}
+body.aa-theme #mediaScreen .sp-times .sp-cur{color:#fff}
+#msLike{display:none}
+body.aa-theme #msLike{display:flex}
+@media (prefers-reduced-motion:reduce){body.aa-theme .mp-bg,body.aa-theme .art-rect img{transition:none}}
 </style>
 </head>
 <body>
@@ -1444,7 +1502,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
       <div class="eta-chip" id="etaChip" hidden><span class="live"></span><span id="etaTxt"></span></div>
 
       <!-- Media rectangle -->
-      <div class="media-pill" id="mediaPill" role="button" tabindex="0" aria-label="Open media">
+      <div class="media-pill" id="mediaPill" role="button" tabindex="0" aria-label="Open media"><span class="mp-bg" id="pillBgA"></span><span class="mp-bg" id="pillBgB"></span><span class="mp-scrim"></span>
         <span class="mp-top">
           <span class="art-rect"><img id="pillArt" alt="Album artwork from phone" hidden><span class="art-idle" id="pillArtIdle">♪</span></span>
           <span class="meta">
@@ -1453,12 +1511,12 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
             <span class="from-phone" id="pillFrom">Album art from phone</span>
           </span>
           <span class="mp-controls">
-            <button class="ctl ghost" id="pillShuffle" aria-label="Shuffle"></button>
-            <button class="ctl ghost" id="pillLike" aria-label="Like"></button>
+            <button class="ctl ghost" id="pillShuffle" aria-label="Shuffle"><span class="ctl-ic"></span><span class="ctl-label">Shuffle</span></button>
+            <button class="ctl ghost" id="pillLike" aria-label="Like"><span class="ctl-ic"></span><span class="ctl-label">Like</span></button>
             <button class="ctl ghost" id="pillPrev" aria-label="Previous track"></button>
             <button class="ctl" id="pillPlay" aria-label="Play or pause"></button>
             <button class="ctl ghost" id="pillNext" aria-label="Next track"></button>
-            <button class="ctl ghost" id="pillRepeat" aria-label="Repeat"></button>
+            <button class="ctl ghost" id="pillRepeat" aria-label="Repeat"><span class="ctl-ic"></span><span class="ctl-label">Repeat</span></button>
           </span>
         </span>
         <span class="sprog" id="pillSprog">
@@ -1474,6 +1532,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
         </span>
       </div>
 
+      <button id="aaFullMapBtn" type="button" aria-label="Full map">Full map</button>
       <div id="gHomeStrip">
         <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
         <div class="gcard music" id="gMusic"><span class="gm-bg" id="gBg"></span><span class="gm-route" id="gRoute">Phone media session</span><span class="gm-title" id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small><span class="gm-prog"><span class="gm-bar" id="gBar"><span id="gProgFill"></span><span id="gProgDot"></span></span></span><span class="gm-times"><span id="gCur">0:00</span><span id="gDur">0:00</span></span><span class="gctl"><button id="gLike" type="button" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg></button><button id="gPrev" type="button" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button><button id="gShuffle" type="button" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></button></span><span id="gFrom" hidden></span><img id="gArt" alt="" hidden><span id="gArtIdle" hidden>♪</span></div>
@@ -1577,7 +1636,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
           <button type="button" id="msLocalAllow" hidden>Allow access to audio files</button>
         </div>
         <div class="media-body">
-          <div class="np-card">
+          <div class="np-card"><span class="mp-bg" id="msBgA"></span><span class="mp-bg" id="msBgB"></span><span class="mp-scrim"></span>
             <div class="media-art"><img id="msArt" alt="Album artwork from phone" hidden><span class="art-idle" id="msArtIdle">♪</span></div>
             <div class="media-meta">
               <span class="media-title" id="msTitle">Nothing playing</span>
@@ -1595,11 +1654,11 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
               <span class="sp-times"><span class="sp-cur" id="msCur">0:00</span><span id="msDur">0:00</span></span>
             </span>
             <div class="media-controls">
-              <button class="ctl mode" id="msShuffle" aria-label="Shuffle"><span id="msShuffleIc"></span></button>
+              <button class="ctl mode" id="msShuffle" aria-label="Shuffle"><span id="msShuffleIc"></span><span class="ctl-label">Shuffle</span></button><button class="ctl mode" id="msLike" aria-label="Like"><span id="msLikeIc"></span><span class="ctl-label">Like</span></button>
               <button class="ctl ghost big" id="msPrev" aria-label="Previous track"></button>
               <button class="ctl big" id="msPlay" aria-label="Play or pause"></button>
               <button class="ctl ghost big" id="msNext" aria-label="Next track"></button>
-              <button class="ctl mode" id="msRepeat" aria-label="Repeat"><span id="msRepeatIc"></span><span class="rep-badge" id="msRepBadge" hidden>1</span></button>
+              <button class="ctl mode" id="msRepeat" aria-label="Repeat"><span id="msRepeatIc"></span><span class="ctl-label">Repeat</span><span class="rep-badge" id="msRepBadge" hidden>1</span></button>
             </div>
             <div class="media-vol" id="msVolRow" hidden>
               <span class="vol-ic" id="msVolIcon"></span>
@@ -2874,6 +2933,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
     reportHomeTheme: function(mode){ if (nativeBridge && nativeBridge.reportHomeTheme){ try { nativeBridge.reportHomeTheme(mode); } catch(e){} } },
     reportAaFocus: function(mode){ if (nativeBridge && nativeBridge.reportAaFocus){ try { nativeBridge.reportAaFocus(mode); } catch(e){} } },
+    reportAaMapButton: function(label, visible, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.reportAaMapButton){ try { nativeBridge.reportAaMapButton(label, !!visible, x, y, w, h, scale, stageX, stageY); } catch(e){} } },
     getDisplayMode: function(){ if (nativeBridge && nativeBridge.getDisplayMode){ try { return nativeBridge.getDisplayMode()||''; } catch(e){} } return ''; },
     setDisplayMode: function(mode){ if (nativeBridge && nativeBridge.setDisplayMode){ try { nativeBridge.setDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
@@ -3219,7 +3279,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
   function aaMediaPct(){ var b=document.body.classList;
-    return b.contains('aa-focus-media')?(b.contains('aa-portrait')?64:56)
+    return b.contains('aa-full-map')?0:b.contains('aa-focus-media')?(b.contains('aa-portrait')?64:56)
       :b.contains('aa-focus-map')?30
        :(b.contains('aa-portrait')?42:36); }
   /* Prototype split: Google mini-app lives ONLY in map panel,
@@ -3252,6 +3312,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     if(homeTheme==='auto'){ var ar=aaMapRect(r); if(ar) r=ar; }
     document.body.classList.add('google-home');
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
   }
   function setHomeMapMode(mode){
     homeMapMode=mode; document.body.classList.toggle('aa-osm', mode!=='google');
@@ -3259,6 +3320,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     PhoneBridge.setHomeMapMode(mode);
     if(mode==='google') refreshHomeMini();
     else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); fit(); }
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
   }
   function syncHomeMapSeg(){
     $('setHomeOsm').classList.toggle('on', homeMapMode!=='google');
@@ -3275,11 +3337,27 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
   $('gLike').addEventListener('click', function(){ this.classList.toggle('on'); if(PhoneBridge.mediaLike) PhoneBridge.mediaLike(); });
   $('gShuffle').addEventListener('click', function(){ var m=PhoneBridge.getMedia(); var on=!(m&&m.shuffleMode); PhoneBridge.setShuffleMode(on?1:0); this.classList.toggle('on',on); });
-  $('pillShuffle').innerHTML=IC.shuffle; $('pillRepeat').innerHTML=IC.repeat;
-  $('pillLike').innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
-  $('pillShuffle').addEventListener('click',function(){var m=PhoneBridge.getMedia();var on=!(m&&m.shuffleMode);PhoneBridge.setShuffleMode(on?1:0);this.classList.toggle('on',on);});
-  $('pillLike').addEventListener('click',function(){this.classList.toggle('on');if(PhoneBridge.mediaLike)PhoneBridge.mediaLike();});
-  $('pillRepeat').addEventListener('click',function(){var cur=PhoneBridge.getRepeatMode?PhoneBridge.getRepeatMode():null;if(cur===null){toast('Repeat is not available from this phone app yet');return;}var nxt=(cur==='off')?'all':(cur==='all'?'one':'off');if(PhoneBridge.setRepeatMode(nxt))setTimeout(renderMediaFromBridge,120);});
+  $('pillShuffle').querySelector('.ctl-ic').innerHTML=IC.shuffle; $('pillRepeat').querySelector('.ctl-ic').innerHTML=IC.repeat;
+  $('pillLike').querySelector('.ctl-ic').innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
+  function aaPhoneSource(){ var m=currentMedia(); return !m.source||m.source==='phone'; }
+  var aaLikedKey='';
+  function aaLike(ev){ if(ev)ev.stopPropagation();
+    if(!aaPhoneSource()){ toast('Like is not available for this source'); return; }
+    var m=currentMedia(), key=(m.title||'')+'|'+(m.artist||'');
+    if(aaLikedKey===key){ toast('Already liked'); return; }
+    if(PhoneBridge.mediaLike && PhoneBridge.mediaLike()){ aaLikedKey=key;
+      $('pillLike').classList.add('on'); $('msLike').classList.add('on'); }
+    else toast('Like is not available from this phone app yet'); }
+  $('pillShuffle').addEventListener('click',function(ev){ev.stopPropagation();
+    if(!aaPhoneSource()){toast('Shuffle is not available for this source');return;}
+    var cur=PhoneBridge.getShuffleMode?PhoneBridge.getShuffleMode():null;
+    if(cur===null){toast('Shuffle is not available from this phone app yet');return;}
+    if(PhoneBridge.setShuffleMode(!cur))setTimeout(renderMediaFromBridge,120);
+    else toast('The phone did not accept the shuffle change');});
+  $('pillLike').addEventListener('click',aaLike);
+  $('pillRepeat').addEventListener('click',function(ev){ev.stopPropagation();
+    if(!aaPhoneSource()){toast('Repeat is not available for this source');return;}
+    var cur=PhoneBridge.getRepeatMode?PhoneBridge.getRepeatMode():null;if(cur===null){toast('Repeat is not available from this phone app yet');return;}var nxt=(cur==='off')?'all':(cur==='all'?'one':'off');if(PhoneBridge.setRepeatMode(nxt))setTimeout(renderMediaFromBridge,120);else toast('The phone did not accept the repeat change');});
   $('gBar').addEventListener('click', function(e){ var r=this.getBoundingClientRect(); ctlSeekFrac((e.clientX-r.left)/r.width); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
@@ -3671,7 +3749,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
   function setHomeTheme(mode, fromUser){
     homeTheme=(mode==='auto')?'auto':'nightmap';
     document.body.classList.toggle('aa-theme', homeTheme==='auto'); if(typeof fit==='function') fit();
-    if(homeTheme!=='auto') document.body.classList.remove('aa-focus-media','aa-focus-map');
+    if(homeTheme!=='auto'){ document.body.classList.remove('aa-focus-media','aa-focus-map','aa-full-map'); if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus('split'); if(typeof aaUpdateMapButton==='function') aaUpdateMapButton(); }
     syncSettingsUI(); saveSession();
     try{ if(window.PhoneBridge&&PhoneBridge.reportHomeTheme) PhoneBridge.reportHomeTheme(homeTheme); }catch(e){}
     /* Build 180: choosing a theme must be visible at once. 179 only
@@ -4164,6 +4242,18 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
      (source|playing|title) — the log fires only when it changes, so the
      diagnostics carry the decision trail, not a 1 s flood. */
   var lastPillKey='';
+  var aaArtOverride='';
+  window.__aaSetArtForTest=function(a){ aaArtOverride=a||''; renderMediaFromBridge(); };
+  var aaBgState={};
+  function aaApplyArtBg(prefix, art){
+    var a=$(prefix+'BgA'), b=$(prefix+'BgB'); if(!a||!b) return;
+    var cur=aaBgState[prefix]||'';
+    if(cur===art) return; aaBgState[prefix]=art;
+    var show=a.classList.contains('on')?b:a, hide=show===a?b:a;
+    if(art){ show.style.backgroundImage='url("'+art.replace(/"/g,'%22')+'")'; show.classList.add('on'); }
+    else show.classList.remove('on');
+    hide.classList.remove('on');
+  }
   function renderMediaFromBridgeInner(){
     /* If the dashboard's own stream player (Radio & Podcasts) is
        the current source it wins — UNLESS the phone itself starts
@@ -4280,8 +4370,10 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
     $('pillFrom').textContent=sourceLabel(m);
     var art=$('pillArt'), idle=$('pillArtIdle');
-    if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
-    else { art.hidden=true; idle.hidden=false; }
+    var pillArtSrc=aaArtOverride||((!m.source||m.source==='phone')?bigArtFor(m).src:(m.art||''));
+    if(pillArtSrc){ if(art.getAttribute('src')!==pillArtSrc) art.src=pillArtSrc; art.hidden=false; idle.hidden=true; }
+    else { art.hidden=true; art.removeAttribute('src'); idle.hidden=false; }
+    aaApplyArtBg('pill', pillArtSrc);
     $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     /* Build 74: the pill's Prev/Next show when there is nothing in
@@ -4291,6 +4383,16 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     $('pillPrev').disabled=(m.source==='youtube' && m.hasPrev===false);
     $('pillNext').disabled=(m.source==='youtube' && m.hasNext===false);
     $('pillDur').textContent=(streamSt && streamSt.live)? 'Live' : fmt(m.durationSec||0);
+    var aaPhone=!m.source||m.source==='phone';
+    var aaSh=aaPhone&&PhoneBridge.getShuffleMode?PhoneBridge.getShuffleMode():null;
+    var aaRep=aaPhone&&PhoneBridge.getRepeatMode?PhoneBridge.getRepeatMode():null;
+    $('pillShuffle').classList.toggle('on',aaSh===true);
+    $('pillShuffle').classList.toggle('unavail',aaSh===null);
+    $('pillRepeat').classList.toggle('on',aaRep==='all'||aaRep==='one');
+    $('pillRepeat').classList.toggle('unavail',aaRep===null);
+    $('pillLike').classList.toggle('unavail',!aaPhone);
+    var aaKey=(m.title||'')+'|'+(m.artist||'');
+    if(aaLikedKey&&aaLikedKey!==aaKey){aaLikedKey='';$('pillLike').classList.remove('on');$('msLike').classList.remove('on');}
     /* Build 73: report the pill's decision when it changes — which source
        won, and the YouTube/phone states behind it — so the diagnostics
        export can show exactly what the pill saw. */
@@ -4300,6 +4402,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
       try{ PhoneBridge.pillLog(JSON.stringify({source:m.source||'', title:m.title||'', playing:!!m.isPlaying, yt: ym? {hasVideo:!!ym.hasVideo, playing:!!ym.isPlaying, playWhenReady:!!ym.playWhenReady, buffering:!!ym.isBuffering, ended:!!ym.ended, owned:!!ytOwned, hasNext:!!ym.hasNext, hasPrev:!!ym.hasPrev} : null, phone: bm? {playing:!!bm.isPlaying, title:bm.title||''} : null})); }catch(e){}
     }
     renderMediaScreen(m);
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
     renderPos(m);
     renderVolume();
     renderRadioBar();
@@ -4455,19 +4558,36 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
     if(pill.animate){ var a=pill.animate(portrait?[{height:from+'px'},{height:to+'px'}]:[{width:from+'px'},{width:to+'px'}],{duration:650,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'}); a.onfinish=function(){a.cancel()}; }
   }
   /* Single focus path: ANY focus change animates first, then class. */
-  function aaSetFocus(mode){ if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus(mode);
+  var aaFocusMode='split';
+  function aaUpdateMapButton(){
+    var btn=$('aaFullMapBtn'); if(!btn) return;
+    var full=document.body.classList.contains('aa-full-map');
+    var label=full?'Split':'Full map';
+    btn.textContent=label; btn.setAttribute('aria-label',label);
+    var show=(typeof homeTheme!=='undefined'&&homeTheme==='auto'&&typeof currentScreen==='string'&&currentScreen==='home');
+    var r=show?aaMapRect():null;
+    if(r){ btn.style.left=Math.max(200,r.x+r.w-(btn.offsetWidth||180)-24)+'px'; btn.style.top=(r.y+(document.body.classList.contains('aa-focus-media')?120:24))+'px'; }
+    if(window.PhoneBridge&&PhoneBridge.reportAaMapButton)
+      PhoneBridge.reportAaMapButton(label, !!(show&&typeof homeMapMode!=='undefined'&&homeMapMode==='google'&&document.body.classList.contains('google-home')&&r),
+        r?r.x:0,r?r.y:0,r?r.w:0,r?r.h:0,r?r.scale:1,r?r.stageX:0,r?r.stageY:0);
+  }
+  function aaSetFocus(mode){ aaFocusMode=mode; if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus(mode);
     var portrait=document.body.classList.contains('aa-portrait');
-    aaAnimatePill(mode==='media'?(portrait?64:56):30);
+    aaAnimatePill(mode==='full'?0:mode==='media'?(portrait?64:56):mode==='map'?30:(portrait?42:36));
     document.body.classList.toggle('aa-focus-media', mode==='media');
     document.body.classList.toggle('aa-focus-map', mode==='map');
+    document.body.classList.toggle('aa-full-map', mode==='full');
     /* Google surface follows map panel through the 650ms resize. */
     if(currentScreen==='home'){
       var t0=performance.now();
-      (function step(){ if(homeMapMode==='google') refreshHomeMini(); else fit();
+      (function step(){ if(homeMapMode==='google') refreshHomeMini(); else fit(); aaUpdateMapButton();
         if(performance.now()-t0<680) requestAnimationFrame(step); })();
     }
   }
   window.__aaFocusMap=function(){ if(homeTheme==='auto')aaSetFocus('map'); };
+  window.__aaToggleFullMap=function(){ if(homeTheme==='auto')aaSetFocus(document.body.classList.contains('aa-full-map')?'split':'full'); };
+  window.__aaSplitMap=function(){ if(homeTheme==='auto'&&document.body.classList.contains('aa-full-map'))aaSetFocus('split'); };
+  $('aaFullMapBtn').addEventListener('click',function(ev){ ev.stopPropagation(); window.__aaToggleFullMap(); });
   $('mediaPill').addEventListener('click', function(ev){
     if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
        && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){
@@ -4593,7 +4713,7 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
      queue is the current track alone and rows can't be started
      from here (playIndex reports false). */
   $('mediaScrIcon').innerHTML=IC.media;
-  $('msPrev').innerHTML=IC.prev; $('msNext').innerHTML=IC.next;
+  $('msPrev').innerHTML=IC.prev; $('msNext').innerHTML=IC.next; $('msLikeIc').innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>'; $('msLike').addEventListener('click',aaLike);
   function showMedia(){
     $('mediaScreen').hidden=false;
     renderMediaFromBridge();
@@ -4624,7 +4744,8 @@ body.aa-theme .notif-banner .nb-open{display:none!important}
        idle note shows). The store hi-res lookup bigArtFor runs must
        never run for local tracks: a local file is its own recording,
        and a same-name store cover could be the wrong version. */
-    var ba=localTab? localArtFor(m) : bigArtFor(m);
+    var ba=aaArtOverride? {src:aaArtOverride,natural:false} : (localTab? localArtFor(m) : bigArtFor(m));
+    aaApplyArtBg('ms', ba.src||'');
     if(ba.src){
       if(art.getAttribute('src')!==ba.src) art.src=ba.src;
       art.classList.toggle('natural', !!ba.natural);

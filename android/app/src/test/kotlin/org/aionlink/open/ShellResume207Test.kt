@@ -15,7 +15,7 @@ class ShellResume207Test {
   val bank=File("src/main/kotlin/org/aionlink/open/BankMode.kt").readText()
   assertTrue(bank.contains("fun wirelessOn"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
-  assertTrue(main.contains("Shell dashboard (207)"))
+  assertTrue(main.contains("Shell dashboard (208)"))
   assertTrue(main.contains("cancels Start/Resume incl. Wi-Fi wait"))
   assertTrue(File("../../docs/SHELL_IMPLEMENTATION.md").readText().contains("206 manual result"))
  }

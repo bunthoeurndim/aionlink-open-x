@@ -470,6 +470,14 @@ class CarDashboardView(
      * leave the page thinking GNav is open, and its next fit() re-send
      * would pop the view back up. Positioned from the same placement the
      * page passes for the view itself. */
+    /** 208: native Full map/Split pill above Google surface. */
+    private val aaMapButton: TextView = TextView(context).apply {
+        text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        setPadding(dp(26), dp(14), dp(26), dp(14))
+        background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
+        visibility = View.GONE; isClickable = true
+        setOnClickListener { webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
+    }
     private val gnavBackButton: TextView = TextView(context).apply {
         text = "‹ Back"
         textSize = 20f
@@ -669,6 +677,10 @@ class CarDashboardView(
             youTubeView.exitFullscreen()
             return true
         }
+        if (DashboardBridge.aaFullMap) {
+            webView.evaluateJavascript("window.__aaSplitMap&&window.__aaSplitMap()", null)
+            return true
+        }
         if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible && !miniOverlay.isVisible) return false
         webView.evaluateJavascript("NightMapTest.railTap('home')", null)
         return true
@@ -677,11 +689,28 @@ class CarDashboardView(
     init {
         addView(webView)
         DashboardBridge.aaMapTapListener = { main.post { webView.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
+            main.post {
+                aaMapButton.text = label
+                aaMapButton.visibility = if (visible) View.VISIBLE else View.GONE
+                if (visible) {
+                    val density = resources.displayMetrics.density
+                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                    aaMapButton.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
+                    aaMapButton.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
+                    aaMapButton.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
+                    aaMapButton.bringToFront()
+                }
+            }
+        }
         addView(gnavView)
         addView(miniView)
         addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
+        addView(aaMapButton)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".

@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.208-research — 2026-12-28
+
+Android Auto media = approved prototype style (split / focus /
+full): sharp thumbnail in its normal place + same thumbnail
+blurred/saturated as card background with dark scrim deepest
+behind text/controls, thumbnail light edge + soft layered
+shadow + top highlight, white title / 82% artist / 68% meta
+with subtle text shadow, symmetric two-row controls
+(prev/play/next, shuffle/like/repeat equal pills), white
+progress on translucent track, art crossfade on song change.
+Full map button on map panel (native pill above Google
+mini-app surface, HTML pill for OSM), Split/back returns to
+split; Google centre-tap focus workaround kept. Real
+MediaSession/ReVanced + local music data only. Emulator
+verifies layout/animation both orientations; Samsung/car
+Google surface, ReVanced art and touch are phone/car proof.
+
 ## 0.42.0.207-research — 2026-12-28
 
 Resume order fix (206 manual result: Resume sat in Wi-Fi

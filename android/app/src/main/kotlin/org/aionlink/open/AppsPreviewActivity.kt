@@ -54,6 +54,7 @@ class AppsPreviewActivity : ComponentActivity() {
      * GNav is up. Google's own page has no back button, and its sign-in
      * page had none either. Tapping it tells the page to go Home. */
     private var gnavBackButton: TextView? = null
+    private var aaMapButton: TextView? = null
     /** Build 81: mini-app test surface — a virtual display at car size
      * shown full-screen in the preview, with a real app launched on it. */
     private var miniAppSurface: SurfaceView? = null
@@ -141,6 +142,10 @@ class AppsPreviewActivity : ComponentActivity() {
                     // Build 67: back exits fullscreen first (official-app
                     // behaviour) — only a second back leaves the screen.
                     youTubeView?.exitFullscreen()
+                    return
+                }
+                if (DashboardBridge.aaFullMap) {
+                    webView?.evaluateJavascript("window.__aaSplitMap&&window.__aaSplitMap()", null)
                     return
                 }
                 if (youTubeOverlay?.isVisible == true || gnavOverlay?.isVisible == true) {
@@ -277,6 +282,23 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         webView = web
         DashboardBridge.aaMapTapListener = { runOnUiThread { web.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
+            runOnUiThread {
+                val btn = aaMapButton ?: return@runOnUiThread
+                btn.text = label
+                btn.visibility = if (visible) View.VISIBLE else View.GONE
+                if (visible) {
+                    val density = resources.displayMetrics.density
+                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                    btn.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
+                    btn.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
+                    btn.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
+                    btn.bringToFront()
+                }
+            }
+        }
         root.addView(web)
         root.addView(gnavWebView)
         val mini = MiniAppSurfaceView(this) { status ->
@@ -302,6 +324,13 @@ class AppsPreviewActivity : ComponentActivity() {
             }
         }.also { root.addView(it) }
         root.addView(ytView)
+        aaMapButton = TextView(this).apply {
+            text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(26), dp(14), dp(26), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
+            visibility = View.GONE; isClickable = true
+            setOnClickListener { webView?.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
+        }.also { root.addView(it) }
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"
             textSize = 22f
