@@ -360,3 +360,25 @@ one launch only — fallback only on pid-dead proof at ~17s
 (exit file or launched pid absent from ps), pid parsed from
 echo and logged; ShellServiceMain logs start+pid BEFORE
 Looper, catches Throwable, writes exit file + stderr stack.
+
+210 (209 log root cause): shell died every ~20s exactly when
+sleep-15 hold ended and stream closed; auto-restart counter
+reset on every binder = infinite loop; second Resume proof
+exec lock-busy reset killed launch (pid=0). Fix: launch stream
+holds CONTINUOUSLY, heartbeat echo every 10s in launch session,
+never expires while wireless ON (Bank/wireless OFF still kills
+shell — alive forever means wireless ON, not survival OFF).
+ShellSpike.execHold: lock only connect+open, release, read
+lines live (pid parsed, heartbeat timestamp), stopHold closes
+stream (Bank/Stop/failure/fallback). resetManager + lockAdb
+never reset while launchSent/holdActive/running, incl. first.
+Binder spam: duplicates counted, logged once; ShellServiceMain
+stops repeat once provider ok. Restart cap: attempts reset
+only after >120s alive, cap 3, backoff 5/15/30s, totalRestarts.
+Blocker: READY if running, STARTING if starting/flowBusy, else
+classify — no stale BINDER_TIMEOUT/STARTING.
+Performance monitor PerfMonitor.kt: GREEN/YELLOW/RED, shell
+alive/restarts/hold age, mini-app/car fps+bitrate+encode ms
+(CarModeDisplay drain), relay frame drops, CPU /proc/self,
+PSS memory, temp/thermal/battery, drain/10min, 10s history
+ring in diagnostics + Advanced card. Read-only.

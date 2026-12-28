@@ -83,6 +83,7 @@ class CarModeDisplay(
             val input = encoder.createInputSurface(); surface = input
             encoder.start()
             running = true
+            PerfMonitor.videoTargetFps = fps; PerfMonitor.videoTargetBitrate = bitrate // 210
             Thread({ drain(encoder) }, "AionLink-car-h264").apply { isDaemon = true; start() }
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
@@ -153,6 +154,7 @@ class CarModeDisplay(
             } else {
                 miniAppDisplayId = displayId
                 showMiniAppPill(displayId)
+                PerfMonitor.miniAppPkg = pkg // 210
                 onNote("Mini-app $pkg opened on the car screen (display $displayId)")
             }
         }
@@ -193,7 +195,7 @@ class CarModeDisplay(
     /** Back to the dashboard; the mini-app display is released. */
     fun closeMiniApp() {
         if (!miniAppActive) return
-        miniAppActive = false
+        miniAppActive = false; PerfMonitor.miniAppPkg = null // 210
         miniAppDisplayId = -1
         miniAppPill?.dismiss(); miniAppPill = null
         miniAppHost?.close(); miniAppHost = null
@@ -352,8 +354,10 @@ class CarModeDisplay(
         var config: ByteArray? = null
         try {
             while (running) {
+                val drainStart = SystemClock.elapsedRealtime() // 210 encode timing
                 val index = encoder.dequeueOutputBuffer(info, 100_000)
                 if (index < 0) continue
+                PerfMonitor.onEncodedFrame(info.size, SystemClock.elapsedRealtime() - drainStart) // 210
                 try {
                     val buffer = encoder.getOutputBuffer(index)
                     if (buffer != null && info.size > 0) {

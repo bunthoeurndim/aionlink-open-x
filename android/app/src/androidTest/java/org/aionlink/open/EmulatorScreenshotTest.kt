@@ -124,6 +124,14 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.thermalDetail(ctx201).contains("thermalStatus="))
         assertTrue(ShellService.dumpCommand().contains("aionlink-shell.exit"))
         android.util.Log.i("AionLink209", "flow stop thermal ok " + ShellService.thermalDetail(ctx201))
+        // 210 continuous hold command + perf monitor + blocker truth
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("holding-stream-continuous"))
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("hold-heartbeat"))
+        val perf210 = PerfMonitor.snapshot(ctx201)
+        assertTrue(perf210, perf210.contains("Performance monitor (210)"))
+        assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
+        assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
+        android.util.Log.i("AionLink210", perf210)
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

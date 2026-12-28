@@ -1127,6 +1127,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
         appendLine("Shell diagnose: ${ShellService.diagnoseDetail(getApplication())}")
         appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
+        appendLine(PerfMonitor.snapshot(getApplication())) // 210 performance history
         appendLine(ShellService.survivalPersisted(getApplication()))
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
@@ -1868,7 +1869,7 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Phone status (209 live): " + ShellService.dashboardStatus(context) + " · tick $shellTick")
+            Text("Phone status (210 live): " + ShellService.dashboardStatus(context) + " · tick $shellTick")
             // 204: shell dashboard — status + one-click Start/Resume,
             // Bank Stop, Upload diagnostics.
             var dashStatus by remember { mutableStateOf("") }
@@ -1879,7 +1880,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shell dashboard (209)", style = MaterialTheme.typography.titleMedium)
+                    Text("Shell dashboard (210)", style = MaterialTheme.typography.titleMedium)
                     Text(ShellService.dashboardStatus(context))
                     Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
                     Button(onClick = {
@@ -1902,7 +1903,7 @@ class MainActivity : ComponentActivity() {
                         model.event(dashStatus)
                     }, modifier = Modifier.fillMaxWidth()) { Text("Stop Start / Resume (${ShellService.flowElapsedSec()}s / 90s)") }
                     OutlinedButton(onClick = {
-                        ShellService.cancelFlow("Bank Stop tap (207: cancels Start/Resume incl. Wi-Fi wait)"); dashBusy = false
+                        ShellSpike.stopHold("Bank Stop (210: hold ends, wireless OFF next)"); ShellService.cancelFlow("Bank Stop tap (207: cancels Start/Resume incl. Wi-Fi wait)"); dashBusy = false
                         if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
                             ShellSpike.resetManager("Bank Stop (207: no stale ADB across wireless OFF)")
                             dashStatus = "Bank Stop: cancelled, wireless OFF, shell stopped, ABA-safe (207). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
@@ -1919,6 +1920,14 @@ class MainActivity : ComponentActivity() {
                     }, modifier = Modifier.fillMaxWidth()) { Text("Upload diagnostics") }
                     if (dashStatus.isNotEmpty()) Text(dashStatus)
                     if (dashUpload.isNotEmpty()) Text(dashUpload)
+                }
+            }
+            // 210 performance monitor: GREEN/YELLOW/RED + numbers.
+            val perfSample = PerfMonitor.sample(context)
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Performance monitor (210): ${PerfMonitor.status(perfSample)}", style = MaterialTheme.typography.titleMedium)
+                    Text(PerfMonitor.snapshot(context))
                 }
             }
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
@@ -2000,7 +2009,7 @@ class MainActivity : ComponentActivity() {
                             bankMode = BankMode.bankIntent(context); bankManual = BankMode.manualOverride(context) })
 
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.") }
+                    ShellSpike.stopHold("Bank ON (210)"); if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.") }
                 } else {
                     // Embedded shell first (Shizuku may be absent: binder haven't been received)
                     val svc = ShellService.service

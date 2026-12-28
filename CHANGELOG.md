@@ -1,5 +1,25 @@
 # Changes
 
+## 0.42.0.210-research — 2026-12-29
+
+Shell alive + performance monitor (209 log: shell died every
+~20s exactly when the 15s hold stream ended, auto-restart loop
+forever, second Resume launch killed by first lock-busy reset,
+binder spam flooded log, stale blocker labels). Launch stream
+now holds CONTINUOUSLY with 10s heartbeat while wireless ON
+(never expires; wireless OFF/Bank still stops shell), ADB lock
+released after open so proof/Stop run beside hold, reset
+forbidden during launch/hold incl. first lock-busy, binder
+duplicates counted/logged once and repeat stops on provider
+confirm, auto-restart cap 3 with backoff (attempts reset only
+after 120s alive), blocker READY/STARTING from live state.
+Performance monitor (Advanced + diagnostics history):
+GREEN/YELLOW/RED, shell alive/restarts/hold heartbeat,
+mini-app + car video fps/bitrate/encode ms, frame drops, CPU,
+memory, temp/thermal, battery drain/10min, 10s history.
+Read-only, no quality change. Emulator verifies logic/UI;
+Samsung shell-alive/heat is phone/car proof.
+
 ## 0.42.0.209-research — 2026-12-28
 
 Reactive shell state + Stop + thermal counters (208 log:

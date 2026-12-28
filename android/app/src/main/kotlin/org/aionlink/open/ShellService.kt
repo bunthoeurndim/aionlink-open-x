@@ -25,6 +25,15 @@ object ShellService {
     // reset/disconnect is forbidden in this window.
     @Volatile var launchSent = false
     @Volatile var launchedPid = 0
+    // 210: continuous hold + perf counters. 209 log proved shell
+    // dies when the 15s hold stream ends; hold never expires now.
+    @Volatile var holdActive = false
+    @Volatile var holdHeartbeatAt = 0L
+    @Volatile var shellAliveSince = 0L
+    @Volatile var totalRestarts = 0
+    @Volatile var duplicateBinderCount = 0
+    fun shellAliveSec(): Long = if (shellAliveSince > 0 && isRunning()) (System.currentTimeMillis() - shellAliveSince) / 1000 else 0
+    fun holdHeartbeatAgeSec(): Long = if (holdHeartbeatAt > 0) (System.currentTimeMillis() - holdHeartbeatAt) / 1000 else -1
     @Volatile var flowGen = 0 // 206 cancel token
     // 209: ONE Start/Resume flow state. Every surface (Before
     // connecting, dashboard, Phone status, Bank button) reads this;
@@ -51,6 +60,7 @@ object ShellService {
     }
     fun cancelFlow(reason: String) {
         launchSent = false // explicit Stop/Bank may reset ADB after
+        if (!isRunning()) ShellSpike.stopHold("cancelFlow $reason (210)")
         val cancelGen = ++flowGen
         if (flowBusy) flowCancelling = true
         log("Shell Start/Resume cancelled ($reason, 209) gen=$flowGen busy=$flowBusy starting=$starting")
@@ -389,6 +399,11 @@ object ShellService {
     }
 
     fun blocker(context: Context): Blocker {
+        // 210 stale-blocker clear: live binder = READY, busy flow =
+        // STARTING; after cancel settles neither sticks (209 log:
+        // BINDER_TIMEOUT while RUNNING, STARTING after cancel).
+        if (isRunning()) return Blocker.READY
+        if (starting || flowBusy) return Blocker.STARTING
         val r = context.contentResolver
         return classifyBlocker(
             android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0) != 0,
@@ -595,7 +610,7 @@ object ShellService {
     fun fallbackShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
         "sh -c \"CLASSPATH=$sourceDir app_process /system/bin \$C $pkg; echo exit:\$? >/data/local/tmp/aionlink-shell.exit\" " +
-        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!; echo holding-stream-15s; sleep 15; echo hold-done"
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!; echo holding-stream-continuous; while true; do echo hold-heartbeat; sleep 10; done"
     fun proofCommand(): String = "tail -40 $SHELL_LOG; echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---exit---; cat /data/local/tmp/aionlink-shell.exit 2>/dev/null"
     fun plainShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
@@ -625,11 +640,11 @@ object ShellService {
      * 197). Wireless-off survival solved separately AFTER
      * binder works. Provider direct-pull (198) kept. */
     fun freshShellCommand(sourceDir: String, pkg: String): String =
-        // 209 root: hold the ADB stream open ~15s after launch
-        // (sleep in the same shell session) until binder/proof;
-        // closing the stream immediately could kill the child
-        // before binder repeats (0/1.5/3/6/10s) finish.
-        plainShellCommand(sourceDir, pkg) + "; echo holding-stream-15s; sleep 15; echo hold-done"
+        // 210: hold the ADB stream open CONTINUOUSLY (heartbeat
+        // loop in the launch session, renewed every 10s, never
+        // expires while wireless ON). 209 log: shell died every
+        // ~20s exactly when sleep-15 ended and stream closed.
+        plainShellCommand(sourceDir, pkg) + "; echo holding-stream-continuous; while true; do echo hold-heartbeat; sleep 10; done"
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -694,10 +709,12 @@ object ShellService {
             if (flowCancelling || (flowBusy && System.currentTimeMillis() > flowDeadline)) {
                 log("Shell launch $tag skipped (209: cancelled/deadline)"); return }
             launchSent = true
-            ShellSpike.exec(context, c) { ok, out ->
-                val pid = Regex("(?:plain|fallback):(\\d+)").find(out)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                if (pid > 0) { pidEchoed.set(true); launchedPid = pid }
-                log("Shell launch exec tag=$tag ok=$ok pid=$pid holdStream15s out=${out.take(120)}")
+            // 210: streaming hold — pid/heartbeat lines arrive live,
+            // ADB lock released after open so proof/stop can run.
+            ShellSpike.execHold(context, c) { line ->
+                val pid = Regex("(?:plain|fallback):(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (pid > 0) { pidEchoed.set(true); launchedPid = pid
+                    log("Shell launch exec tag=$tag pid=$pid holding-stream-continuous (210)") }
             }
         }
         ShellSpike.exec(context, launchLogResetCommand()) { ok, _ ->
@@ -722,7 +739,7 @@ object ShellService {
                     } else if (tail.contains("exit:") || (launchedPid > 0 && !tail.contains(launchedPid.toString()))) {
                         // 209: fallback ONLY on pid-dead proof.
                         log("Shell launch pid $launchedPid dead proof (209) tail=${tail.takeLast(300)} — fallback once")
-                        launchSent = false
+                        ShellSpike.stopHold("pid-dead fallback (210)"); launchSent = false
                         if (fellBack.compareAndSet(false, true))
                             launch(fallbackShellCommand(context.applicationInfo.sourceDir, context.packageName), "fallback")
                     } else {
@@ -739,6 +756,7 @@ object ShellService {
             val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
             launchSent = false
+            if (!isRunning()) ShellSpike.stopHold("start failed, no binder (210)")
             status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
     }
@@ -842,8 +860,9 @@ object ShellService {
         suppressAutoRestart = true
         log("Shell stop: explicit stop only — Bank mode never stops the shell (build 166)")
         try { service?.stop() } catch (_: Exception) { }
+        ShellSpike.stopHold("explicit shell stop (210)")
         ShellSpike.exec(context, "pkill -f '[S]hellServiceMain'")
-        service = null; currentBinder = null; status = "Shell service: stopped"
+        service = null; currentBinder = null; shellAliveSince = 0; status = "Shell service: stopped"
     }
 
     fun soundTest(context: Context, onResult: (String) -> Unit) {
@@ -873,16 +892,17 @@ object ShellService {
      * Samsung (197 diag); provider call is binder IPC direct
      * to app process, no broadcast delivery involved. */
     fun onBinderReceived(context: Context, binder: IBinder?, source: String) {
-        if (binder != null) launchSent = false
-        log("Shell binder intake source=$source pkg=${context.packageName} binder=${binder != null} (198)")
         if (binder == null) return
-        // 197 dedupe: keep first healthy binder; duplicate/repeat
-        // broadcasts and other shell processes never replace it.
+        // 210 binder spam stop: duplicates counted, logged once.
+        // 209 log: intake/duplicate every 1-2s flooded 120-line log.
         val cur = ShellService.currentBinder
         if (cur != null && cur.pingBinder()) {
-            ShellService.log("Shell binder duplicate ignored (healthy binder kept, 197) same=${cur === binder}")
+            if (++duplicateBinderCount == 1)
+                log("Shell binder duplicate ignored (healthy binder kept, 197; further duplicates counted only, 210)")
             return
         }
+        launchSent = false; duplicateBinderCount = 0
+        log("Shell binder intake source=$source pkg=${context.packageName} binder=true (198)")
         ShellService.currentBinder = binder
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
         val app = context.applicationContext
@@ -892,7 +912,11 @@ object ShellService {
             if (ShellService.currentBinder !== binder) {
                 ShellService.log("Shell stale binder died, healthy binder kept (197)"); return@linkToDeath
             }
-            ShellService.service = null; ShellService.currentBinder = null
+            val aliveSec = ShellService.shellAliveSec()
+            ShellService.service = null; ShellService.currentBinder = null; ShellService.shellAliveSince = 0
+            // 210 restart cap: attempts reset ONLY after 120s alive.
+            // 209 reset on every binder -> infinite 20s restart loop.
+            if (aliveSec > 120) ShellService.resetAutoRestartAttempts()
             ShellService.status = "Shell service: died, restart needed"
             if (BankMode.bankIntent(app)) {
                 ShellService.log("Shell binder died, bank intent ON (203): no auto-restart, wireless stays OFF until Resume")
@@ -903,7 +927,7 @@ object ShellService {
             } else {
                 val attempt = ShellService.nextAutoRestartAttempt()
                 val delay = ShellService.autoRestartDelayMs(attempt)
-                ShellService.log("Shell binder died, auto-restart $attempt/3 in ${delay}ms (197 backoff)")
+                ShellService.totalRestarts++; ShellService.log("Shell binder died after ${aliveSec}s, auto-restart $attempt/3 in ${delay}ms (210 cap/backoff, total=${ShellService.totalRestarts})")
                 Thread {
                     Thread.sleep(delay)
                     if (ShellService.isRunning() || BankMode.bankIntent(app)) return@Thread
@@ -917,7 +941,8 @@ object ShellService {
         }, 0) } catch (_: Exception) {}
         ShellService.status = "Shell service: binder received"
         Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
-        ShellService.resetAutoRestartAttempts()
+        ShellService.shellAliveSince = System.currentTimeMillis()
+        ShellService.status = "Shell service: RUNNING (own shell, no Shizuku)"
         ShellService.log("Shell binder received: running shell protected")
         ShellService.log("Shell binder healthy check: running=${ShellService.isRunning()} (no pin-arm, 194)")
     
@@ -926,7 +951,7 @@ object ShellService {
 
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} (198)")
+        if (!ShellService.isRunning()) ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} (198)")
         ShellService.onBinderReceived(context, intent.getBundleExtra("bundle")?.getBinder("binder"), "broadcast")
     }
 }
@@ -937,7 +962,7 @@ class ShellBinderProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
-        ShellService.log("Shell binder provider call method=$method arg=$arg (198)")
+        if (!ShellService.isRunning()) ShellService.log("Shell binder provider call method=$method arg=$arg (198)")
         if (method == "binder") {
             ShellService.onBinderReceived(ctx, extras?.getBundle("bundle")?.getBinder("binder") ?: extras?.getBinder("binder"), "provider")
             return Bundle().apply { putBoolean("ok", ShellService.isRunning()) }
@@ -1000,13 +1025,18 @@ object ShellServiceMain {
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             println("ShellServiceMain binder created, sending broadcast to $pkg"); System.out.flush()
             // Repeat: receiver may register a moment after launch.
+            // 210: stop repeating once provider confirms binder
+            // received (209: 5x broadcast+provider = spam/heat).
             for (delay in longArrayOf(0, 1500, 3000, 6000, 10000)) {
                 if (delay > 0) Thread.sleep(1500)
+                var delivered = false
                 try {
                     val uri = Uri.parse("content://$pkg.shellbinder")
                     val res = systemContext.contentResolver.call(uri, "binder", pkg, Bundle().apply { putBundle("bundle", bundle) })
-                    println("ShellServiceMain provider call delay=$delay ok=${res?.getBoolean("ok")}"); System.out.flush()
+                    delivered = res?.getBoolean("ok") == true
+                    println("ShellServiceMain provider call delay=$delay ok=$delivered"); System.out.flush()
                 } catch (e: Exception) { println("ShellServiceMain provider call FAILED delay=$delay: $e"); System.out.flush() }
+                if (delivered) break
                 systemContext.sendBroadcast(intent)
                 println("ShellServiceMain broadcast sent delay=$delay"); System.out.flush()
             }

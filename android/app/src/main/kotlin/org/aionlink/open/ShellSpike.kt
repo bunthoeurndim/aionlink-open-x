@@ -94,7 +94,14 @@ object ShellSpike {
     // 206: never queue forever behind a stuck exec/probe.
     private fun lockAdb(what: String): Boolean {
         val ok = try { adbLock.tryLock(8, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { false }
-        if (!ok) { ShellService.log("Shell ADB lock busy 8s ($what, 206): resetting manager, not queueing"); resetManager("lock busy $what") }
+        if (!ok) {
+            // 210: NEVER reset during launch/hold, including first
+            // lock-busy reset (209 second Resume: proof busy ->
+            // reset -> launch pid=0, no binder).
+            if (ShellService.launchSent || ShellService.holdActive || ShellService.isRunning())
+                ShellService.log("Shell ADB lock busy 8s ($what, 210): reset FORBIDDEN launch/hold/running, not queueing")
+            else { ShellService.log("Shell ADB lock busy 8s ($what, 206): resetting manager, not queueing"); resetManager("lock busy $what") }
+        }
         return ok
     }
     fun execSyncNoQueue(context: Context, command: String, timeoutMs: Long = 12_000): String? {
@@ -109,7 +116,7 @@ object ShellSpike {
         // 209 root: never reset/disconnect while a launch is in
         // flight — closing the adbd session can kill the shell
         // child before its binder broadcast repeats finish.
-        if (ShellService.launchSent) { ShellService.log("Shell ADB reset skipped: launch in flight, stream held (209) reason=$reason"); return }
+        if (ShellService.launchSent || ShellService.holdActive) { ShellService.log("Shell ADB reset skipped: launch in flight, stream held (209) holdActive=${ShellService.holdActive} (210) reason=$reason"); return }
         synchronized(this) {
             try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
                 ?.invoke(manager) } catch (_: Exception) {}
@@ -129,6 +136,50 @@ object ShellSpike {
             ShellService.log("Shell exec stream closed, kept output: ${sb.toString().take(200)}")
         }
         return sb.toString().trim()
+    }
+
+    // 210 continuous hold: launch stream stays open with 10s
+    // heartbeat while wireless ON; shell child lives with it.
+    // Lock held only to connect+open, then released so proof,
+    // Stop and diagnostics execs run beside the hold.
+    @Volatile private var holdStream: Any? = null
+    @Volatile private var holdGen = 0
+    fun execHold(context: Context, command: String, onLine: (String) -> Unit) {
+        stopHold("new launch replaces hold (210)")
+        val gen = ++holdGen
+        Thread {
+            try {
+                if (!lockAdb("hold")) { ShellService.log("Shell hold FAILED: ADB busy (210)"); return@Thread }
+                val stream: Any
+                try {
+                    val m = manager(context)
+                    if (!ensureConnected(context, m)) { ShellService.log("Shell hold FAILED: not connected (210)"); return@Thread }
+                    stream = m.openStream("shell:$command")
+                } finally { adbLock.unlock() }
+                holdStream = stream; ShellService.holdActive = true
+                ShellService.holdHeartbeatAt = System.currentTimeMillis()
+                ShellService.log("Shell hold stream open, continuous heartbeat (210)")
+                val input = stream.javaClass.getMethod("openInputStream").invoke(stream) as java.io.InputStream
+                input.bufferedReader().forEachLine { line ->
+                    if (gen != holdGen) return@forEachLine
+                    if (line.contains("hold-heartbeat")) ShellService.holdHeartbeatAt = System.currentTimeMillis()
+                    else onLine(line)
+                }
+                ShellService.log("Shell hold stream ended gen=$gen (210: wireless OFF/Bank/stream close)")
+            } catch (e: Exception) {
+                ShellService.log("Shell hold stream closed ${e.javaClass.simpleName}: ${e.message} (210)")
+            } finally {
+                if (gen == holdGen) { ShellService.holdActive = false; holdStream = null }
+            }
+        }.apply { isDaemon = true; name = "shell-hold" }.start()
+    }
+    fun stopHold(reason: String) {
+        if (!ShellService.holdActive && holdStream == null) return
+        holdGen++; ShellService.holdActive = false
+        val stream = holdStream; holdStream = null
+        ShellService.log("Shell hold stop: $reason (210)")
+        try { stream?.javaClass?.methods?.firstOrNull { it.name == "close" && it.parameterTypes.isEmpty() }?.invoke(stream) }
+        catch (_: Exception) {}
     }
 
     /** Pair with the pairing port + 6-digit code from Wireless debugging settings. */
