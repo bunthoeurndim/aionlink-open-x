@@ -4561,13 +4561,26 @@ body.aa-theme #msLike{display:flex}
       var v=Math.round(performance.now()-t0)+':'+Math.round(portrait?rr.height:rr.width);
       if(v.split(':')[1]!==lastSample.split(':')[1]) window.__aaSamples.push(v);
       lastSample=v; }
-    sample(); var sampleTimer=setInterval(sample,16);
-    setTimeout(function(){ clearInterval(sampleTimer); sample(); },820);
-    if(pill.animate){ /* WAAPI owns the size: CSS transition on the
-       same property fights it and can snap to the class end width. */
-      var prevTransition=pill.style.transition; pill.style.transition='none';
-      var a=pill.animate(portrait?[{height:from+'px'},{height:to+'px'}]:[{width:from+'px'},{width:to+'px'}],{duration:650,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});
-      a.onfinish=function(){ a.cancel(); pill.style.transition=prevTransition; }; }
+    sample();
+    /* 209: JS timer interpolation owns the size. WAAPI lost to the
+       stylesheet transition:!important (transitions cascade above
+       animations) and emulator WebView rendered no mid widths —
+       samples jumped 246->383 at 665ms. Setting inline px every
+       16ms tick interpolates deterministically even if frames drop;
+       sample after each set records the real rendered rect. */
+    if(window.__aaAnimTimer) clearInterval(window.__aaAnimTimer);
+    var prop=portrait?'height':'width';
+    pill.style.setProperty('transition','none','important');
+    pill.style.setProperty(prop,from+'px','important');
+    window.__aaAnimTimer=setInterval(function(){
+      var p=Math.min(1,(performance.now()-t0)/650);
+      var e=1-Math.pow(1-p,5); /* easeOutQuint ~ cubic-bezier(.22,1,.36,1) */
+      pill.style.setProperty(prop,(from+(to-from)*e)+'px','important');
+      sample();
+      if(p>=1){ clearInterval(window.__aaAnimTimer); window.__aaAnimTimer=null;
+        pill.style.removeProperty(prop);
+        pill.style.removeProperty('transition'); sample(); }
+    },16);
   }
   /* Single focus path: ANY focus change animates first, then class. */
   var aaFocusMode='split';
