@@ -60,6 +60,48 @@ object ReportUploader {
         }.apply { isDaemon = true; start() }
     }
 
+    /** 202: visible upload status for the explicit Upload
+     * diagnostics button (owner request: know the log uploaded,
+     * Muse fetches it from reports server for investigation). */
+    fun uploadStatus202(state: String, detail: String = ""): String = when (state) {
+        "uploading" -> "Uploading diagnostics… please wait"
+        "ok" -> "Diagnostics uploaded ✓ $detail — Muse can fetch it from the reports server"
+        "queued" -> "Upload failed — diagnostics queued, will retry on next start $detail"
+        else -> "Diagnostics upload: $state $detail"
+    }
+
+    /** Explicit tap = consent, uploads even if auto toggle OFF.
+     * Status callbacks on main thread: uploading -> ok/queued. */
+    fun uploadNow(context: Context, kind: String, text: String, onStatus: (String) -> Unit) {
+        val app = context.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        fun post(s: String) { main.post { onStatus(s) } }
+        post(uploadStatus202("uploading"))
+        Thread {
+            val ok = try { uploadBytes(kind, text.take(500_000).toByteArray()) } catch (_: Exception) { false }
+            if (ok) post(uploadStatus202("ok", java.time.Instant.now().toString()))
+            else {
+                // Queue for retry like auto reports (flush needs toggle;
+                // explicit queue retries when toggle ON / next upload).
+                try { File(dir(app), kind + "-" + System.currentTimeMillis() + ".txt")
+                    .writeText(text.take(500_000)) } catch (_: Exception) { }
+                post(uploadStatus202("queued"))
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    private fun uploadBytes(kind: String, bytes: ByteArray): Boolean {
+        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 10_000; conn.readTimeout = 15_000
+        conn.setRequestProperty("User-Agent", "AionLink/202 Android")
+        conn.setRequestProperty("x-upload-key", UPLOAD_KEY)
+        conn.setRequestProperty("x-report-kind", kind)
+        conn.doOutput = true
+        conn.outputStream.use { it.write(bytes) }
+        return conn.responseCode in 200..299
+    }
+
     private fun upload(file: File): Boolean = try {
         val kind = file.name.substringBefore('-')
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection

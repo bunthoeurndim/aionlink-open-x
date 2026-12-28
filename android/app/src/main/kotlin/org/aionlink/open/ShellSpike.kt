@@ -150,8 +150,25 @@ object ShellSpike {
 
     // Build 194: tcpip pin + loopback exec REMOVED (pin-arm killed binder).
 
-    /** Run command, return output (null on failure). Blocking. */
-    fun execSync(context: Context, command: String): String? = try {
+    /** Run command, return output (null on failure). Blocking but
+     * BOUNDED (202): 201 survival test hung forever in readText()
+     * (stream never EOF), no variant result, finally never ran.
+     * Timeout returns null so callers always finish. */
+    fun execSync(context: Context, command: String, timeoutMs: Long = 30_000): String? {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r).apply { isDaemon = true; name = "shell-exec-sync" } }
+        return try {
+            pool.submit(java.util.concurrent.Callable { execSyncInner(context, command) })
+                .get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            ShellService.log("Shell execSync TIMEOUT ${timeoutMs}ms cmd=${command.take(80)} (202 bounded)")
+            lastExecDetail = "adb execSync timeout ${timeoutMs}ms (202)"
+            null
+        } catch (e: Exception) { noteFailure(e); null }
+        finally { pool.shutdownNow() }
+    }
+
+    private fun execSyncInner(context: Context, command: String): String? = try {
         val m = manager(context)
         if (!ensureConnected(context, m)) null
         else {

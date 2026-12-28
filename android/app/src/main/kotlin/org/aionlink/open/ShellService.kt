@@ -506,7 +506,7 @@ object ShellService {
                 if (service != null) { proof.set(true); break }
                 Thread.sleep(2000)
                 if (service == null && i == 2 && !proof.get()) {
-                    val tail = ShellSpike.execSync(context, proofCommand())
+                    val tail = ShellSpike.execSync(context, proofCommand(), 12_000)
                     if (tail != null && tail.contains("ShellServiceMain start")) {
                         proof.set(true); log("Shell launch proof: fresh start line in log (199)")
                     } else {
@@ -552,14 +552,14 @@ object ShellService {
      * variant result immediately (commit), diagnostics + Advanced
      * show last saved result even after app restart/incomplete. */
     fun survivalSummary(results: List<String>): String =
-        "Shell survival results (201): " + if (results.isEmpty()) "none yet" else results.joinToString(" ")
+        Shell survival results (202): " + if (results.isEmpty()) "none yet" else results.joinToString(" ")
     fun saveSurvival(context: Context, detail: String) {
         context.getSharedPreferences("shellsurvival", Context.MODE_PRIVATE).edit()
             .putString("detail", detail).putLong("at", System.currentTimeMillis()).commit()
     }
     fun survivalPersisted(context: Context): String {
         val p = context.getSharedPreferences("shellsurvival", Context.MODE_PRIVATE)
-        val d = p.getString("detail", null) ?: return "Shell survival results (201): not run yet"
+        val d = p.getString("detail", null) ?: return "Shell survival results (202): not run yet"
         val at = p.getLong("at", 0)
         return d + if (at > 0) " [saved " + java.time.Instant.ofEpochMilli(at) + "]" else ""
     }
@@ -575,28 +575,32 @@ object ShellService {
                 log("Shell survival test START (200) variants=$survivalVariants")
                 saveSurvival(context, survivalSummary(listOf("STARTED")) + " variants=$survivalVariants")
                 for (variant in survivalVariants) {
+                    // 202: save progress BEFORE each step so a hang
+                    // shows exactly where; execSync now bounded.
+                    saveSurvival(context, survivalSummary(results) + " running=$variant")
                     // Stop any previous shell, wireless ON for launch.
                     BankMode.set(context, false, shellRunning = false)
                     Thread.sleep(2500)
-                    ShellSpike.execSync(context, "pkill -f '[S]hellServiceMain'; echo killed")
+                    ShellSpike.execSync(context, "pkill -f '[S]hellServiceMain'; echo killed", 12_000)
                     service = null; currentBinder = null
                     Thread.sleep(1000)
                     registerBinderReceiver(context)
-                    ShellSpike.execSync(context, launchLogResetCommand())
+                    ShellSpike.execSync(context, launchLogResetCommand(), 12_000)
                     val cmd = survivalCommand(variant, context.applicationInfo.sourceDir, context.packageName)
                     log("Shell survival [$variant] launch cmd=$cmd")
-                    val out = ShellSpike.execSync(context, cmd)
+                    val out = ShellSpike.execSync(context, cmd, 15_000)
                     log("Shell survival [$variant] exec out=${out?.take(120)}")
                     var binder = false
                     for (i in 1..30) { if (isRunning()) { binder = true; break }; Thread.sleep(500) }
                     if (!binder) {
-                        val tail = ShellSpike.execSync(context, proofCommand())
+                        val tail = ShellSpike.execSync(context, proofCommand(), 12_000)
                         log("Shell survival [$variant] FAIL no binder freshLog=${tail?.takeLast(400)}")
                         results += "$variant=FAIL(no-binder)"
                         saveSurvival(context, survivalSummary(results) + " (incomplete, last=$variant no binder)")
                         continue
                     }
                     log("Shell survival [$variant] binder OK, turning wireless OFF")
+                    saveSurvival(context, survivalSummary(results) + " running=$variant binder-ok wireless-off")
                     BankMode.set(context, true, shellRunning = true)
                     Thread.sleep(10000)
                     val alive = isRunning()
@@ -613,7 +617,7 @@ object ShellService {
                 BankMode.set(context, false, shellRunning = isRunning())
                 suppressAutoRestart = false
                 survivalRunning = false
-                val msg = "Shell survival test done (201): ${results.joinToString(" ")} — wireless left ON, Save diagnostics"
+                val msg = "Shell survival test done (202): ${results.joinToString(" ")} — wireless left ON, Upload diagnostics"
                 saveSurvival(context, survivalSummary(results) + " done")
                 log(msg); status = msg; onResult(msg)
                 if (!isRunning()) start(context) { log("Shell survival test restore start: $it") }

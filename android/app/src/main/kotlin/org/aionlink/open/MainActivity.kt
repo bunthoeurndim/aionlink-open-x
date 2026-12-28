@@ -520,6 +520,17 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         return true
     }
     fun consumeExport() = exportCapture.consume()
+    /** 202: explicit Upload diagnostics with visible status.
+     * Same anonymized text as Save diagnostics; Muse fetches the
+     * uploaded log from the reports server for investigation, so
+     * Naomi need not send the file in chat. */
+    fun uploadDiagnostics(onStatus: (String) -> Unit) {
+        val text = export()
+        event("Upload diagnostics requested (202)")
+        ReportUploader.uploadNow(getApplication(), "diagnostics", text) { msg ->
+            event(msg); onStatus(msg)
+        }
+    }
     fun scan(iccoaOnly: Boolean = true) {
         AutoConnectService.stop(getApplication())
         // Build 71: a new attempt re-arms the share gate (and forgets
@@ -2134,6 +2145,13 @@ class MainActivity : ComponentActivity() {
                 } }
             }
             OutlinedButton(enabled = !operationBusy, onClick = { if (model.captureExport()) export.launch("aionlink-diagnostics.txt") }) { Text("Save diagnostics") }
+            var uploadStatus by remember { mutableStateOf("Diagnostics not uploaded yet (202)") }
+            var uploading by remember { mutableStateOf(false) }
+            OutlinedButton(enabled = !uploading, onClick = {
+                uploading = true; uploadStatus = ReportUploader.uploadStatus202("uploading")
+                model.uploadDiagnostics { msg -> uploadStatus = msg; if (!msg.contains("Uploading")) uploading = false }
+            }) { Text("Upload diagnostics") }
+            Text(uploadStatus)
             var reportsOn by remember(resumeTick) { mutableStateOf(ReportUploader.enabled(context)) }
             OutlinedButton(onClick = { reportsOn = !reportsOn; ReportUploader.setEnabled(context, reportsOn) }) {
                 Text(if (reportsOn) "Auto report upload: ON — tap to turn off" else "Auto report upload: OFF")

@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.202-research — 2026-12-28
+
+Upload diagnostics button with visible status (owner request):
+same anonymized text as Save diagnostics, status uploading ->
+uploaded ✓ time / failed-queued, explicit tap uploads even if
+auto toggle OFF; Muse fetches log from reports server for
+every investigation, no file send needed. Survival finish fix:
+201 test hung forever in unbounded execSync readText (STARTED
+only, no variant result); execSync now bounded (timeout=null,
+logged), survival saves running=<variant> progress before each
+step, done message points to Upload diagnostics. Wireless kept
+ON unchanged. Emulator verifies status/persistence shape only;
+Samsung survival + upload receipt are phone/server proof.
+
 ## 0.42.0.201-research — 2026-12-28
 
 Survival results persisted: 200 diagnostics lost PASS/FAIL

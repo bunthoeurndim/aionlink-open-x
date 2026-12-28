@@ -28,7 +28,7 @@ class ShellSurvival200Test {
   assertFalse(main.contains("shell keeps running, bank apps can open"))
  }
  @Test fun persisted201() {
-  assertEquals("Shell survival results (201): plain=FAIL(died) setsid-sleep=PASS",
+  assertEquals("Shell survival results (202): plain=FAIL(died) setsid-sleep=PASS",
    ShellService.survivalSummary(listOf("plain=FAIL(died)","setsid-sleep=PASS")))
   val svc=File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
   assertTrue(svc.contains("saveSurvival(context, survivalSummary(results)"))
@@ -36,5 +36,16 @@ class ShellSurvival200Test {
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
   assertTrue(main.contains("survivalPersisted(getApplication())"))
   assertTrue(main.contains("survivalPersisted(context)"))
+ }
+ @Test fun upload202() {
+  assertTrue(ReportUploader.uploadStatus202("uploading").contains("Uploading diagnostics"))
+  assertTrue(ReportUploader.uploadStatus202("ok","t").contains("uploaded"))
+  assertTrue(ReportUploader.uploadStatus202("queued").contains("queued"))
+  val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
+  assertTrue(main.contains("Upload diagnostics")); assertTrue(main.contains("uploadDiagnostics"))
+  val spike=File("src/main/kotlin/org/aionlink/open/ShellSpike.kt").readText()
+  assertTrue(spike.contains("execSync TIMEOUT")); assertTrue(spike.contains("timeoutMs"))
+  val svc=File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
+  assertTrue(svc.contains("running="))
  }
 }

@@ -85,6 +85,10 @@ class EmulatorScreenshotTest {
         ShellService.saveSurvival(ctx201, ShellService.survivalSummary(listOf("plain=FAIL(died)")))
         assertTrue(ShellService.survivalPersisted(ctx201).contains("plain=FAIL(died)"))
         android.util.Log.i("AionLink201", "survival persisted ok")
+        // 202 upload status shape only; server receipt = phone proof
+        assertTrue(ReportUploader.uploadStatus202("ok","t").contains("uploaded"))
+        assertTrue(ReportUploader.uploadStatus202("uploading").contains("Uploading"))
+        android.util.Log.i("AionLink202", "upload status ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()
