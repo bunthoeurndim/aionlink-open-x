@@ -552,7 +552,7 @@ object ShellService {
      * variant result immediately (commit), diagnostics + Advanced
      * show last saved result even after app restart/incomplete. */
     fun survivalSummary(results: List<String>): String =
-        Shell survival results (202): " + if (results.isEmpty()) "none yet" else results.joinToString(" ")
+        "Shell survival results (202): " + if (results.isEmpty()) "none yet" else results.joinToString(" ")
     fun saveSurvival(context: Context, detail: String) {
         context.getSharedPreferences("shellsurvival", Context.MODE_PRIVATE).edit()
             .putString("detail", detail).putLong("at", System.currentTimeMillis()).commit()
