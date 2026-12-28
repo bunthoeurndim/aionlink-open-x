@@ -140,7 +140,10 @@ object ShellSpike {
             msg.contains("unauthorized", true) || msg.contains("certificate", true)
         lastExecDetail = "adb FAILED $msg authFailed=$authFailed"
         ShellService.log("Shell $lastExecDetail")
-        // Stale connection: drop it so next attempt reconnects.
+        // Stale connection: drop it so next attempt reconnects —
+        // 197: never disconnect while shell is running; the shell
+        // child may be tied to the adbd session and die with it.
+        if (ShellService.isRunning()) { ShellService.log("Shell ADB disconnect skipped: shell running, protected (197)"); return }
         try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
             ?.invoke(manager) } catch (_: Exception) {}
     }
@@ -161,9 +164,11 @@ object ShellSpike {
     fun isExecRunning(): Boolean = activeExecs.get() > 0
 
     /** Auto-discover adbd (TLS connect), connect, run command. */
-    fun exec(context: Context, command: String) {
+    fun exec(context: Context, command: String) = exec(context, command) { _, _ -> }
+    fun exec(context: Context, command: String, onDone: (Boolean, String) -> Unit) {
         activeExecs.incrementAndGet()
         Thread {
+            var doneOk = false; var doneOut = ""
             try {
                 val m = manager(context)
                 if (!ensureConnected(context, m)) return@Thread
@@ -181,8 +186,9 @@ object ShellSpike {
                 authFailed = false
                 lastExecDetail += " stream opened"
                 ShellService.log("Shell exec output: ${out.take(300).ifEmpty { "(empty)" }}")
+                doneOk = out.isNotEmpty(); doneOut = out
             } catch (e: Exception) { noteFailure(e) }
-            finally { activeExecs.decrementAndGet() }
+            finally { activeExecs.decrementAndGet(); onDone(doneOk, doneOut) }
         }.apply { isDaemon = true }.start()
     }
 

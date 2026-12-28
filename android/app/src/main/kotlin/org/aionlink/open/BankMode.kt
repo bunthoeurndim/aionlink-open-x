@@ -29,14 +29,20 @@ object BankMode {
         if (!canWrite(context)) { lastSetDetail="WRITE_SECURE_SETTINGS not granted (fresh install; shell grants it on start)"; return false }
         val r = context.contentResolver
         return try {
-            Settings.Global.putInt(r, Settings.Global.ADB_ENABLED, 0) // USB stays OFF
+            // 197: write only on change — rewriting settings on
+            // every Bank/car transition can restart adbd and kill
+            // the shell child tied to its session.
+            fun putIfChanged(key: String, v: Int) {
+                if (Settings.Global.getInt(r, key, -1) != v) Settings.Global.putInt(r, key, v)
+            }
+            putIfChanged(Settings.Global.ADB_ENABLED, 0) // USB stays OFF
             if (shouldEnableWireless(on, shellRunning)) {
-                Settings.Global.putInt(r, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
-                Settings.Global.putInt(r, "adb_wifi_enabled", 1)
+                putIfChanged(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
+                putIfChanged("adb_wifi_enabled", 1)
             } else {
                 // Bank ON, or Bank OFF with shell already running:
                 // wireless stays OFF, shell is never stopped.
-                Settings.Global.putInt(r, "adb_wifi_enabled", 0)
+                putIfChanged("adb_wifi_enabled", 0)
             }
             val ok=isOn(context) == !shouldEnableWireless(on, shellRunning)
             lastSetDetail=if(ok) "ok wireless=${if(isOn(context)) "OFF" else "ON"}" else "write reverted by Android (no Wi-Fi STA?) wireless=${if(isOn(context)) "OFF" else "ON"}"

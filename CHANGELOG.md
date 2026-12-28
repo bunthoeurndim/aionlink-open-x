@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.197-research — 2026-12-28
+
+Shell family audit fix (196: shell RUNNING, then binder died when
+wireless turned OFF, auto-restart loop). Detached launch now
+setsid (new session, survives adbd stop) with plain fallback in
+the same command and stderr to the launch log; no pkill on fresh
+start (killed healthy/launching shell); one launch only, retry
+only if exec never launched a process (duplicates' deaths killed
+the healthy binder); binder dedupe — first healthy binder kept,
+stale binder death ignored; receiver permanent for app lifetime;
+no ADB probe/disconnect after wireless OFF; Bank settings written
+only on change; auto-restart backoff 5/15/30s, cap 3, wireless
+recovery on real Wi-Fi; wireless restart guarded while starting.
+Emulator verifies command/logic only; Samsung wireless-off shell
+survival is phone proof: RUNNING -> Preview shell-on -> wireless
++ Wi-Fi OFF -> Preview shell-on again.
+
 ## 0.42.0.196-research — 2026-12-28
 
 Binder broadcast now package-targeted, not explicit-component:

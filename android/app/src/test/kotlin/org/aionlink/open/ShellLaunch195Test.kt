@@ -10,15 +10,11 @@ class ShellLaunch195Test {
   assertTrue(c.contains("echo plain:"))
   assertFalse(c.contains(">/dev/null 2>&1"))
  }
- @Test fun freshKillCannotMatchOwnCmdline(){
+ // 197 supersedes: fresh start has NO pkill (killed healthy shell),
+ // launch is setsid-or-plain detached. See ShellFamily197Test.
+ @Test fun freshStartNoPkill(){
   val c=ShellService.freshShellCommand("/data/app/base.apk","org.aionlink.open.lab")
-  assertTrue(c.startsWith("pkill -f '[S]hellServiceMain'"))
-  // No literal target after the bracket pattern: class built from parts.
-  assertEquals(-1, c.indexOf("ShellServiceMain", 30))
+  assertFalse(c.contains("pkill"))
   assertTrue(c.contains("app_process"))
- }
- @Test fun retryUsesPlainToo(){
-  assertEquals(ShellService.plainShellCommand("/a.apk","p"),
-               ShellService.detachedShellCommand("/a.apk","p"))
  }
 }
