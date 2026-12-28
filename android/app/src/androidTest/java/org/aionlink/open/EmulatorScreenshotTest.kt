@@ -100,6 +100,9 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.dashboardStatus(ctx201).contains("Shell:"))
         assertTrue(ShellService.dashboardStatus(ctx201).contains("Bank:"))
         android.util.Log.i("AionLink204", "dashboard " + ShellService.dashboardStatus(ctx201))
+        // 205 blocker wording; Samsung fresh rediscovery = phone proof
+        assertTrue(ShellService.blockerText(ShellService.Blocker.PORT_NOT_FOUND).contains("Wi-Fi may already be connected"))
+        android.util.Log.i("AionLink205", "blocker wording ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

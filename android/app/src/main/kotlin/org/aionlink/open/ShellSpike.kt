@@ -88,6 +88,34 @@ object ShellSpike {
     @Volatile private var manager: Manager? = null
     private fun manager(context: Context): Manager =
         manager ?: synchronized(this) { manager ?: Manager(context.applicationContext).also { manager = it } }
+    // 205: serialize ADB use. Concurrent exec/reset used to close
+    // each other's streams (188 family); retries now fresh safely.
+    private val adbLock = java.util.concurrent.locks.ReentrantLock()
+    /** 205: drop stale manager so next attempt does fresh mDNS
+     * rediscovery + TLS connect. 204 retries reused a dead
+     * connection: Stream closed x3, PORT_NOT_FOUND, Wi-Fi OK. */
+    fun resetManager(reason: String) {
+        if (ShellService.isRunning()) { ShellService.log("Shell ADB reset skipped: shell running, protected (205)"); return }
+        synchronized(this) {
+            try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
+                ?.invoke(manager) } catch (_: Exception) {}
+            manager = null
+        }
+        adbConnected = null
+        ShellService.log("Shell ADB fresh rediscovery next attempt: manager reset ($reason, 205)")
+    }
+    private fun readStream(m: Manager, command: String): String {
+        // Incremental read: output received before Stream closed
+        // is kept (readText assignment lost it all on throw).
+        val sb = StringBuilder()
+        try {
+            m.openStream("shell:$command").openInputStream().bufferedReader().forEachLine { sb.appendLine(it) }
+        } catch (e: Exception) {
+            if (sb.isEmpty()) throw e
+            ShellService.log("Shell exec stream closed, kept output: ${sb.toString().take(200)}")
+        }
+        return sb.toString().trim()
+    }
 
     /** Pair with the pairing port + 6-digit code from Wireless debugging settings. */
     fun pair(context: Context, port: Int, code: String, onResult: (String) -> Unit) {
@@ -121,9 +149,15 @@ object ShellSpike {
 
     private fun ensureConnected(context: Context, m: Manager): Boolean {
         if (m.isConnected) { adbConnected = true; lastExecDetail = "adb already connected"; return true }
-        val ok = m.autoConnect(context.applicationContext, 15000)
+        var ok = m.autoConnect(context.applicationContext, 15000)
+        if (!ok) { // 205: one fresh-manager rediscovery retry
+            resetManager("autoConnect false")
+            val fresh = manager(context)
+            ok = fresh.autoConnect(context.applicationContext, 15000)
+            ShellService.log("Shell ADB rediscovery retry ok=$ok connected=${fresh.isConnected} (205)")
+        }
         adbConnected = ok
-        lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${m.isConnected}"
+        lastExecDetail = "adb autoConnect(mDNS TLS)=$ok connected=${manager?.isConnected}"
         if (!ok) ShellService.log("Shell $lastExecDetail")
         return ok
     }
@@ -143,9 +177,7 @@ object ShellSpike {
         // Stale connection: drop it so next attempt reconnects —
         // 197: never disconnect while shell is running; the shell
         // child may be tied to the adbd session and die with it.
-        if (ShellService.isRunning()) { ShellService.log("Shell ADB disconnect skipped: shell running, protected (197)"); return }
-        try { manager?.javaClass?.methods?.firstOrNull { it.name == "disconnect" && it.parameterTypes.isEmpty() }
-            ?.invoke(manager) } catch (_: Exception) {}
+        resetManager("failure: ${e.javaClass.simpleName}"); adbConnected = false
     }
 
     // Build 194: tcpip pin + loopback exec REMOVED (pin-arm killed binder).
@@ -168,14 +200,24 @@ object ShellSpike {
         finally { pool.shutdownNow() }
     }
 
-    private fun execSyncInner(context: Context, command: String): String? = try {
-        val m = manager(context)
-        if (!ensureConnected(context, m)) null
-        else {
-            val out = m.openStream("shell:$command").openInputStream().bufferedReader().readText().trim()
-            authFailed = false; out
-        }
-    } catch (e: Exception) { noteFailure(e); null }
+    private fun execSyncInner(context: Context, command: String): String? {
+        adbLock.lock()
+        try {
+            for (attempt in 1..2) {
+                try {
+                    val m = manager(context)
+                    if (!ensureConnected(context, m)) return null
+                    val out = readStream(manager(context), command)
+                    authFailed = false; return out
+                } catch (e: Exception) {
+                    noteFailure(e) // resets manager (205)
+                    if (attempt == 2) return null
+                    ShellService.log("Shell execSync fresh rediscovery retry 2/2 (205)")
+                }
+            }
+            return null
+        } finally { adbLock.unlock() }
+    }
 
     private val activeExecs = java.util.concurrent.atomic.AtomicInteger(0)
     fun isExecRunning(): Boolean = activeExecs.get() > 0
@@ -186,26 +228,23 @@ object ShellSpike {
         activeExecs.incrementAndGet()
         Thread {
             var doneOk = false; var doneOut = ""
+            adbLock.lock()
             try {
-                val m = manager(context)
-                if (!ensureConnected(context, m)) return@Thread
-                // 195: read stream to EOF like spike id (was opened
-                // and never read, launch output/failure invisible).
-                // Tolerant: output before stream-closed still counts.
-                var out = ""
-                try {
-                    out = m.openStream("shell:$command").openInputStream()
-                        .bufferedReader().readText().trim()
-                } catch (e: Exception) {
-                    if (out.isEmpty()) throw e
-                    ShellService.log("Shell exec stream closed, kept output: ${out.take(200)}")
+                for (attempt in 1..2) {
+                    try {
+                        val m = manager(context)
+                        if (!ensureConnected(context, m)) break
+                        val out = readStream(manager(context), command)
+                        authFailed = false
+                        lastExecDetail += " stream opened"
+                        ShellService.log("Shell exec output: ${out.take(300).ifEmpty { "(empty)" }}")
+                        doneOk = out.isNotEmpty(); doneOut = out; break
+                    } catch (e: Exception) {
+                        noteFailure(e) // resets manager (205)
+                        if (attempt < 2) ShellService.log("Shell exec fresh rediscovery retry 2/2 (205)")
+                    }
                 }
-                authFailed = false
-                lastExecDetail += " stream opened"
-                ShellService.log("Shell exec output: ${out.take(300).ifEmpty { "(empty)" }}")
-                doneOk = out.isNotEmpty(); doneOut = out
-            } catch (e: Exception) { noteFailure(e) }
-            finally { activeExecs.decrementAndGet(); onDone(doneOk, doneOut) }
+            } finally { adbLock.unlock(); activeExecs.decrementAndGet(); onDone(doneOk, doneOut) }
         }.apply { isDaemon = true }.start()
     }
 
@@ -216,16 +255,17 @@ object ShellSpike {
             for (attempt in 1..5) {
                 try {
                     Thread.sleep(if (attempt == 1) 2000 else 3000)
-                    val m = manager(context)
-                    if (!m.isConnected) {
-                        val ok = m.autoConnect(context.applicationContext, 15000)
-                        if (!ok) throw IllegalStateException("autoConnect returned false")
-                    }
-                    val stream = m.openStream("shell:id")
-                    val out = stream.openInputStream().bufferedReader().readText().trim()
-                    if (out.isEmpty()) throw IllegalStateException("empty id output")
-                    msg = "Shell spike id: $out"; last = null; break
-                } catch (e: Exception) { last = e }
+                    adbLock.lock()
+                    try {
+                        if (attempt > 1) resetManager("probe retry $attempt")
+                        val m = manager(context)
+                        if (!ensureConnected(context, m)) throw IllegalStateException("autoConnect returned false")
+                        val out = readStream(manager(context), "id")
+                        if (out.isEmpty()) throw IllegalStateException("empty id output")
+                        msg = "Shell spike id: $out"; last = null
+                    } finally { adbLock.unlock() }
+                    break
+                } catch (e: Exception) { last = e; noteFailure(e) }
             }
             if (last != null) msg = "Shell spike connect FAILED after retries: ${last.javaClass.simpleName}: ${last.message}"
             onResult(msg)

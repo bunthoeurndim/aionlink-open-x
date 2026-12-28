@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.205-research — 2026-12-28
+
+Fresh ADB rediscovery retries (204 log: Wi-Fi connected,
+wireless ON, pairing present, yet Stream closed x3 and
+PORT_NOT_FOUND — retries reused a dead ADB connection).
+Failure now resets the ADB manager so the next attempt does
+fresh mDNS rediscovery + TLS connect; exec/execSync/probe
+retry once on the fresh manager, serialized so concurrent
+calls cannot close each other's streams; stream output
+received before close is kept. Blocker wording corrected:
+Wi-Fi may already be connected, keep wireless ON, tap
+Start / Resume again, Upload diagnostics if repeats.
+Emulator verifies logic only; Samsung Start is phone proof.
+
 ## 0.42.0.204-research — 2026-12-28
 
 Shell dashboard (owner flow): Advanced card shows Shell
