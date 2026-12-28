@@ -11,8 +11,8 @@ class ShellDashboard204Test {
   assertTrue(svc.contains("already RUNNING"))
   assertTrue(svc.contains("attempt(n + 1)"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
-  assertTrue(main.contains("Shell dashboard (204)"))
-  assertTrue(main.contains("Start / Resume shell (one click, auto)"))
+  assertTrue(main.contains("Shell dashboard (206)"))
+  assertTrue(main.contains("Start / Resume shell (one click, auto, ~90s max)"))
   assertTrue(main.contains("Bank Stop (wireless OFF, ABA-safe)"))
   assertTrue(main.contains("startOrResume"))
  }
