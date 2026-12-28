@@ -161,6 +161,105 @@ probe, plain verdict separating: local blocked / discovery blocked /
 ADB works but launch-binder stuck. There was NO such button in 205 —
 never tell owner to tap a proposed feature before it ships.
 
+## Performance / battery analysis (doc-only, 2026-12-28; no code change)
+
+Evidence level: code inspection only. No mA/%-per-hour number below is
+measured on the owner's phone — treat rankings as hypotheses and
+measure before optimising (plan at end). Do not trade shell/mini-app
+reliability (the hard-won part above) for unmeasured savings.
+
+### Shell keep-alive power (idle, no mini-app, no car session)
+
+- **Idle shell process itself: near-zero.** `ShellServiceMain` ends in
+  `Looper.loop()` (blocked waiting for binder calls); there is no
+  poll loop, timer, or wake lock in the idle shell. Cost is RAM for
+  one app_process + binder registration, not CPU. Keeping the shell
+  RUNNING all day is not, by itself, a battery problem.
+- **Wireless debugging ON (required while shell must stay alive):**
+  adbd listens + mDNS advertises on Wi-Fi. Expected small (radio is
+  already associated; occasional multicast), but it also means the
+  phone cannot use the deepest Wi-Fi power-save states as freely,
+  and Android 17 trusted-network handling may wake adbd on network
+  changes. Unmeasured; likely minor vs screen/radio baseline.
+  Bank Stop (wireless OFF) removes this and the shell together.
+- **What actually holds the CPU awake is wake locks, not the shell:**
+  `AionLink:miniapp` PARTIAL_WAKE_LOCK (mini-app, below) and
+  `AionLink:car-mode` (car session) prevent suspend. A partial wake
+  lock with the screen off is the classic silent drain: CPU never
+  sleeps even if nothing renders. Any "shell drains battery" report
+  should first check which wake lock was held and for how long
+  (`dumpsys power`), not the shell process.
+- Auto-restart/backoff, probe, diagnose, survival test: bounded,
+  user/auto triggered, seconds — negligible unless a restart loop
+  regresses (197 guard: max 3, 5/15/30s backoff, bank-intent guard).
+  A restart loop would show in shell log timestamps (206).
+
+### Mini-app performance / battery (car session)
+
+Ranked expected cost, biggest first:
+
+1. **Car video encode + Wi-Fi Direct transport.** 1920x960p30
+   hardware encode (relay bitrate, ~3.9 Mbps class; external
+   headunit higher) + continuous P2P radio. This dwarfs shell and
+   keep-alive thread costs. Existing mitigations: relay bitrate
+   for car mode, thermal step-down (MODERATE 70% bitrate, SEVERE
+   50% + half frames unless keep-full-fps). Static dashboard frames
+   still encode/transport at stream rate — frame-repeat/static
+   detection is the biggest theoretical saving, and the riskiest
+   (latency, car decoder quirks); measure first.
+2. **The mini-app itself rendering on the virtual display.**
+   1920x960 surface; Maps navigation (GPS + tiles + 3D render) or
+   video apps cost like running them on-screen, minus panel power.
+   Phone screen OFF saves the panel, not the app/GPU/network.
+3. **Parked/hidden mini-app keeps rendering.** `close()` parks the
+   view (alpha 0, 1x1 off-screen) for instant return but does NOT
+   pause the virtual display or the app: a parked Maps/video app
+   can keep rendering/GPS/network at full rate behind the
+   dashboard. Instant return vs battery is an owner trade-off;
+   options if measured bad: park timeout then release display,
+   or surface swap to a tiny size while parked (recreate churn +
+   the 103 crush/black-box history make this delicate).
+4. **Partial wake lock `AionLink:miniapp`, 4h timeout**, acquired
+   only for car-connected mini-apps (`keepAlive=true`; Preview
+   never), released on display release/disconnect. Necessary for
+   screen-off rendering, but: (a) it blocks suspend for the whole
+   session even if the app is idle/parked; (b) after 4h it expires
+   silently while the display lives, and reuse (`startKeepAwake`
+   with non-null expired lock) does not re-acquire — long-drive
+   screen-off failure candidate, log before fixing.
+5. **Keep-awake poll thread: negligible CPU, real wakefulness.**
+   1s poll screen-off / 4s screen-on, two binder reads per tick —
+   trivial arithmetic, but it runs inside the wake lock, so its
+   cost is "CPU awake", already counted in (4). Slowing the poll
+   saves ~nothing while the lock is held; do not micro-opt here.
+6. **Touch injection: latency, not battery.** One new Thread +
+   binder call per MotionEvent (drag = up to display refresh
+   rate). Thread churn/GC can add touch latency/jank on the app
+   process; a single-thread executor queue would be smoother.
+   Battery impact expected negligible vs (1)-(3).
+7. **Audio loopback writer thread** (shell sound): continuous PCM
+   read/write while playing; small vs encode/radio, zero when
+   stopped. Silence still streams PCM — silence-gating is a
+   possible micro-saving, A/V-sync risk, measure first.
+8. **One display only** (`miniDisplay` singleton, reuse same
+   pkg+size): opening a second mini-app releases the first.
+   Bounds GPU/memory cost to one app; the cost is relaunch time
+   on switch, not battery. Display-id churn was fixed by reuse
+   (145); recreating displays is the expensive path, avoid.
+
+### Measurement plan (before any optimisation build)
+
+Same route/duration, screen off, unplugged (charging hides drain
+and adds heat), one variable at a time: (a) shell RUNNING idle,
+wireless ON, no car; (b) Bank Stop wireless OFF baseline;
+(c) car session dashboard only; (d) + Maps mini-app navigating;
+(e) + Maps parked behind dashboard; (f) video mini-app.
+Record: battery %/h, `dumpsys batterystats` wake-lock + CPU time
+per uid (app vs shell 2000 vs Maps), `dumpsys power` wake locks,
+thermal status log, shell log. (a) vs (b) prices shell+wireless
+keep-alive; (d) vs (e) prices parked rendering; (c) prices
+encode+transport. Only then pick a fix, one change, owner A/B.
+
 ## Tests / delivery checklist
 
 - Unit: source-guard tests per build in
