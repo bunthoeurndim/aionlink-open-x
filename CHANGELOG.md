@@ -1,5 +1,24 @@
 # Changes
 
+## 0.42.0.209-research — 2026-12-28
+
+Reactive shell state + Stop + thermal counters (208 log:
+Bank Stop worked, Before connecting stale until kill/reopen,
+Turn on silently blocked by Bank intent, Start/Resume ran
+past 90s with no clear Stop). One flow state read every
+second by Before connecting / dashboard / Phone status /
+Bank button; duplicate wireless rows merged, Turn on =
+explicit Resume with visible status. Single-flight flow,
+clear Stop button, hard 90s deadline incl. background
+proof/fallback/retry, cancel settles before Resume.
+Launch diagnostics capture exit code + ps + stderr log,
+one plain + one fallback, no duplicate retries.
+Thermal: current thermal status applied at car start,
+wake lock re-acquired after 4h expiry, thermal/battery
+counters in diagnostics. No encode quality change.
+Emulator verifies UI/logic; Samsung Bank/Resume/heat is
+phone/car proof.
+
 ## 0.42.0.208-research — 2026-12-28
 
 Android Auto media = approved prototype style (split / focus /

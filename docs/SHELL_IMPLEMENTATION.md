@@ -313,3 +313,35 @@ from emulator/CI.
 - A/V sync, Mirror UnionShare, blue overlay/touch first-entry,
   screen-off mini-app wake, music-pill layout — see memory/topic
   files; Preview passing never proves car mode.
+
+## 208 log + 209 reactive/Stop/thermal (2026-12-28 night)
+
+208 report 22:09 PNH: Bank Stop worked (wireless OFF at end),
+screen stale — Before connecting setup list did not include
+bank/wireless/shell in its remember keys, Turn on called
+onCarConnected which silently refuses under bank intent,
+duplicate status copies disagreed, cancel re-enabled Resume
+while startInner proof/fallback kept running, flows overlapped
+and ran past 90s, no clear Stop button. Shell launch pids
+echoed, no start line, ps empty, binder timeout.
+
+209: one flow state (beginFlow single-flight, flowBusy/
+flowCancelling/elapsed/deadline) read on a 1s tick by Before
+connecting, dashboard, Phone status, Bank button; duplicate
+wireless rows merged, Turn on = explicit Resume, visible tap
+status; clear Stop button; hard 90s watchdog + deadline checks
+in wait/probe/attempt/startInner proof/fallback (1s cancel
+checks), cancel settles (starting ends) before Resume;
+launch exit code captured to aionlink-shell.exit, proof/dump
+include ps+exit+log, one plain + one fallback, no duplicates.
+
+Thermal (owner: phone hot minutes into car mini-app): audit —
+encode already thermal-steps bitrate (MODERATE 70%, SEVERE
+50% + half frames unless owner override), parked mini-app
+already 1x1 off-screen, keep-awake poll 4s/1s, dashboard
+blur layers static, media/speed polls 1s. Low-risk 209 only:
+apply current thermal status at car start (listener waited
+for change), mini-app wake lock re-acquire after 4h expiry,
+thermalStatus/battery/temp/flow counters in diagnostics.
+No fps/res/bitrate quality change without evidence; next
+step is A/B batterystats with these counters in the log.

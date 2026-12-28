@@ -113,6 +113,17 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.classifyWifi(true, true, true, false) == ShellService.WifiState.CONNECTED)
         assertTrue(ShellService.classifyWifi(true, false, true, false) == ShellService.WifiState.P2P_ACTIVE)
         android.util.Log.i("AionLink207", "wlan+p2p connected ok")
+        // 209 single-flight + Stop settle + thermal counters
+        val gen209 = ShellService.beginFlow("Emulator209")
+        assertTrue(gen209 != null && ShellService.flowBusy)
+        assertTrue(ShellService.beginFlow("dup209") == null)
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Emulator209"))
+        ShellService.stopFlow()
+        Thread.sleep(600)
+        assertTrue("209 cancel settled busy=${ShellService.flowBusy}", !ShellService.flowBusy)
+        assertTrue(ShellService.thermalDetail(ctx201).contains("thermalStatus="))
+        assertTrue(ShellService.dumpCommand().contains("aionlink-shell.exit"))
+        android.util.Log.i("AionLink209", "flow stop thermal ok " + ShellService.thermalDetail(ctx201))
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

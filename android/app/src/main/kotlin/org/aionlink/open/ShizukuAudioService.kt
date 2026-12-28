@@ -539,7 +539,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     private fun startKeepAwake(displayId: Int) {
         try {
-            if (miniWakeLock == null) {
+            // 209: re-acquire if 4h timeout expired while display
+            // lives (reuse path never re-acquired before).
+            if (miniWakeLock == null || miniWakeLock?.isHeld != true) {
                 miniWakeLock = context?.getSystemService(PowerManager::class.java)
                     ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
                     ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
@@ -553,6 +555,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             var powerRequestDisabled = false
             var requestedAt = 0L
             while (keepAwake && gen == keepGen && miniDisplay != null) {
+                if (miniWakeLock?.isHeld != true) try {
+                    miniWakeLock = context?.getSystemService(PowerManager::class.java)
+                        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
+                        ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
+                } catch (_: Exception) {} // 209 expiry re-acquire in loop
                 val interactive = try {
                     context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 } catch (_: Exception) { true }

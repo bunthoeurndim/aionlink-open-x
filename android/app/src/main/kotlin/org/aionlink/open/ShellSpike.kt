@@ -239,6 +239,7 @@ object ShellSpike {
         Thread {
             var doneOk = false; var doneOut = ""
             if (!lockAdb("exec")) { activeExecs.decrementAndGet(); onDone(false, ""); return@Thread }
+            if (ShellService.flowCancelling) { adbLock.unlock(); activeExecs.decrementAndGet(); onDone(false, "cancelled209"); return@Thread }
             try {
                 for (attempt in 1..2) {
                     try {
@@ -268,6 +269,7 @@ object ShellSpike {
             var msg = ""; var last: Exception? = null
             for (attempt in 1..2) {
                 try {
+                    if (ShellService.flowCancelling) throw IllegalStateException("cancelled209")
                     Thread.sleep(if (attempt == 1) 1000 else 2000)
                     if (!lockAdb("probe")) throw IllegalStateException("ADB busy")
                     try {

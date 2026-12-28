@@ -1592,7 +1592,12 @@ class MainActivity : ComponentActivity() {
     val linkPermissions = remember { (model.discovery.requiredPermissions() + model.network.requiredPermissions()).distinct().toTypedArray() }
     val linkPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
     val wifiOn by model.wifiOn.collectAsStateWithLifecycle()
-    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
+    // 209: one reactive shell state — 1s tick re-reads shell/
+    // wireless/Bank/flow everywhere (Before connecting, dashboard,
+    // Phone status, Bank button). 208 stale until kill/reopen.
+    var shellTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); shellTick++ } } // 209 2s, thermal
+    val setup = remember(resumeTick, shellTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
         buildList {
             // Build 71, issue 3: Wi-Fi state on the connection screen —
             // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
@@ -1612,15 +1617,25 @@ class MainActivity : ComponentActivity() {
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             // Build 154: live pending checklist like Preview — every blocker
             // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Wireless debugging ON (shell survival)", if (ShellService.isRunning()) "ON kept — wireless OFF kills shell (199), survival test in Advanced"
-                    else "ON needed to start shell; ABA may block while ON",
-                ShellService.isRunning() || !BankMode.isOn(context), "Turn on") {
-                BankMode.onCarConnected(context, ShellService.isRunning()); resumeTick++ })
-            add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "ON kept while shell running (200)"
-                    else "Developer options → Wireless debugging ON to start shell · " + ShellService.diagnoseDetail(context),
-                ShellService.isRunning() || ShellService.setupProblem(context) == null, "Open Developer options") {
-                try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            // 209: ONE wireless row. Turn on = explicit Resume when
+            // Bank intent ON (208 onCarConnected silently refused).
+            add(SetupItem("Wireless debugging",
+                when {
+                    ShellService.flowBusy -> "${ShellService.flowLabel} working ${ShellService.flowElapsedSec()}s/90s — Stop in Advanced Shell dashboard"
+                    BankMode.bankIntent(context) -> "Bank ON, wireless OFF, ABA-safe — tap Resume (wireless ON + restart shell)"
+                    ShellService.isRunning() -> "ON kept while shell running (wireless OFF kills shell)"
+                    BankMode.wirelessOn(context) -> "ON — ready to start shell"
+                    else -> "OFF — tap Turn on, or Developer options \u2192 Wireless debugging ON"
+                } + " \u00b7 " + ShellService.dashboardStatus(context),
+                BankMode.wirelessOn(context) && !BankMode.bankIntent(context),
+                if (BankMode.bankIntent(context)) "Resume" else "Turn on") {
+                if (ShellService.isRunning() && !BankMode.bankIntent(context)) { model.event("Wireless already ON, shell RUNNING (209)"); resumeTick++ }
+                else {
+                    model.event("Resume: turning wireless ON + starting shell\u2026 (209)")
+                    ShellService.startOrResume(context,
+                        onStep = { st -> model.event(st) },
+                        onResult = { msg -> model.event(msg); resumeTick++ })
+                }
             })
             val shellBlocker = ShellService.blocker(context)
             add(SetupItem("Shell ON (only check that matters)",
@@ -1853,7 +1868,7 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Phone status: shell ${if (shizukuStatus == ShizukuStatus.READY) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
+            Text("Phone status (209 live): " + ShellService.dashboardStatus(context) + " · tick $shellTick")
             // 204: shell dashboard — status + one-click Start/Resume,
             // Bank Stop, Upload diagnostics.
             var dashStatus by remember { mutableStateOf("") }
@@ -1864,7 +1879,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shell dashboard (208)", style = MaterialTheme.typography.titleMedium)
+                    Text("Shell dashboard (209)", style = MaterialTheme.typography.titleMedium)
                     Text(ShellService.dashboardStatus(context))
                     Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
                     Button(onClick = {
@@ -1873,9 +1888,19 @@ class MainActivity : ComponentActivity() {
                             onStep = { st -> dashStatus = st; model.event(st) },
                             onResult = { msg -> dashBusy = false; dashStatus = msg; model.event(msg)
                                 shizukuStatus = ShizukuAudio.status(context) })
-                    }, enabled = !dashBusy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (dashBusy) "Working\u2026 ${dashSecs}s / ~90s max (Bank Stop cancels)" else "Start / Resume shell (one click, auto, ~90s max)")
+                    }, enabled = !ShellService.flowBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(when {
+                            ShellService.flowCancelling -> "Stopping\u2026 wait, then Resume again"
+                            ShellService.flowBusy -> "Working\u2026 ${ShellService.flowElapsedSec()}s / 90s hard limit"
+                            else -> "Start / Resume shell (one click, auto, 90s hard limit)" })
                     }
+                    // 209: clear Stop for Start/Resume (owner could
+                    // not find stop, flow ran past 90s).
+                    if (ShellService.flowBusy) OutlinedButton(onClick = {
+                        ShellService.stopFlow(); dashBusy = false
+                        dashStatus = "Stop tapped (209): Start/Resume cancelling, wireless unchanged. Wait for Stopping to clear, then Resume."
+                        model.event(dashStatus)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Stop Start / Resume (${ShellService.flowElapsedSec()}s / 90s)") }
                     OutlinedButton(onClick = {
                         ShellService.cancelFlow("Bank Stop tap (207: cancels Start/Resume incl. Wi-Fi wait)"); dashBusy = false
                         if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
@@ -1963,9 +1988,9 @@ class MainActivity : ComponentActivity() {
             }
             // Build 152: re-read on resume — auto Bank mode can flip while
             // the app is backgrounded and the label used to stay stale.
-            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.bankIntent(context) || BankMode.isOn(context)) }
+            var bankMode by remember(resumeTick, shellTick) { mutableStateOf(BankMode.bankIntent(context) || BankMode.isOn(context)) } // 209 live
             var resumeStatus by remember { mutableStateOf("") }
-            var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
+            var bankManual by remember(resumeTick, shellTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
                 if (bankMode) {
                     resumeStatus = "Resume: checking Wi-Fi + grant…"; model.event(resumeStatus)

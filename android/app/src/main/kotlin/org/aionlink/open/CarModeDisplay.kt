@@ -84,10 +84,9 @@ class CarModeDisplay(
             encoder.start()
             running = true
             Thread({ drain(encoder) }, "AionLink-car-h264").apply { isDaemon = true; start() }
-            watchThermal()
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
-            if (externalContent) { relay = SurfaceRelay(input, width, height); return }
+            if (externalContent) { relay = SurfaceRelay(input, width, height); watchThermal(); return } // 209 relay first
             val virtual = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                 "AionLink-car", width, height, DENSITY, input,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
@@ -101,6 +100,7 @@ class CarModeDisplay(
                 }
                 override fun onStop() { dashboard?.release(); super.onStop() }
             }.also { it.show() }
+            watchThermal() // 209 after relay/presentation
             // External content: a black placeholder window makes AionLink present on the display while the other
             // app's activity is opened; it is removed afterwards because presentation windows sit above activities.
             else Presentation(context, virtual.display).apply {
@@ -212,6 +212,9 @@ class CarModeDisplay(
         val listener = PowerManager.OnThermalStatusChangedListener { status -> applyThermal(status) }
         thermalListener = listener
         power.addThermalStatusListener(context.mainExecutor, listener)
+        // 209: apply CURRENT thermal status at start (owner hot
+        // minutes into mini-app; listener alone waits for change).
+        try { applyThermal(power.currentThermalStatus) } catch (_: Exception) {}
     }
 
     private fun applyThermal(status: Int) {
@@ -221,10 +224,10 @@ class CarModeDisplay(
             else -> 0
         }
         if (step == thermalStep || !running) return
-        thermalStep = step
         val target = when (step) { 2 -> bitrate / 2; 1 -> bitrate * 7 / 10; else -> bitrate }
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target) }) }
         catch (_: IllegalStateException) { return }
+        thermalStep = step // 209 latch only after success
         val halfFrames = step == 2 && !keepFullFpsWhenHot
         relay?.frameDivisor = if (halfFrames) 2 else 1
         onNote("Thermal: state $status; video ${target / 1000} kbps" + if (halfFrames && relay != null) ", half frames" else "")
