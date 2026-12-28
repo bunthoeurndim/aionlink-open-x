@@ -259,17 +259,21 @@ class EmulatorScreenshotTest {
             val ctl = js(scenario, "['pillShuffle','pillLike','pillPrev','pillPlay','pillNext','pillRepeat'].map(function(id){var e=document.getElementById(id);var r=e.getBoundingClientRect();return id+':'+Math.round(r.width)+'x'+Math.round(r.height)+':'+(r.right<=innerWidth+2)}).join(',')")
             assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))
             val w0 = width(scenario)
-            js(scenario, "document.getElementById('pillTitle').click();'clicked'")
-            // 209: no screenshot mid-animation — UiDevice capture can
-            // stall WebView frames for the whole 650ms. Let the in-page
-            // timer samples record the real mid widths first.
-            Thread.sleep(1300); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
+            // 209: test-mode longer duration (2000ms) — emulator first
+            // timer tick can land ~559ms in, already ~93% through the
+            // phone's 650ms, so no real mid width exists to sample.
+            // Same real interpolation, stretched; phone stays 650ms.
+            js(scenario, "window.__aaTestAnimMs=2000;document.getElementById('pillTitle').click();'clicked'")
+            // No screenshot mid-animation — UiDevice capture can stall
+            // WebView frames. Let in-page timer samples record first.
+            Thread.sleep(2700); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
             assertRightEdges(scenario, "focus-landscape", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
             // In-page timer samples: bridge/screenshot latency cannot miss mid.
             val samples = js(scenario, "(window.__aaSamples||[]).join(',')").trim('"')
             val widths = samples.split(",").mapNotNull { it.substringAfter(":").toDoubleOrNull() }
             val wMid = widths.firstOrNull { it > w0 + 5 && it < wEnd - 5 } ?: -1.0
             assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd samples=$samples", wEnd > w0 + 40 && wMid > 0)
+            js(scenario, "window.__aaTestAnimMs=0;'phone-speed'")
             // Tap again -> full Media page
             js(scenario, "document.getElementById('pillTitle').click();'clicked'"); Thread.sleep(900)
             val full = js(scenario, "(function(){var s=document.getElementById('mediaScreen');var side=document.querySelector('#mediaScreen .media-side');var r=side?side.getBoundingClientRect():null;return (!s.hidden)+':sideRight='+(r?Math.round(r.right):-1)+':vw='+innerWidth})()")

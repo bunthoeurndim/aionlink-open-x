@@ -4552,6 +4552,12 @@ body.aa-theme #msLike{display:flex}
     /* rAF width proof: sampled in-page every frame, so emulator/test
        bridge latency cannot miss the mid-animation width. */
     window.__aaSamples=[]; var t0=performance.now();
+    /* 209: test-mode longer duration only (emulator first timer tick
+       can land ~559ms into 650ms, already ~93% eased, no mid sample).
+       Phone visual unchanged: default stays 650ms; the emulator test
+       sets __aaTestAnimMs so the same real interpolation is sampled. */
+    var dur=(window.__aaTestAnimMs>650)?window.__aaTestAnimMs:650;
+    window.__aaAnimDur=dur;
     /* 209: sample on a timer, not only rAF — emulator WebView can
        throttle/drop rAF frames for the whole 650ms (samples jumped
        246->383, no mid) while timers still fire. Record the actual
@@ -4578,7 +4584,7 @@ body.aa-theme #msLike{display:flex}
     pill.style.setProperty('transition','none','important');
     pill.style.setProperty(prop,from+'px','important');
     window.__aaAnimTimer=setInterval(function(){
-      var p=Math.min(1,(performance.now()-t0)/650);
+      var p=Math.min(1,(performance.now()-t0)/dur);
       /* 209: easeInOutCubic, not easeOutQuint — first emulator tick
          can land ~380ms in, where easeOutQuint is already ~99% done
          (no visible mid); easeInOut is ~72% there, mid is visible
@@ -4619,9 +4625,9 @@ body.aa-theme #msLike{display:flex}
          starved the pill animation (no mid frames). Throttle map
          refit to ~90ms + final pass; pill animates every frame. */
       (function step(){ var now=performance.now();
-        if(now-lastFit>=90||now-t0>=650){ lastFit=now;
+        if(now-lastFit>=90||now-t0>=(window.__aaAnimDur||650)){ lastFit=now;
           if(homeMapMode==='google') refreshHomeMini(); else fit(); aaUpdateMapButton(); }
-        if(now-t0<680) requestAnimationFrame(step); })();
+        if(now-t0<(window.__aaAnimDur||650)+30) requestAnimationFrame(step); })();
     }
   }
   window.__aaFocusMap=function(){ if(homeTheme==='auto')aaSetFocus('map'); };
