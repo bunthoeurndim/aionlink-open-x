@@ -260,10 +260,12 @@ class EmulatorScreenshotTest {
             assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))
             val w0 = width(scenario)
             js(scenario, "document.getElementById('pillTitle').click();'clicked'")
-            Thread.sleep(300); shotFast("aa-anim-media-mid-landscape")
-            Thread.sleep(900); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
+            // 209: no screenshot mid-animation — UiDevice capture can
+            // stall WebView frames for the whole 650ms. Let the in-page
+            // timer samples record the real mid widths first.
+            Thread.sleep(1300); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
             assertRightEdges(scenario, "focus-landscape", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
-            // In-page rAF samples: bridge/screenshot latency cannot miss mid.
+            // In-page timer samples: bridge/screenshot latency cannot miss mid.
             val samples = js(scenario, "(window.__aaSamples||[]).join(',')").trim('"')
             val widths = samples.split(",").mapNotNull { it.substringAfter(":").toDoubleOrNull() }
             val wMid = widths.firstOrNull { it > w0 + 5 && it < wEnd - 5 } ?: -1.0
