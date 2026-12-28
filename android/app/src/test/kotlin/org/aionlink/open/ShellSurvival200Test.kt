@@ -27,4 +27,14 @@ class ShellSurvival200Test {
   assertTrue(main.contains("shell will stop (200)"))
   assertFalse(main.contains("shell keeps running, bank apps can open"))
  }
+ @Test fun persisted201() {
+  assertEquals("Shell survival results (201): plain=FAIL(died) setsid-sleep=PASS",
+   ShellService.survivalSummary(listOf("plain=FAIL(died)","setsid-sleep=PASS")))
+  val svc=File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
+  assertTrue(svc.contains("saveSurvival(context, survivalSummary(results)"))
+  assertTrue(svc.contains(".commit()"))
+  val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
+  assertTrue(main.contains("survivalPersisted(getApplication())"))
+  assertTrue(main.contains("survivalPersisted(context)"))
+ }
 }

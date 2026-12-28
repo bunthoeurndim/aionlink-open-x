@@ -80,6 +80,11 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.survivalCommand("setsid-sleep","/data/app/base.apk","org.aionlink.open.lab").contains("setsid app_process"))
         assertTrue(ShellService.survivalCommand("setsid-protect","/data/app/base.apk","org.aionlink.open.lab").contains(" protect "))
         android.util.Log.i("AionLink200", "survival variants ok")
+        // 201 persisted survival results shape only; Samsung phone proof
+        val ctx201 = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        ShellService.saveSurvival(ctx201, ShellService.survivalSummary(listOf("plain=FAIL(died)")))
+        assertTrue(ShellService.survivalPersisted(ctx201).contains("plain=FAIL(died)"))
+        android.util.Log.i("AionLink201", "survival persisted ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

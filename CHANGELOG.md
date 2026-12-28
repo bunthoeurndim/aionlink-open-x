@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.201-research — 2026-12-28
+
+Survival results persisted: 200 diagnostics lost PASS/FAIL
+(in-memory shell log capped 30 lines, duplicate binder lines
+evicted them; Wi-Fi lost mid-test). Each variant result now
+saved immediately, diagnostics shows Shell survival results
+(201) with saved time, Advanced shows last result on open,
+incomplete test still recorded. Wireless kept ON unchanged.
+Emulator verifies summary/persistence shape only; Samsung
+survival remains phone proof.
+
 ## 0.42.0.200-research — 2026-12-28
 
 Keep wireless ON for now (owner decision): 199 connected once

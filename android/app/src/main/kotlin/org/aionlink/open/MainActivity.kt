@@ -1116,6 +1116,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
         appendLine("Shell diagnose: ${ShellService.diagnoseDetail(getApplication())}")
         appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
+        appendLine(ShellService.survivalPersisted(getApplication()))
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
@@ -1972,7 +1973,7 @@ class MainActivity : ComponentActivity() {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
-            var survivalStatus by remember { mutableStateOf("Shell survival test: not run (takes ~2 min, wireless toggles)") }
+            var survivalStatus by remember { mutableStateOf(ShellService.survivalPersisted(context) + " — tap to run again (~2 min, wireless toggles)") }
             OutlinedButton(onClick = {
                 survivalStatus = "Shell survival test running… plain / setsid / nohup / protect, wireless OFF each, please wait"
                 model.event(survivalStatus)
