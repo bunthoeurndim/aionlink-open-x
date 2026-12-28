@@ -70,6 +70,11 @@ class EmulatorScreenshotTest {
         assertTrue(c, c.indexOf("ShellServiceMain", 30) == -1)
         android.util.Log.i("AionLink195", "plain launch cmd ok: $c")
     }
+    @Test fun shellDump196() {
+        val c = ShellService.dumpCommand()
+        assertTrue(c, c.contains("ps -A") && c.contains("aionlink-shell.log"))
+        android.util.Log.i("AionLink196", "dump cmd ok: $c")
+    }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
 

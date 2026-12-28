@@ -374,6 +374,9 @@ object ShellService {
      * stderr/stdout to launch log, echo pid. Class name built from
      * parts so no literal target string sits in the shell cmdline. */
     const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
+    /** 196: timeout evidence — process alive? launch log tail? */
+    fun dumpCommand(): String =
+        "echo ---ps---; ps -A | grep -i shellservice; echo ---log---; tail -40 $SHELL_LOG"
     fun plainShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
         "CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg " +
@@ -450,6 +453,10 @@ object ShellService {
                     } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
                 }
             }
+            if (!isRunning()) {
+                val dump = ShellSpike.execSync(context, dumpCommand())
+                log("Shell launch dump: ${dump?.take(3000) ?: "execSync null"}")
+            }
             val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
             status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
@@ -489,7 +496,9 @@ object ShellService {
 
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
+        val binder = intent.getBundleExtra("bundle")?.getBinder("binder")
+        ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} binder=${binder != null}")
+        if (binder == null) return
         ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
         val app = context.applicationContext
         try { binder.linkToDeath({
@@ -521,7 +530,7 @@ object ShellServiceMain {
             val binder: IBinder = ShizukuAudioService(systemContext)
             val bundle = Bundle().apply { putBinder("binder", binder) }
             val intent = Intent(ShellService.ACTION_BINDER)
-                .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
+                .setPackage(pkg) // 196: explicit component bypassed dynamic receiver; package broadcast reaches both
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             println("ShellServiceMain binder created, sending broadcast to $pkg"); System.out.flush()

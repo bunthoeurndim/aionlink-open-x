@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.196-research — 2026-12-28
+
+Binder broadcast now package-targeted, not explicit-component:
+explicit component bypassed the dynamic receiver, so if the
+manifest receiver was blocked the binder never arrived (195:
+plain pid started, binder timeout). Receiver logs every
+broadcast; on timeout diagnostics dump shell process + launch
+log tail. Emulator verifies command/dump shape only; Samsung
+binder arrival is phone proof.
+
 ## 0.42.0.195-research — 2026-12-28
 
 Plain shell launch first: nohup/setsid wrapper echoed detached and
