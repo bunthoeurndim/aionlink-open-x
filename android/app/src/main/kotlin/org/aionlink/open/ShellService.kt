@@ -390,7 +390,19 @@ object ShellService {
     const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
     /** 196: timeout evidence — process alive? launch log tail? */
     fun dumpCommand(): String =
-        "echo ---ps---; ps -A | grep -i shellservice; echo ---log---; tail -40 $SHELL_LOG"
+        "echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---log---; tail -40 $SHELL_LOG"
+    /** 199: fresh launch log per launch (truncate+timestamp) so
+     * stale lines can never masquerade as fresh evidence again
+     * (197/198 dumps were byte-identical old log). */
+    fun launchLogResetCommand(): String =
+        "echo \"=== launch \$(date) ===\" > $SHELL_LOG"
+    /** 199 fallback variant if plain launch shows no start line
+     * in fresh log within ~4s: sh -c exec form. */
+    fun fallbackShellCommand(sourceDir: String, pkg: String): String =
+        "C=org.aionlink.open.ShellService; C=\${C}Main; " +
+        "sh -c \"CLASSPATH=$sourceDir exec app_process /system/bin \$C $pkg\" " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!"
+    fun proofCommand(): String = "tail -40 $SHELL_LOG"
     fun plainShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
         "CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg " +
@@ -412,8 +424,14 @@ object ShellService {
      * or still-launching shell when ping was transiently false.
      * A stale process only broadcasts in its first 10s; binder
      * dedupe keeps the first healthy binder, so no kill needed. */
+    /** 199: plain launch primary again. Deep check vs official
+     * docs: 197/198 setsid launches added ZERO lines to launch
+     * log — process never reached main; setsid wrapper dies
+     * silently on this Samsung (known since 195, reintroduced
+     * 197). Wireless-off survival solved separately AFTER
+     * binder works. Provider direct-pull (198) kept. */
     fun freshShellCommand(sourceDir: String, pkg: String): String =
-        detachedShellCommand(sourceDir, pkg)
+        plainShellCommand(sourceDir, pkg)
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -466,31 +484,45 @@ object ShellService {
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
         pinnedPort(context)
-        log("Shell start detached launch (197 setsid-or-plain, log=$SHELL_LOG, no pin-arm, no pkill)")
-        // 197: ONE launch. Retry only if the exec itself failed
-        // (adbd not discovered yet); a pid echo means a process is
-        // launching — relaunching created duplicate shell
-        // processes whose deaths killed the healthy binder.
-        val launched = java.util.concurrent.atomic.AtomicBoolean(false)
-        fun launch() {
-            ShellSpike.exec(context, cmd) { ok, out ->
-                if (ok && (out.contains("setsid:") || out.contains("plain:"))) launched.set(true)
-                log("Shell launch exec ok=$ok launched=${launched.get()} out=${out.take(120)}")
+        log("Shell start plain launch (199 plain primary, fresh log, proof check, no setsid, no pin-arm, no pkill) cmd=$cmd")
+        // 199: pid echo is NOT proof (setsid echoed pid, process
+        // never ran). Proof = fresh start line in truncated log
+        // or binder. No proof in ~4s -> one fallback variant.
+        val pidEchoed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val proof = java.util.concurrent.atomic.AtomicBoolean(false)
+        val fellBack = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun launch(c: String, tag: String) {
+            ShellSpike.exec(context, c) { ok, out ->
+                if (ok && (out.contains("plain:") || out.contains("fallback:"))) pidEchoed.set(true)
+                log("Shell launch exec tag=$tag ok=$ok pidEchoed=${pidEchoed.get()} out=${out.take(120)}")
             }
         }
-        launch()
+        ShellSpike.exec(context, launchLogResetCommand()) { ok, _ ->
+            log("Shell launch log reset ok=$ok (199 fresh log)")
+            launch(cmd, "plain")
+        }
         Thread {
             for (i in 1..25) {
-                if (service != null) break
+                if (service != null) { proof.set(true); break }
                 Thread.sleep(2000)
-                if (service == null && !launched.get() && i % 5 == 0 && !ShellSpike.isExecRunning()) {
+                if (service == null && i == 2 && !proof.get()) {
+                    val tail = ShellSpike.execSync(context, proofCommand())
+                    if (tail != null && tail.contains("ShellServiceMain start")) {
+                        proof.set(true); log("Shell launch proof: fresh start line in log (199)")
+                    } else {
+                        log("Shell launch NO proof in fresh log after ~4s tail=${tail?.takeLast(300)} — fallback variant (199)")
+                        if (fellBack.compareAndSet(false, true) && !ShellSpike.isExecRunning())
+                            launch(fallbackShellCommand(context.applicationInfo.sourceDir, context.packageName), "fallback")
+                    }
+                }
+                if (service == null && !pidEchoed.get() && i % 5 == 0 && !ShellSpike.isExecRunning()) {
                     log("Shell launch retry: previous exec never launched a process")
-                    launch()
+                    launch(cmd, "plain-retry")
                 }
             }
             if (!isRunning()) {
                 val dump = ShellSpike.execSync(context, dumpCommand())
-                log("Shell launch dump: ${dump?.take(3000) ?: "execSync null"}")
+                log("Shell launch dump: ${dump?.takeLast(3000) ?: "execSync null"}")
             }
             val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"

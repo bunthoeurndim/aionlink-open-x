@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.199-research — 2026-12-28
+
+Plain launch primary again (deep check vs official docs:
+197/198 setsid launches added zero lines to launch log —
+process never reached main; old log lines misread as fresh).
+Launch log truncated+timestamped per launch, proof check:
+fresh start line within ~4s or one fallback variant launch;
+pid echo alone no longer counts as launched. Diagnostics dump
+takeLast (newest lines kept), ps grep app_process too, exact
+launch command logged. Provider direct-pull (198) kept, will
+finally be exercised. Emulator verifies command/logic only;
+Samsung proof: Start shell progress -> RUNNING -> Preview.
+
 ## 0.42.0.198-research — 2026-12-28
 
 Binder direct-pull fallback (197: shell sent binder broadcast

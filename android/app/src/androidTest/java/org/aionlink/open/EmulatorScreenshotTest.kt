@@ -66,13 +66,16 @@ class EmulatorScreenshotTest {
         // 197: detached setsid-or-plain, no pkill. Emulator verifies
         // command shape only; Samsung wireless-off survival = phone.
         val c = ShellService.freshShellCommand("/data/app/base.apk", "org.aionlink.open.lab")
-        assertTrue(c, c.contains("setsid") && c.contains("echo plain:"))
+        assertTrue(c, !c.contains("setsid") && c.contains("echo plain:")) // 199 plain primary
         assertTrue(c, !c.contains("pkill"))
         assertTrue(c, c.contains("app_process /system/bin"))
         assertTrue(c, c.contains("aionlink-shell.log"))
         assertTrue(c, c.indexOf("ShellServiceMain") == -1)
         assertTrue(ShellService.shouldAutoRestart(2) && !ShellService.shouldAutoRestart(3))
-        android.util.Log.i("AionLink197", "detached launch cmd ok: $c")
+        android.util.Log.i("AionLink199", "plain launch cmd ok: $c")
+        assertTrue(ShellService.launchLogResetCommand().contains("> /data/local/tmp/aionlink-shell.log"))
+        assertTrue(ShellService.fallbackShellCommand("/data/app/base.apk","org.aionlink.open.lab").contains("echo fallback:"))
+        assertTrue(ShellService.dumpCommand().contains("app_process"))
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()
