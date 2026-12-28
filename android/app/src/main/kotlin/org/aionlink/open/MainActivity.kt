@@ -1880,7 +1880,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shell dashboard (210)", style = MaterialTheme.typography.titleMedium)
+                    Text("Shell dashboard (211)", style = MaterialTheme.typography.titleMedium)
                     Text(ShellService.dashboardStatus(context))
                     Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
                     Button(onClick = {
@@ -1926,7 +1926,7 @@ class MainActivity : ComponentActivity() {
             val perfSample = PerfMonitor.sample(context)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Performance monitor (210): ${PerfMonitor.status(perfSample)}", style = MaterialTheme.typography.titleMedium)
+                    Text("Performance monitor (211): ${PerfMonitor.status(perfSample)}", style = MaterialTheme.typography.titleMedium)
                     Text(PerfMonitor.snapshot(context))
                 }
             }

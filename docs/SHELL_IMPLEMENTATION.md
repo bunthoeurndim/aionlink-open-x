@@ -382,3 +382,7 @@ alive/restarts/hold age, mini-app/car fps+bitrate+encode ms
 (CarModeDisplay drain), relay frame drops, CPU /proc/self,
 PSS memory, temp/thermal/battery, drain/10min, 10s history
 ring in diagnostics + Advanced card. Read-only.
+
+
+## 211 detach
+210 log: Wi-Fi disconnect closed hold, shell died 8m54s. 211: plain launch reaches main, ShellServiceMain daemonize arg forks, setsid, forks again, stdio to launch log, protectSelf. Stream closes 2s. Fallback hold only if daemon no binder. Survival test variants + svc wifi disable/enable via binder execShell. Proof: Start, Wi-Fi off 2min, Preview/mini-app, Upload diagnostics detach211 lines.

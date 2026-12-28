@@ -614,7 +614,7 @@ object ShellService {
     fun proofCommand(): String = "tail -40 $SHELL_LOG; echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---exit---; cat /data/local/tmp/aionlink-shell.exit 2>/dev/null"
     fun plainShellCommand(sourceDir: String, pkg: String): String =
         "C=org.aionlink.open.ShellService; C=\${C}Main; " +
-        "(CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg; echo exit:\$? >/data/local/tmp/aionlink-shell.exit) " +
+        "(CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg daemonize; echo exit:\$? >/data/local/tmp/aionlink-shell.exit) " +
         ">>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!"
     /** 197: truly detached launch. Plain `&` child stayed in the
      * adbd session: wireless OFF killed it (196 diag RUNNING ->
@@ -644,7 +644,7 @@ object ShellService {
         // loop in the launch session, renewed every 10s, never
         // expires while wireless ON). 209 log: shell died every
         // ~20s exactly when sleep-15 ended and stream closed.
-        plainShellCommand(sourceDir, pkg) + "; echo holding-stream-continuous; while true; do echo hold-heartbeat; sleep 10; done"
+        plainShellCommand(sourceDir, pkg) + "; echo detach211-stream-closes; sleep 2; echo detach211-stream-closed"
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -768,14 +768,17 @@ object ShellService {
     fun survivalCommand(variant: String, sourceDir: String, pkg: String): String {
         val base = "C=org.aionlink.open.ShellService; C=${'$'}{C}Main; "
         return when (variant) {
-            "plain" -> plainShellCommand(sourceDir, pkg)
+            "daemonize211" -> plainShellCommand(sourceDir, pkg) + "; sleep 2"
+            "double-fork" -> base + "((CLASSPATH=$sourceDir app_process /system/bin \"${'$'}C\" $pkg daemonize >>$SHELL_LOG 2>&1 < /dev/null &) &); echo doublefork; sleep 2"
+            "setsid-redirect" -> base + "setsid sh -c \"CLASSPATH=$sourceDir exec app_process /system/bin ${'$'}C $pkg daemonize\" >>$SHELL_LOG 2>&1 < /dev/null & echo setsid:\$!; sleep 2"
+            "plain-hold" -> plainShellCommand(sourceDir, pkg) + "; echo holding-stream-continuous; sleep 20"
             "setsid-sleep" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo setsid:${'$'}!; sleep 2"
             "nohup-sleep" -> base + "CLASSPATH=$sourceDir nohup app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo nohup:${'$'}!; sleep 2"
             "setsid-protect" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg protect </dev/null >>$SHELL_LOG 2>&1 & echo protect:${'$'}!; sleep 2"
             else -> plainShellCommand(sourceDir, pkg)
         }
     }
-    val survivalVariants = listOf("plain", "setsid-sleep", "nohup-sleep", "setsid-protect")
+    val survivalVariants = listOf("daemonize211", "double-fork", "setsid-redirect", "plain-hold")
     @Volatile var survivalRunning = false
     /** 201: survival results persisted. 200 diag lost PASS/FAIL:
      * in-memory log capped 30 lines, duplicate binder lines evicted
@@ -830,15 +833,15 @@ object ShellService {
                         saveSurvival(context, survivalSummary(results) + " (incomplete, last=$variant no binder)")
                         continue
                     }
-                    log("Shell survival [$variant] binder OK, turning wireless OFF")
-                    saveSurvival(context, survivalSummary(results) + " running=$variant binder-ok wireless-off")
-                    BankMode.set(context, true, shellRunning = true)
-                    Thread.sleep(10000)
+                    log("Shell survival [$variant] binder OK, wifi OFF via shell exec (211)")
+                    saveSurvival(context, survivalSummary(results) + " running=$variant binder-ok wifi-off")
+                    try{ service?.execShell("svc wifi disable") }catch(e:Exception){ log("wifi disable exec FAILED $e") }
+                    Thread.sleep(15000)
                     val alive = isRunning()
-                    log("Shell survival [$variant] ${if (alive) "PASS" else "FAIL"} binderAliveAfterWirelessOff10s=$alive")
+                    log("Shell survival [$variant] ${if (alive) "PASS" else "FAIL"} binderAliveAfterWifiOff15s=$alive")
                     results += "$variant=${if (alive) "PASS" else "FAIL(died)"}"
                     saveSurvival(context, survivalSummary(results) + " (incomplete)")
-                    BankMode.set(context, false, shellRunning = alive)
+                    try{ service?.execShell("svc wifi enable") }catch(e:Exception){ log("wifi enable exec FAILED $e") }; Thread.sleep(4000); BankMode.set(context, false, shellRunning = alive)
                     Thread.sleep(3000)
                 }
             } catch (e: Exception) {
@@ -945,6 +948,7 @@ object ShellService {
         ShellService.status = "Shell service: RUNNING (own shell, no Shizuku)"
         ShellService.log("Shell binder received: running shell protected")
         ShellService.log("Shell binder healthy check: running=${ShellService.isRunning()} (no pin-arm, 194)")
+        Thread { Thread.sleep(20_000); ShellService.log("Shell detach211 proof +20s stream-closed binderAlive=${ShellService.isRunning()} aliveSec=${ShellService.shellAliveSec()} wifi=${ShellService.wifiState(app)}") }.apply{isDaemon=true}.start()
     
     }
 }
@@ -1000,10 +1004,42 @@ object ShellServiceMain {
         }
     }
 
+
+    /** 211 self-daemonize: plain launch reaches main (proven),
+     * then fork+setsid+fork escapes adbd session/process-group so
+     * Wi-Fi disconnect / stream close cannot kill shell. Parent
+     * exits, daemon orphaned to init, stdio to launch log. */
+    private fun dlog(m:String){ try{java.io.File(ShellService.SHELL_LOG).appendText("daemonize211 $m pid=${android.os.Process.myPid()}\n")}catch(_:Throwable){} }
+    private fun daemonize211(){
+        try{
+            val os=Class.forName("android.system.Os")
+            fun fork():Int=os.getMethod("fork").invoke(null) as Int
+            var pid=fork(); dlog("fork1 pid=$pid")
+            if(pid>0){ dlog("parent exit child=$pid"); try{os.getMethod("_exit",Int::class.javaPrimitiveType).invoke(null,0)}catch(_:Throwable){}; System.exit(0) }
+            try{ val sid=os.getMethod("setsid").invoke(null); dlog("setsid ok sid=$sid") }catch(t:Throwable){ dlog("setsid FAILED $t") }
+            pid=fork(); dlog("fork2 pid=$pid")
+            if(pid>0){ dlog("parent2 exit child=$pid"); try{os.getMethod("_exit",Int::class.javaPrimitiveType).invoke(null,0)}catch(_:Throwable){}; System.exit(0) }
+            try{ os.getMethod("chdir",String::class.java).invoke(null,"/") }catch(_:Throwable){}
+            try{ val fdCls=Class.forName("java.io.FileDescriptor")
+                val open=os.methods.first{it.name=="open"&&it.parameterCount==3}
+                val flags=Class.forName("android.system.OsConstants")
+                fun c(n:String)=flags.getField(n).getInt(null)
+                val logFd=open.invoke(null,ShellService.SHELL_LOG,c("O_WRONLY") or c("O_CREAT") or c("O_APPEND"),420)
+                val nullFd=open.invoke(null,"/dev/null",c("O_RDONLY"),0)
+                val dup2=os.methods.first{it.name=="dup2"}
+                dup2.invoke(null,nullFd,0); dup2.invoke(null,logFd,1); dup2.invoke(null,logFd,2)
+            }catch(t:Throwable){ dlog("stdio redirect FAILED $t") }
+            dlog("daemon alive ppid-check setsid done")
+            try{java.io.File("/data/local/tmp/aionlink-shell.pid").writeText("${android.os.Process.myPid()}")}catch(_:Throwable){}
+            protectSelf()
+        }catch(t:Throwable){ dlog("FAILED $t — continuing non-daemon") }
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         // 209: log BEFORE Looper, catch Throwable — a death here
         // used to leave zero evidence (pid echoed, ps empty).
         val pkg = args.firstOrNull() ?: "?"
+        if (args.contains("daemonize")) daemonize211()
         println("ShellServiceMain start pid=${android.os.Process.myPid()} args=$pkg protect=${args.contains("protect")}"); System.out.flush()
         try { mainInner(args, pkg) } catch (t: Throwable) {
             System.err.println("ShellServiceMain FATAL pid=${android.os.Process.myPid()}: $t"); t.printStackTrace(); System.err.flush()

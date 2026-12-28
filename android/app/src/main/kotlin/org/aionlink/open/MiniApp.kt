@@ -54,6 +54,7 @@ class MiniAppHost(
 ) : AutoCloseable {
 
     @Volatile private var closed = false
+    init { PerfMonitor.miniAppPkg = pkg }
     private var service: IShizukuAudioService? = null
     private val main = Handler(Looper.getMainLooper())
 

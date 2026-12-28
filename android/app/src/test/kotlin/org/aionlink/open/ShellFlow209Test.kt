@@ -15,12 +15,12 @@ class ShellFlow209Test {
   assertTrue(svc.contains("fun thermalDetail")); assertTrue(svc.contains("thermalStatus="))
   assertFalse(svc.contains("launch(cmd, \"plain-retry\")"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
-  assertTrue(main.contains("Shell dashboard (210)")); assertTrue(main.contains("Stop Start / Resume"))
+  assertTrue(main.contains("Shell dashboard (211)")); assertTrue(main.contains("Stop Start / Resume"))
   assertTrue(main.contains("shellTick")); assertTrue(main.contains("ONE wireless row"))
   assertFalse(main.contains("Wireless debugging ON (shell survival)"))
   val car=File("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt").readText()
   assertTrue(car.contains("applyThermal(power.currentThermalStatus)"))
   val gradle=File("build.gradle.kts").readText()
-  assertTrue(gradle.contains("versionCode = 210")); assertTrue(gradle.contains("0.42.0.210-research"))
+  assertTrue(gradle.contains("versionCode = 211")); assertTrue(gradle.contains("0.42.0.211-research"))
  }
 }

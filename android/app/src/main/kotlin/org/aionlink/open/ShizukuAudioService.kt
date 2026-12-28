@@ -61,6 +61,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** Diagnostics of the latest start(), reused by the writer thread. */
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
+    override fun execShell(cmd: String?): String = try {
+        val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd ?: ""))
+        val out = proc.inputStream.bufferedReader().readText(); val err = proc.errorStream.bufferedReader().readText()
+        proc.waitFor(); "exit=${proc.exitValue()} out=$out err=$err"
+    } catch (e: Exception) { "FAILED ${e.javaClass.simpleName}: ${e.message}" }
     override fun prepareBankMode(pkg: String?): String {
         // Build 106: only ever grant our own package, and report the
         // grant exit codes instead of an unconditional "ok".

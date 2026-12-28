@@ -1,5 +1,15 @@
 # Changes
 
+## 0.42.0.211-research — 2026-12-29
+
+Shell detach Wi-Fi disconnect: ShellServiceMain self-daemonize
+fork+setsid+fork, stdio log, protect signals/cgroup; launch
+stream closes in 2s (no continuous hold default, hold fallback
+only). Binder reuse protected, execShell via live binder,
+survival variants daemonize/double-fork/setsid-redirect/plain-
+hold with Wi-Fi off/on test. Perf GREEN only shell alive,
+mini-app pkg wired. Phone proof pending Wi-Fi off 2min.
+
 ## 0.42.0.210-research — 2026-12-29
 
 Shell alive + performance monitor (209 log: shell died every
