@@ -30,7 +30,7 @@ class ShellFamily197Test {
   assertTrue(svc.contains("previous exec never launched"))
   assertFalse(svc.contains("unregisterReceiver(it)"))
   val spike=File("src/main/kotlin/org/aionlink/open/ShellSpike.kt").readText()
-  assertTrue(spike.contains("disconnect skipped: shell running"))
+  assertTrue(spike.contains("Shell ADB reset skipped: shell running, protected (205)"))
   val bank=File("src/main/kotlin/org/aionlink/open/BankMode.kt").readText()
   assertTrue(bank.contains("putIfChanged"))
  }
