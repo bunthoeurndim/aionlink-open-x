@@ -19,6 +19,8 @@ object ShellService {
 
 
     @Volatile private var starting = false
+    @Volatile var flowGen = 0 // 206 cancel token
+    fun cancelFlow(reason: String) { flowGen++; log("Shell Start/Resume cancelled ($reason, 206) gen=$flowGen") }
     private val pending = mutableListOf<(String) -> Unit>()
     /** Build 156: Wi-Fi state from ConnectivityManager, not interface
      * presence. Build 155 counted any p2p interface in allNetworks as a
@@ -33,7 +35,7 @@ object ShellService {
     @Volatile var wifiDetail: String = "wifi: not checked yet"
     @Volatile var hotspotDetail: String = "hotspot: never started by AionLink (build 166)"
     private val logLines = mutableListOf<String>()
-    fun log(msg: String) { synchronized(logLines) { logLines.add(msg); while (logLines.size > 30) logLines.removeAt(0) } }
+    fun log(msg: String) { val ts=java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")); synchronized(logLines) { logLines.add("$ts $msg"); while (logLines.size > 120) logLines.removeAt(0) } } // 206 timestamp+cap
     fun logSnapshot(): String = synchronized(logLines) { logLines.joinToString("\n") }
 
     /** Build 160: road-port arm REMOVED. Owner log proved Samsung
@@ -92,13 +94,18 @@ object ShellService {
      * ON via ensureReady, verify RUNNING, whole-cycle retry 3x. */
     fun startOrResume(context: Context, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
         if (isRunning()) { onResult("Shell service: already RUNNING \u2014 nothing to do (204)"); return }
+        val gen = ++flowGen; val t0 = System.currentTimeMillis()
+        fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000 // 206 deadline
         if (BankMode.bankIntent(context)) { resumeFromBank(context, onStep, onResult); return }
         waitForWifi(context, onStep) { ok ->
             if (!ok) { onResult("Start shell: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Start / Resume shell again. Upload diagnostics if it repeats."); return@waitForWifi }
             fun attempt(n: Int) {
-                onStep("Start $n/3: wireless ON, probing + starting shell\u2026")
+                if (!alive()) { onResult("Start stopped (cancelled or 90s limit, 206). Tap Start / Resume to retry, or Upload diagnostics."); return }
+                onStep("Start $n/3: wireless ON, probing + starting shell\u2026 (up to ~90s total, Bank Stop cancels, 206)")
+                ShellSpike.resetManager("Start attempt $n (206)")
                 ensureReady(context, "dashboard204") { msg ->
-                    if (isRunning()) onResult("Shell RUNNING, wireless ON \u2014 drive away, Wi-Fi disconnect keeps shell alive (204)")
+                    if (!alive() && !isRunning()) onResult("Start stopped (cancelled or 90s limit, 206). Upload diagnostics if it repeats.")
+                    else if (isRunning()) onResult("Shell RUNNING, wireless ON \u2014 drive away, Wi-Fi disconnect keeps shell alive (204)")
                     else if (n < 3) { onStep("Start $n/3 failed, retrying\u2026"); attempt(n + 1) }
                     else onResult("Start shell failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
                 }
@@ -424,17 +431,23 @@ object ShellService {
                 if (ok) resumeFromBank(context, onStep, onResult)
                 else onResult("Resume: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank mode stays ON, wireless OFF.")
             }; return }
+        val gen = ++flowGen; val t0 = System.currentTimeMillis()
+        fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000
         fun attempt(n: Int) {
-            onStep("Resume $n/3: turning wireless debugging ON…")
+            if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 206). Bank Stop = ABA-safe; tap Resume on Wi-Fi to retry."); return }
+            onStep("Resume $n/3: turning wireless debugging ON… (up to ~90s total, Bank Stop cancels, 206)")
+            ShellSpike.resetManager("Resume attempt $n (206: no stale pre-Bank ADB)")
             BankMode.setBankIntent(context, false)
             if (!BankMode.set(context, false, shellRunning = false)) {
                 onResult("Resume failed: could not turn wireless ON (${BankMode.lastSetDetail}). Upload diagnostics."); return }
             onStep("Resume $n/3: probing shell (id)…")
             ShellSpike.connectAndProbe(context) { probe ->
                 log("Shell resume probe $n/3: $probe")
+                if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 206)."); return@connectAndProbe }
                 onStep("Resume $n/3: starting shell…")
                 ensureReady(context, "resume") { msg ->
-                    if (isRunning()) onResult("Resume OK: shell RUNNING, wireless ON ($msg)")
+                    if (!alive() && !isRunning()) onResult("Resume stopped (cancelled or 90s limit, 206). Upload diagnostics if it repeats.")
+                    else if (isRunning()) onResult("Resume OK: shell RUNNING, wireless ON ($msg)")
                     else if (n < 3) { onStep("Resume $n/3 failed, retrying…"); attempt(n + 1) }
                     else onResult("Resume failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
                 }
@@ -589,22 +602,22 @@ object ShellService {
                 if (service != null) { proof.set(true); break }
                 Thread.sleep(2000)
                 if (service == null && i == 2 && !proof.get()) {
-                    val tail = ShellSpike.execSync(context, proofCommand(), 12_000)
+                    val tail = ShellSpike.execSyncNoQueue(context, proofCommand(), 12_000) // 206 proof not queued
                     if (tail != null && tail.contains("ShellServiceMain start")) {
                         proof.set(true); log("Shell launch proof: fresh start line in log (199)")
                     } else {
                         log("Shell launch NO proof in fresh log after ~4s tail=${tail?.takeLast(300)} — fallback variant (199)")
-                        if (fellBack.compareAndSet(false, true) && !ShellSpike.isExecRunning())
+                        if (fellBack.compareAndSet(false, true)) // 206 fallback not suppressed
                             launch(fallbackShellCommand(context.applicationInfo.sourceDir, context.packageName), "fallback")
                     }
                 }
-                if (service == null && !pidEchoed.get() && i % 5 == 0 && !ShellSpike.isExecRunning()) {
+                if (service == null && !pidEchoed.get() && i % 5 == 0) {
                     log("Shell launch retry: previous exec never launched a process")
                     launch(cmd, "plain-retry")
                 }
             }
             if (!isRunning()) {
-                val dump = ShellSpike.execSync(context, dumpCommand())
+                val dump = ShellSpike.execSyncNoQueue(context, dumpCommand(), 12_000)
                 log("Shell launch dump: ${dump?.takeLast(3000) ?: "execSync null"}")
             }
             val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"

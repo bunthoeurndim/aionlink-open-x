@@ -103,6 +103,12 @@ class EmulatorScreenshotTest {
         // 205 blocker wording; Samsung fresh rediscovery = phone proof
         assertTrue(ShellService.blockerText(ShellService.Blocker.PORT_NOT_FOUND).contains("Wi-Fi may already be connected"))
         android.util.Log.i("AionLink205", "blocker wording ok")
+        // 206 cancel token + log timestamp; Samsung Resume = phone proof
+        val g0 = ShellService.flowGen; ShellService.cancelFlow("emulator206")
+        assertTrue(ShellService.flowGen > g0)
+        ShellService.log("emulator206 timestamp check")
+        assertTrue(ShellService.logSnapshot().contains("emulator206"))
+        android.util.Log.i("AionLink206", "cancel+log ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()

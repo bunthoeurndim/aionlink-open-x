@@ -1,0 +1,199 @@
+# AionLink shell implementation — guide for future AI agents
+
+Read this before touching shell/Bank/Resume code. Owner: Naomi (Master B),
+Samsung Galaxy S25 Ultra SM-S9280, Android 17, Chinese GAC Aion i60.
+Her phone/car test is the only proof for device behaviour. Emulator/CI
+green proves compilation/logic/UI only — never Samsung wireless
+debugging, pairing, binder arrival/survival, ABA, or car behaviour.
+Plain simple words to owner first; tell what you change + what it fixes
+before every push; batch fixes into one build/one approval; check the
+open-issues family before every build; never reuse a delivered build
+number; bump versionCode+versionName together (`0.42.0.<code>-research`).
+
+## What the shell is
+
+AionLink's own shell-uid service (no Shizuku app). The app pairs itself
+once with the phone's wireless-debugging adbd (key/cert in app-private
+`files/shell-spike/`), connects over mDNS+TLS, and execs
+`CLASSPATH=<apk> app_process /system/bin org.aionlink.open.ShellServiceMain <pkg>`
+as uid 2000. That process creates `ShizukuAudioService` binder and
+delivers it two ways: package broadcast `org.aionlink.open.SHELL_BINDER`
+and direct provider call `content://<pkg>.shellbinder` (198). Binder
+gives virtual display/mini-apps, sound route, touch, and grants
+`WRITE_SECURE_SETTINGS` (needed to toggle wireless debugging).
+
+Key files (all `android/app/src/main/kotlin/org/aionlink/open/`):
+- `ShellService.kt` — start/ensureReady/Resume/dashboard, binder intake,
+  Wi-Fi classification, blockers, launch proof, survival test.
+- `ShellSpike.kt` — ADB manager, pairing key, exec/execSync/probe,
+  fresh rediscovery, car-hotspot diagnose (206).
+- `BankMode.kt` — wireless OFF/ON, persisted bank intent, manual override.
+- `ShellPairing.kt` — 6-digit pairing flow (in-app code entry; never
+  notification-only, never phone keyboard while driving).
+- `MainActivity.kt` — Advanced Shell dashboard UI (Start/Resume,
+  Bank Stop, Diagnose car hotspot, Upload diagnostics), Start progress.
+- `ReportUploader.kt` — Save/Upload diagnostics to reports server;
+  explicit Upload button with visible status (202). Never print keys.
+
+## Proven workflow (owner-approved model, 2026-12-28)
+
+1. **Start once on real Wi-Fi** (home or car hotspot infrastructure
+   Wi-Fi): wireless debugging ON → ADB discover/connect → plain launch →
+   binder RUNNING. Pairing key + settings grant persist across wireless
+   OFF/ON, reboot, app update. Re-pair only after clear-data/uninstall
+   or auth rejection. New Wi-Fi does not need re-pairing.
+2. **Alive shell needs no Wi-Fi.** Wireless stays ON; driving away,
+   Wi-Fi disconnect/reconnect do not kill it. Preview/car check shell
+   first: shell ON → proceed, no Wi-Fi prerequisite, no wireless toggle.
+3. **Bank Stop** (for ABA Mobile): persisted bank intent set BEFORE
+   wireless OFF write → wireless debugging OFF → shell stops →
+   ABA-safe. Auto-restart/Preview/car must NEVER flip wireless ON
+   while bank intent is set (203; before that, binder-death handler
+   re-enabled wireless ~5s after Bank ON, breaking ABA-safe).
+   ABA detects wireless (and USB) debugging ON, not the shell itself
+   (owner test 2026-12-25: USB+wireless OFF + shell on = ABA works).
+4. **Resume**: explicit tap only. Wait for real Wi-Fi if none (intent
+   kept, wireless stays OFF while waiting) → wireless ON → bounded
+   probe `id` → start → verify RUNNING → bounded retries, visible
+   step/elapsed, overall deadline, Bank Stop cancels (206).
+   Mini-apps relaunch fresh (new virtual display); old display is gone.
+5. **Restart needs suitable Wi-Fi once.** Home Wi-Fi is the known
+   route. Car hotspot: see diagnosis below. No Wi-Fi + dead shell =
+   degraded connect (picture/sound fallback), honest message, no
+   endless retry.
+
+## Proven dead / do-not-retry routes
+
+- **Shell survival with wireless OFF: disproven.** Build 202 survival
+  test, all variants FAIL: plain=no-binder, setsid-sleep=died,
+  nohup-sleep=died, setsid-protect=died. Wireless OFF/adbd stop kills
+  the plain-launched shell child. Do not claim survival; do not
+  reintroduce wrappers as a fix without new device evidence.
+- **tcpip pin-arm: kills binder.** 193 log: binder received → pin
+  arming → adbd restart → binder died → 50s timeout. Removed 194,
+  stale pin cleared, never used. Fixed port 5555 via setprop blocked
+  by Samsung and killed shell (159). Pin-before-launch breaks the
+  wireless session (190). Only revisit with explicit owner security
+  approval + proof on a dead/idle shell first.
+- **setsid/nohup detached launch: silent death.** 197/198 setsid
+  launches added zero fresh lines to launch log — process never
+  reached main; pid echo is false proof. Plain launch is primary
+  (199). Proof = fresh `ShellServiceMain start` line in truncated
+  launch log or binder, never pid alone. Stale launch-log lines once
+  masqueraded as fresh evidence — always truncate+timestamp per launch.
+- **Own hotspot / car P2P cannot start shell.** Android does not
+  advertise wireless debugging over phone local-only hotspot (158)
+  or ICCOA CarLink Wi-Fi Direct P2P (164, PORT_NOT_FOUND). Hotspot
+  start removed 166 (also triggered system warning). Car P2P is for
+  CarLink picture/sound/touch, not ADB discovery.
+- **Native detached starter (Shizuku-style fork/setsid/cgroup):**
+  proposed for 200, builder refused, no code changed. Do not route
+  around a refusal; needs a different owner-approved approach.
+  Shizuku differs: native starter, provider-only+permission,
+  whitelist, observer re-delivery vs our one-shot plain launch.
+- **Loopback exec read-to-EOF (187)** broke restart (stream-closed);
+  **pin-before-shell (190)**, **restore-only part (191)**,
+  **whole-shell restore to 178 (192)** all still failed owner phone
+  until pin-arm itself was proven the killer (193→194).
+
+## Failure families (check all, not one)
+
+- Stale ADB connection trusted across wireless OFF/ON (205 Resume:
+  `adb already connected` from pre-Bank session, probe hung ~4 min).
+  Reset ADB manager on Bank Stop and Resume/Start attempt (206);
+  never trust `isConnected` across a wireless toggle.
+- Unbounded probe/retry with no deadline/cancel (205). Probe bounded
+  ~25s, Start/Resume overall ~90s, visible elapsed/countdown,
+  Bank Stop enabled as cancel while busy (206). Duration must be
+  clear to owner: normally seconds; failing = bounded then honest stop.
+- One `adbLock` serializing probe+launch+proof: proof-tail queued
+  behind stuck exec (12s timeout, tail=null), fallback suppressed by
+  `isExecRunning()` (205). Proof/dump must not queue (206
+  `execSyncNoQueue`); fallback/retry not suppressed by stuck exec;
+  lock acquisition bounded (`lockAdb` tryLock 8s + reset).
+- Fresh rediscovery on failure (205): failure resets manager, next
+  attempt fresh mDNS+TLS; stream output before close kept. 204
+  retries reused dead connection: Stream closed x3, PORT_NOT_FOUND
+  with Wi-Fi/wireless/pairing all OK.
+- Healthy shell protection: never pkill/disconnect/reset while binder
+  ping alive; stale/duplicate binder death must not clear healthy
+  binder (197 identity check); receiver permanent (197); explicit
+  component broadcast bypassed dynamic receiver → `setPackage` (196);
+  provider direct-pull kept (198).
+- Status truth: derive from live binder ping, not cached flags
+  (192/193 contradictions). Dashboard shows Shell/Wireless/Wi-Fi/Bank.
+- Wi-Fi classification: switch on ≠ connected ≠ validated ≠ P2P ≠
+  own hotspot. `wifiDetail` logs all. Unvalidated car-hotspot Wi-Fi
+  (`internetValidated=false`) can still carry ADB (below) — do not
+  fast-fail on validation alone; fail on discovery result.
+- Log evidence loss: shell log capped 30 evicted probe errors (205).
+  Timestamp every line, cap 120 (206). Diagnostics must contain the
+  deciding values; silent timeout = defect.
+- Upload diagnostics: explicit button + status uploading→uploaded/
+  failed-queued (202); queued report may arrive late (205). Verify
+  on reports server; seen-count bookkeeping outside repo.
+- Fresh install/clear-data: no grant/pairing + wireless OFF is a
+  dead end needing Developer options + pair once on Wi-Fi. Surface
+  plainly with in-app steps. Android 17 may auto-disable wireless
+  debugging on untrusted networks; "Always allow on this network"
+  trust popup appears when toggling wireless ON on that network.
+
+## Car-hotspot diagnosis (build 205 evidence, 206 tool)
+
+Owner car hotspot has no internet; phone connects but uses mobile
+for internet. Trusting the network (Always allow) did NOT fix 205
+Resume. Fresh log 2026-12-28 18:50 PNH proved: probe succeeded —
+fresh rediscovery retry 2, `id` returned `uid=2000(shell)` on
+192.168.43.124, `internetValidated=false`, wireless ON, key present.
+So ADB discovery/connect CAN work on car hotspot; not purely
+local-access blocked. Failure moved later: plain launch sent,
+proof-tail exec timeout 12s, fallback/dump exec timeout 30s, no
+binder in 50s, repeated on dashboard Start.
+
+206 `Diagnose car hotspot` button (Advanced Shell dashboard):
+gateway ping (local reachability), mDNS search
+`_adb-tls-connect._tcp` ~12s (discovery/advertise), bounded `id`
+probe, plain verdict separating: local blocked / discovery blocked /
+ADB works but launch-binder stuck. There was NO such button in 205 —
+never tell owner to tap a proposed feature before it ships.
+
+## Tests / delivery checklist
+
+- Unit: source-guard tests per build in
+  `android/app/src/test/kotlin/org/aionlink/open/Shell*Test.kt`
+  (e.g. `ShellResume206Test`). Add one per fix; update stale-string
+  guards when wording changes (205 first run failed exactly that).
+- Emulator: `EmulatorScreenshotTest` via GitHub Actions
+  `emulator-screenshots.yml`, landscape+portrait, inspect PNGs,
+  whole app not only changed screen. Blind spots: Samsung
+  wireless/pairing/binder/ABA/Bank/Resume/car hotspot, real
+  mini-apps, sound, car P2P/UIBC, virtual display.
+- Build: GitHub Actions `build-apk.yml` on branch
+  `feature/android-auto-theme` (PR #3; main/Latest stays 178 until
+  owner phone/car proof + merge decision; Night Map default,
+  Android Auto opt-in saved). Local builds effectively dead.
+- Release: `release-apk.yml` dispatch run_id/tag/title, notes from
+  CHANGELOG, mark pre-release, verify Latest still 178, exact APK
+  asset filename + link opens (188 link 404 lesson; 190 asset name
+  differed). Tag points at main; APK comes from branch run.
+- CI watching: live log/summary pages freeze — reload job page
+  directly if stuck >6 min, before telling owner it is still building.
+- Push: `/opt/hatch/bin/github push-files --owner bunthoeurndim
+  --repo aionlink-open-x --branch feature/android-auto-theme`,
+  NUL-separated paths with trailing NUL; approval card cannot be
+  bypassed by a standing grant — batch to need few cards.
+- Handover: pass/fail/not-proven per checklist line, exact test
+  steps + tap path, healthy signs (RUNNING, wireless ON, Preview
+  shell-on), what only phone/car can prove. Owner test verdict
+  overrides emulator/CI every time.
+
+## Open items after 206 (do not silently drop)
+
+- Owner proof: home Start/Bank/Resume, car-hotspot Resume +
+  Diagnose verdict, Cancel/Bank while busy, Upload diagnostics.
+- Android Auto phone/car proof behind shell (Google/OSM panel,
+  tap-focus/drag, rail, media/ReVanced, notifications Clear-local).
+- Merge PR #3 only after owner confirms; then default-theme choice.
+- A/V sync, Mirror UnionShare, blue overlay/touch first-entry,
+  screen-off mini-app wake, music-pill layout — see memory/topic
+  files; Preview passing never proves car mode.

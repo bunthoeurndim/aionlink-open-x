@@ -91,6 +91,16 @@ object ShellSpike {
     // 205: serialize ADB use. Concurrent exec/reset used to close
     // each other's streams (188 family); retries now fresh safely.
     private val adbLock = java.util.concurrent.locks.ReentrantLock()
+    // 206: never queue forever behind a stuck exec/probe.
+    private fun lockAdb(what: String): Boolean {
+        val ok = try { adbLock.tryLock(8, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { false }
+        if (!ok) { ShellService.log("Shell ADB lock busy 8s ($what, 206): resetting manager, not queueing"); resetManager("lock busy $what") }
+        return ok
+    }
+    fun execSyncNoQueue(context: Context, command: String, timeoutMs: Long = 12_000): String? {
+        if (adbLock.isLocked) { ShellService.log("Shell execSyncNoQueue skipped: ADB busy, proof/dump not queued (206)"); return null }
+        return execSync(context, command, timeoutMs)
+    }
     /** 205: drop stale manager so next attempt does fresh mDNS
      * rediscovery + TLS connect. 204 retries reused a dead
      * connection: Stream closed x3, PORT_NOT_FOUND, Wi-Fi OK. */
@@ -201,7 +211,7 @@ object ShellSpike {
     }
 
     private fun execSyncInner(context: Context, command: String): String? {
-        adbLock.lock()
+        if (!lockAdb("execSync")) return null
         try {
             for (attempt in 1..2) {
                 try {
@@ -228,7 +238,7 @@ object ShellSpike {
         activeExecs.incrementAndGet()
         Thread {
             var doneOk = false; var doneOut = ""
-            adbLock.lock()
+            if (!lockAdb("exec")) { activeExecs.decrementAndGet(); onDone(false, ""); return@Thread }
             try {
                 for (attempt in 1..2) {
                     try {
@@ -249,13 +259,17 @@ object ShellSpike {
     }
 
     fun connectAndProbe(context: Context, onResult: (String) -> Unit) {
+        // 206 bounded: 2 attempts, hard ~25s callback deadline.
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish(msg: String) { if (done.compareAndSet(false, true)) onResult(msg) }
+        Thread { Thread.sleep(25_000); finish("Shell spike connect TIMEOUT 25s (206 bounded probe) — this Wi-Fi may not carry wireless-debugging discovery; try home Wi-Fi, Upload diagnostics") }
+            .apply { isDaemon = true }.start()
         Thread {
-            var msg = ""
-            var last: Exception? = null
-            for (attempt in 1..5) {
+            var msg = ""; var last: Exception? = null
+            for (attempt in 1..2) {
                 try {
-                    Thread.sleep(if (attempt == 1) 2000 else 3000)
-                    adbLock.lock()
+                    Thread.sleep(if (attempt == 1) 1000 else 2000)
+                    if (!lockAdb("probe")) throw IllegalStateException("ADB busy")
                     try {
                         if (attempt > 1) resetManager("probe retry $attempt")
                         val m = manager(context)
@@ -267,8 +281,62 @@ object ShellSpike {
                     break
                 } catch (e: Exception) { last = e; noteFailure(e) }
             }
-            if (last != null) msg = "Shell spike connect FAILED after retries: ${last.javaClass.simpleName}: ${last.message}"
-            onResult(msg)
+            if (last != null) msg = "Shell spike connect FAILED (206 bounded): ${last.javaClass.simpleName}: ${last.message}"
+            finish(msg)
         }.apply { isDaemon = true; name = "shell-spike-connect" }.start()
+    }
+
+    /** 206 Diagnose car hotspot: gateway ping + mDNS ADB search
+     * + id probe. Plain verdict separates local blocked vs
+     * discovery blocked vs launch/binder stuck. */
+    fun diagnoseHotspot(context: Context, onResult: (String) -> Unit) {
+        Thread {
+            val lines = mutableListOf<String>()
+            try {
+                val state = ShellService.wifiState(context)
+                lines += "Wi-Fi state=$state ${ShellService.wifiDetail}"
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                var gateway: String? = null
+                for (n in cm?.allNetworks ?: emptyArray()) {
+                    val lp = cm?.getLinkProperties(n) ?: continue
+                    if (lp.interfaceName?.startsWith("wlan") == true)
+                        gateway = lp.routes.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress ?: gateway
+                }
+                lines += "Gateway=${gateway ?: "none"}"
+                val pingOk = gateway?.let { try { java.net.InetAddress.getByName(it).isReachable(3000) } catch (_: Exception) { false } } ?: false
+                lines += "Gateway ping=${if (pingOk) "OK (local access works)" else "no reply (may still block ping)"}"
+                val found = java.util.Collections.synchronizedList(mutableListOf<String>())
+                try {
+                    val nsd = context.getSystemService(android.net.nsd.NsdManager::class.java)
+                    val listener = object : android.net.nsd.NsdManager.DiscoveryListener {
+                        override fun onDiscoveryStarted(s: String) {}
+                        override fun onDiscoveryStopped(s: String) {}
+                        override fun onStartDiscoveryFailed(s: String, e: Int) { found += "mDNS start failed $e" }
+                        override fun onStopDiscoveryFailed(s: String, e: Int) {}
+                        override fun onServiceFound(si: android.net.nsd.NsdServiceInfo) { found += "${si.serviceName} ${si.serviceType}" }
+                        override fun onServiceLost(si: android.net.nsd.NsdServiceInfo) {}
+                    }
+                    nsd?.discoverServices("_adb-tls-connect._tcp", android.net.nsd.NsdManager.PROTOCOL_DNS_SD, listener)
+                    Thread.sleep(12_000)
+                    try { nsd?.stopServiceDiscovery(listener) } catch (_: Exception) {}
+                } catch (e: Exception) { found += "mDNS error ${e.javaClass.simpleName}" }
+                lines += "mDNS ADB search 12s: ${if (found.isEmpty()) "none found (discovery blocked/not advertised)" else found.joinToString()}"
+                connectAndProbe(context) { probe ->
+                    lines += "ADB id probe: $probe"
+                    val verdict = when {
+                        probe.contains("uid=2000") -> "Verdict: local ADB works on this Wi-Fi — if Resume still fails, shell launch/binder is stuck, not hotspot local access."
+                        found.isNotEmpty() -> "Verdict: ADB advertised but connect/id failed — pairing/trust or stale ADB; Upload diagnostics."
+                        pingOk -> "Verdict: local gateway reachable but ADB not discovered — discovery/advertise blocked on this Wi-Fi; use home Wi-Fi to Resume."
+                        else -> "Verdict: no local reply and no ADB discovery — this Wi-Fi likely blocks local access; use home Wi-Fi to Resume."
+                    }
+                    val msg = "Diagnose car hotspot (206):\n" + lines.joinToString("\n") + "\n" + verdict
+                    ShellService.log(msg.replace("\n", " | "))
+                    onResult(msg)
+                }
+            } catch (e: Exception) {
+                val msg = "Diagnose car hotspot FAILED (206): ${e.javaClass.simpleName}: ${e.message}"
+                ShellService.log(msg); onResult(msg)
+            }
+        }.apply { isDaemon = true; name = "diagnose-hotspot" }.start()
     }
 }

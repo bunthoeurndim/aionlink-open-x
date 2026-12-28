@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.206-research — 2026-12-28
+
+Resume stuck fix + car-hotspot diagnose (205 log: ADB id
+answered on car hotspot, shell launch/proof then hung,
+Bank Stop disabled while busy, no cancel/countdown).
+Advanced Shell dashboard adds Diagnose car hotspot
+(gateway ping, mDNS ADB search, id probe, plain result),
+visible elapsed/countdown, Bank Stop always enabled as
+cancel. ADB manager reset on Bank Stop and Resume start
+(no stale pre-Bank connection); probe bounded ~25s,
+Start/Resume overall deadline ~90s with honest failure;
+proof/dump no longer queue behind a stuck exec, fallback
+launch not suppressed by stuck exec; shell log lines
+timestamped, cap raised so errors survive diagnostics.
+Emulator verifies logic/UI only; Samsung car-hotspot
+Resume is phone proof.
+
 ## 0.42.0.205-research — 2026-12-28
 
 Fresh ADB rediscovery retries (204 log: Wi-Fi connected,

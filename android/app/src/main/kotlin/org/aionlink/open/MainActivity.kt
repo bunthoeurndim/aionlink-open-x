@@ -1859,9 +1859,12 @@ class MainActivity : ComponentActivity() {
             var dashStatus by remember { mutableStateOf("") }
             var dashBusy by remember { mutableStateOf(false) }
             var dashUpload by remember { mutableStateOf("") }
+            var dashSecs by remember { mutableStateOf(0) }
+            var dashDiag by remember { mutableStateOf("") }
+            LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shell dashboard (204)", style = MaterialTheme.typography.titleMedium)
+                    Text("Shell dashboard (206)", style = MaterialTheme.typography.titleMedium)
                     Text(ShellService.dashboardStatus(context))
                     Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
                     Button(onClick = {
@@ -1871,14 +1874,21 @@ class MainActivity : ComponentActivity() {
                             onResult = { msg -> dashBusy = false; dashStatus = msg; model.event(msg)
                                 shizukuStatus = ShizukuAudio.status(context) })
                     }, enabled = !dashBusy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (dashBusy) "Working\u2026 see status below" else "Start / Resume shell (one click, auto)")
+                        Text(if (dashBusy) "Working\u2026 ${dashSecs}s / ~90s max (Bank Stop cancels)" else "Start / Resume shell (one click, auto, ~90s max)")
                     }
                     OutlinedButton(onClick = {
+                        ShellService.cancelFlow("Bank Stop tap (206)"); dashBusy = false
                         if (BankMode.bankIntent(context)) { dashStatus = "Bank mode already ON \u2014 wireless OFF, ABA-safe. Tap Start / Resume on Wi-Fi when done."; model.event(dashStatus) }
                         else if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                            dashStatus = "Bank Stop: wireless OFF, shell stopped, ABA-safe (204). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
+                            ShellSpike.resetManager("Bank Stop (206: no stale ADB across wireless OFF)")
+                            dashStatus = "Bank Stop: wireless OFF, shell stopped, ABA-safe (206). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
                         } else { dashStatus = "Bank Stop needs the settings grant: Start shell once on Wi-Fi first, then retry."; model.event(dashStatus) }
-                    }, enabled = !dashBusy, modifier = Modifier.fillMaxWidth()) { Text("Bank Stop (wireless OFF, ABA-safe)") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (dashBusy) "Bank Stop / Cancel (wireless OFF, ABA-safe)" else "Bank Stop (wireless OFF, ABA-safe)") }
+                    OutlinedButton(onClick = {
+                        dashDiag = "Diagnose car hotspot running\u2026 gateway ping + mDNS ADB search 12s + id probe (~25s max)"
+                        ShellSpike.diagnoseHotspot(context) { msg -> dashDiag = msg; model.event(msg) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Diagnose car hotspot (local ADB?)") }
+                    if (dashDiag.isNotEmpty()) Text(dashDiag)
                     OutlinedButton(onClick = {
                         dashUpload = ReportUploader.uploadStatus202("uploading")
                         model.uploadDiagnostics { msg -> dashUpload = msg }
