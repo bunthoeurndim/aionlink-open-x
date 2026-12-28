@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.195-research — 2026-12-28
+
+Plain shell launch first: nohup/setsid wrapper echoed detached and
+died silently on Samsung (189 diag: plain launch started the shell
+main and sent binder, detached never did; 194 binder never arrived
+after fresh clear-data + pair). Launch is now plain
+CLASSPATH app_process in background, stdout/stderr to
+/data/local/tmp/aionlink-shell.log, pid echoed and logged; exec
+reads its ADB stream to EOF like spike id instead of never reading;
+stale-kill cannot match its own shell cmdline (class name built
+from parts); binder broadcast repeated 0/1.5/3/6/10s with markers
+in the launch log. Emulator can verify command construction and
+stream reading logic only — Samsung binder arrival is phone proof.
+
 ## 0.42.0.194-research — 2026-12-28
 
 Remove tcpip pin-arm entirely: arming restarted adbd and killed

@@ -167,9 +167,20 @@ object ShellSpike {
             try {
                 val m = manager(context)
                 if (!ensureConnected(context, m)) return@Thread
-                m.openStream("shell:$command")
+                // 195: read stream to EOF like spike id (was opened
+                // and never read, launch output/failure invisible).
+                // Tolerant: output before stream-closed still counts.
+                var out = ""
+                try {
+                    out = m.openStream("shell:$command").openInputStream()
+                        .bufferedReader().readText().trim()
+                } catch (e: Exception) {
+                    if (out.isEmpty()) throw e
+                    ShellService.log("Shell exec stream closed, kept output: ${out.take(200)}")
+                }
                 authFailed = false
                 lastExecDetail += " stream opened"
+                ShellService.log("Shell exec output: ${out.take(300).ifEmpty { "(empty)" }}")
             } catch (e: Exception) { noteFailure(e) }
             finally { activeExecs.decrementAndGet() }
         }.apply { isDaemon = true }.start()

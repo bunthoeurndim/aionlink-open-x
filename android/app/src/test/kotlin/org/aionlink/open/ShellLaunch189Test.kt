@@ -7,7 +7,7 @@ class ShellLaunch189Test {
   val spike=java.io.File("src/main/kotlin/org/aionlink/open/ShellSpike.kt").readText()
   // 192: no post-178 pin-before / loopback-timeout / launch-log machinery
   assertFalse(svc.contains("pinTcpipBeforeShell"))
-  assertFalse(svc.contains("SHELL_LOG"))
+  assertTrue(svc.contains("SHELL_LOG")) // 195: launch log back, plain launch
   assertFalse(spike.contains("readStreamTolerant"))
  }
 }

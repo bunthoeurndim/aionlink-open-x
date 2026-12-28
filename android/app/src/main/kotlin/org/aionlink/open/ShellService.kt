@@ -367,18 +367,26 @@ object ShellService {
         }
     }
 
-    /** Build 170 owner workflow: shell must survive wireless+Wi-Fi
-     * OFF. Root cause 169: app_process was child of adbd shell stream;
-     * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
-     * setsid+redirect so shell process outlives adbd entirely. */
+    /** Build 195: plain launch FIRST. 189 diagnostics proved plain
+     * `CLASSPATH=... app_process ... &` started ShellServiceMain and
+     * sent binder, while nohup/setsid wrapper echoed detached and
+     * died silently on Samsung (stderr to /dev/null). Plain launch,
+     * stderr/stdout to launch log, echo pid. Class name built from
+     * parts so no literal target string sits in the shell cmdline. */
+    const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
+    fun plainShellCommand(sourceDir: String, pkg: String): String =
+        "C=org.aionlink.open.ShellService; C=\${C}Main; " +
+        "CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!"
+    /** Back-compat name: retries use the same plain launch (195). */
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
-        "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
-        "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
-    /** Build175 fresh start: kill stale ShellServiceMain from older
-     * APK (its binder broadcast goes nowhere / old code) before
-     * launching ours. Bracket trick so pkill does not match itself. */
+        plainShellCommand(sourceDir, pkg)
+    /** Build175/195 fresh start: kill stale shell main from older
+     * APK before launching ours. Bracket pattern + class name from
+     * parts: pkill cannot match this shell's own cmdline (the old
+     * command contained the literal target later in the line). */
     fun freshShellCommand(sourceDir: String, pkg: String): String =
-        "pkill -f '[S]hellServiceMain' 2>/dev/null; sleep 1; " + detachedShellCommand(sourceDir, pkg)
+        "pkill -f '[S]hellServiceMain' 2>/dev/null; sleep 1; " + plainShellCommand(sourceDir, pkg)
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -427,7 +435,7 @@ object ShellService {
         registerBinderReceiver(context)
         val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
         pinnedPort(context)
-        log("Shell start detached (survives wireless/Wi-Fi off, no pin-arm 194)")
+        log("Shell start plain launch first (195, log=$SHELL_LOG, no pin-arm)")
         ShellSpike.exec(context, cmd)
         Thread {
             // Build 158: hotspot path needs hotspot start + wireless
@@ -505,6 +513,7 @@ object ShellServiceMain {
     @JvmStatic fun main(args: Array<String>) {
         Looper.prepareMainLooper()
         val pkg = args.firstOrNull() ?: return
+        println("ShellServiceMain start args=$pkg"); System.out.flush()
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)
@@ -515,9 +524,14 @@ object ShellServiceMain {
                 .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            systemContext.sendBroadcast(intent)
-            Thread.sleep(1500); systemContext.sendBroadcast(intent)
-        } catch (e: Exception) { System.err.println("binder send failed: $e") }
+            println("ShellServiceMain binder created, sending broadcast to $pkg"); System.out.flush()
+            // Repeat: receiver may register a moment after launch.
+            for (delay in longArrayOf(0, 1500, 3000, 6000, 10000)) {
+                if (delay > 0) Thread.sleep(1500)
+                systemContext.sendBroadcast(intent)
+                println("ShellServiceMain broadcast sent delay=$delay"); System.out.flush()
+            }
+        } catch (e: Exception) { System.err.println("binder send failed: $e"); e.printStackTrace() }
         Looper.loop()
     }
 }

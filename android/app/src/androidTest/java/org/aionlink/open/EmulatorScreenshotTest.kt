@@ -60,6 +60,16 @@ class EmulatorScreenshotTest {
         }
     }
 
+    /** 195: emulator verifies plain-launch command construction +
+     * safe-kill shape only. Samsung binder arrival = phone proof. */
+    @Test fun shellPlainLaunch195() {
+        val c = ShellService.freshShellCommand("/data/app/base.apk", "org.aionlink.open.lab")
+        assertTrue(c, !c.contains("nohup") && !c.contains("setsid"))
+        assertTrue(c, c.contains("app_process /system/bin"))
+        assertTrue(c, c.contains("aionlink-shell.log"))
+        assertTrue(c, c.indexOf("ShellServiceMain", 30) == -1)
+        android.util.Log.i("AionLink195", "plain launch cmd ok: $c")
+    }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
 
