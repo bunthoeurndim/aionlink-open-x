@@ -514,7 +514,7 @@ object ShellService {
             log("Shell resume branch (207): wireless ON verified, waiting for Wi-Fi (Bank Stop cancels)")
             waitForWifi(context, onStep, gen = gen) { ok ->
                 if (gen != flowGen) onResult("Resume stopped (cancelled while waiting for Wi-Fi, 207). Bank Stop = ABA-safe.")
-                else if (ok) { log("Shell resume branch (207): Wi-Fi connected after wait, continuing Resume"); resumeAttempts(context, gen, t0, onStep, onResult) // 209: same 90s deadline, no reset after Wi-Fi wait }
+                else if (ok) { log("Shell resume branch (207): Wi-Fi connected after wait, continuing Resume"); resumeAttempts(context, gen, t0, onStep, onResult) } // 209: same 90s deadline, no reset after Wi-Fi wait
                 else onResult("Resume: wireless ON but no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank Stop for ABA-safe.")
             }; return }
         log("Shell resume branch (207): wireless ON verified + Wi-Fi CONNECTED, no wait")

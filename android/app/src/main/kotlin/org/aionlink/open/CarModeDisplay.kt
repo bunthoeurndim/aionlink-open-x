@@ -100,13 +100,13 @@ class CarModeDisplay(
                 }
                 override fun onStop() { dashboard?.release(); super.onStop() }
             }.also { it.show() }
-            watchThermal() // 209 after relay/presentation
             // External content: a black placeholder window makes AionLink present on the display while the other
             // app's activity is opened; it is removed afterwards because presentation windows sit above activities.
             else Presentation(context, virtual.display).apply {
                 setContentView(View(context).apply { setBackgroundColor(android.graphics.Color.BLACK) })
                 show()
             }
+            watchThermal() // 209 after relay/presentation
         } catch (error: Exception) {
             close()
             throw error
