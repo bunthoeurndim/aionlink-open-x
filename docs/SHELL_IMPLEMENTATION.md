@@ -386,3 +386,6 @@ ring in diagnostics + Advanced card. Read-only.
 
 ## 211 detach
 210 log: Wi-Fi disconnect closed hold, shell died 8m54s. 211: plain launch reaches main, ShellServiceMain daemonize arg forks, setsid, forks again, stdio to launch log, protectSelf. Stream closes 2s. Fallback hold only if daemon no binder. Survival test variants + svc wifi disable/enable via binder execShell. Proof: Start, Wi-Fi off 2min, Preview/mini-app, Upload diagnostics detach211 lines.
+
+## 211 emulator keep-alive test cases
+EmulatorScreenshotTest.shellKeepAlive211 (fake binder + classifyWifi transitions): 1 Start Wi-Fi RUNNING, 2 Wi-Fi OFF binder alive Preview reuse + execShell no ADB, 3 Wi-Fi ON same shell reused, 4 Wi-Fi change P2P/hotspot alive, 5 Bank Stop intent/degraded, 6 Resume twice reuse, 7 Stop during Start settles deadline <=90s, 8 app reopen binder reused, 9 diagnostics/dashboard/perf proof lines. Emulator proves logic/state only; Samsung Wi-Fi-off daemon survival = phone proof (Start, Wi-Fi off 2min, Preview, Upload diagnostics).

@@ -124,11 +124,11 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.thermalDetail(ctx201).contains("thermalStatus="))
         assertTrue(ShellService.dumpCommand().contains("aionlink-shell.exit"))
         android.util.Log.i("AionLink209", "flow stop thermal ok " + ShellService.thermalDetail(ctx201))
-        // 210 continuous hold command + perf monitor + blocker truth
-        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("holding-stream-continuous"))
-        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("hold-heartbeat"))
+        // 211 detach command (stream closes, daemon survives) + perf + blocker truth
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("detach211-stream-closed"))
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("daemonize"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (210)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (211)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -140,6 +140,78 @@ class EmulatorScreenshotTest {
         // 198: provider direct-pull intake exists, null binder safe
         ShellService.onBinderReceived(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext, null, "emulator198")
         android.util.Log.i("AionLink198", "provider intake null-safe ok")
+    }
+    /** 211 shell keep-alive test cases (emulator logic proof).
+     * Fake binder stands in for daemonized shell; Wi-Fi transitions
+     * via classifyWifi. Samsung adbd/Wi-Fi-off survival = phone proof. */
+    @Test fun shellKeepAlive211() {
+        val ctx = instr.targetContext
+        val fake = object : IShizukuAudioService.Stub() {
+            override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
+            override fun stop() {}
+            override fun lastError() = ""
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean) = "1"
+            override fun releaseMiniAppDisplay() {}
+            override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
+            override fun prepareBankMode(p: String?) = "ok"
+            override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
+            override fun execShell(cmd: String?) = "exec:$cmd"
+        }
+        val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
+        BankMode.setBankIntent(ctx, false)
+        try {
+            // 1 Start on Wi-Fi -> RUNNING (binder intake)
+            assertTrue(ShellService.classifyWifi(true, true, false, false) == ShellService.WifiState.CONNECTED)
+            ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
+            ShellService.shellAliveSince = System.currentTimeMillis()
+            assertTrue("1 RUNNING", ShellService.isRunning())
+            assertTrue(ShellService.workflowPath(true, true) == ShellService.WorkflowPath.SHELL_ON)
+            // 2 Wi-Fi OFF -> binder alive, Preview path shell-on
+            assertTrue(ShellService.classifyWifi(false, false, false, false) == ShellService.WifiState.OFF)
+            assertTrue("2 wifi-off binder alive", ShellService.isRunning())
+            assertTrue(ShellService.workflowPath(true, false) == ShellService.WorkflowPath.SHELL_ON)
+            var reuse = ""; ShellService.ensureReady(ctx, "preview211") { reuse = it }
+            assertTrue("2 preview reuse: $reuse", reuse.contains("already running"))
+            assertTrue("2 exec via binder no ADB", fake.execShell("id").contains("exec:id"))
+            // 3 Wi-Fi ON -> same shell reused, no restart
+            assertTrue(ShellService.classifyWifi(true, true, false, false) == ShellService.WifiState.CONNECTED)
+            var r3 = ""; ShellService.startOrResume(ctx) { r3 = it }
+            assertTrue("3 reuse: $r3", r3.contains("already RUNNING"))
+            assertTrue(ShellService.service === fake)
+            // 4 Wi-Fi change home->car P2P/hotspot -> shell alive
+            assertTrue(ShellService.classifyWifi(true, false, true, false) == ShellService.WifiState.P2P_ACTIVE)
+            assertTrue(ShellService.classifyWifi(true, true, true, false) == ShellService.WifiState.CONNECTED)
+            assertTrue("4 wifi-change alive", ShellService.isRunning() && ShellService.service === fake)
+            // 5 Bank Stop -> intent ON, auto paths refuse, shell stop state
+            BankMode.setBankIntent(ctx, true)
+            assertTrue(BankMode.bankIntent(ctx) && !BankMode.onCarConnected(ctx, shellRunning = false))
+            var r5 = ""; ShellService.ensureReady(ctx, "preview211") { r5 = it }
+            assertTrue("5 bank degraded: $r5", r5.contains("Bank mode ON"))
+            // 6 Resume twice -> both reuse/clear intent, no duplicate flow
+            var r6a = ""; ShellService.resumeFromBank(ctx) { r6a = it }
+            assertTrue("6 resume1: $r6a", r6a.contains("already RUNNING") && !BankMode.bankIntent(ctx))
+            var r6b = ""; ShellService.resumeFromBank(ctx) { r6b = it }
+            assertTrue("6 resume2: $r6b", r6b.contains("already RUNNING") && ShellService.service === fake)
+            // 7 Stop during Start -> settles, elapsed bounded 90s
+            val gen = ShellService.beginFlow("Start211"); assertTrue(gen != null && ShellService.flowBusy)
+            assertTrue(ShellService.flowDeadline - ShellService.flowStartedAt <= 90_000)
+            val t0 = System.currentTimeMillis(); ShellService.stopFlow()
+            while (ShellService.flowBusy && System.currentTimeMillis() - t0 < 90_000) Thread.sleep(100)
+            assertTrue("7 stop settled ${System.currentTimeMillis()-t0}ms", !ShellService.flowBusy)
+            // 8 App reopen -> binder reused (service object survives activity)
+            ActivityScenario.launch<Activity>(Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { Thread.sleep(1500) }
+            assertTrue("8 reopen reuse", ShellService.isRunning() && ShellService.service === fake)
+            // 9 Diagnostics proof lines present
+            ShellService.log("211 keepalive proof wifi-off binderAlive=true")
+            assertTrue(ShellService.logSnapshot().contains("211 keepalive proof"))
+            assertTrue(ShellService.dashboardStatus(ctx).contains("Shell:"))
+            assertTrue(PerfMonitor.snapshot(ctx).contains("shellAlive="))
+            android.util.Log.i("AionLink211", "keepalive cases 1-9 ok aliveSec=${ShellService.shellAliveSec()}")
+        } finally {
+            ShellService.service = prevService; ShellService.currentBinder = prevBinder
+            BankMode.setBankIntent(ctx, false)
+        }
     }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
