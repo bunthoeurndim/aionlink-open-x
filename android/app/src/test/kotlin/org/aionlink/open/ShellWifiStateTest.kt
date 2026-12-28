@@ -10,5 +10,5 @@ class ShellWifiStateTest {
     @Test fun wifiConnected() = assertEquals(ShellService.WifiState.CONNECTED, ShellService.classifyWifi(true,true,false,false))
     @Test fun carP2pWithIp() = assertEquals(ShellService.WifiState.P2P_ACTIVE, ShellService.classifyWifi(true,false,true,false))
     @Test fun hotspotActive() = assertEquals(ShellService.WifiState.HOTSPOT_ACTIVE, ShellService.classifyWifi(true,false,false,true))
-    @Test fun p2pBeatsConnected() = assertEquals(ShellService.WifiState.P2P_ACTIVE, ShellService.classifyWifi(true,true,true,false))
+    @Test fun connectedBeatsP2p207() = assertEquals(ShellService.WifiState.CONNECTED, ShellService.classifyWifi(true,true,true,false)) // 207 wlan+P2P
 }

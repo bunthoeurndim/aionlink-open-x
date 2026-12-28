@@ -75,17 +75,20 @@ object ShellService {
     /** 204: wait (poll) for real Wi-Fi instead of failing fast.
      * Resume/Start ask owner to connect home/car Wi-Fi, then the
      * flow continues automatically. Callbacks on main thread. */
-    fun waitForWifi(context: Context, onStep: (String) -> Unit, timeoutMs: Long = 180_000, onDone: (Boolean) -> Unit) {
-        if (wifiState(context) == WifiState.CONNECTED) { onDone(true); return }
-        onStep("Waiting for Wi-Fi: connect home/car Wi-Fi now \u2014 shell will start automatically when connected (204)")
+    fun waitForWifi(context: Context, onStep: (String) -> Unit, timeoutMs: Long = 180_000, gen: Int = flowGen, onDone: (Boolean) -> Unit) {
+        val first = wifiState(context)
+        log("Shell waitForWifi branch (207): state=$first gen=$gen $wifiDetail")
+        if (first == WifiState.CONNECTED) { log("Shell waitForWifi branch (207): already CONNECTED, no wait"); onDone(true); return }
+        onStep("Waiting for Wi-Fi: connect home/car Wi-Fi now \u2014 shell will start automatically when connected. Bank Stop cancels the wait (207)")
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         Thread {
-            val end = System.currentTimeMillis() + timeoutMs; var ok = false
+            val end = System.currentTimeMillis() + timeoutMs; var ok = false; var cancelled = false
             while (System.currentTimeMillis() < end) {
-                Thread.sleep(2000)
+                Thread.sleep(1000)
+                if (gen != flowGen) { cancelled = true; break }
                 if (wifiState(context) == WifiState.CONNECTED) { ok = true; break }
             }
-            log("Shell waitForWifi (204): connected=$ok $wifiDetail")
+            log("Shell waitForWifi branch (207): connected=$ok cancelled=$cancelled gen=$gen flowGen=$flowGen $wifiDetail")
             main.post { onDone(ok) }
         }.apply { isDaemon = true }.start()
     }
@@ -97,7 +100,8 @@ object ShellService {
         val gen = ++flowGen; val t0 = System.currentTimeMillis()
         fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000 // 206 deadline
         if (BankMode.bankIntent(context)) { resumeFromBank(context, onStep, onResult); return }
-        waitForWifi(context, onStep) { ok ->
+        waitForWifi(context, onStep, gen = gen) { ok ->
+            if (!alive()) { onResult("Start stopped (cancelled while waiting for Wi-Fi, 207). Bank Stop = ABA-safe."); return@waitForWifi }
             if (!ok) { onResult("Start shell: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Start / Resume shell again. Upload diagnostics if it repeats."); return@waitForWifi }
             fun attempt(n: Int) {
                 if (!alive()) { onResult("Start stopped (cancelled or 90s limit, 206). Tap Start / Resume to retry, or Upload diagnostics."); return }
@@ -149,9 +153,13 @@ object ShellService {
         state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION || state == WifiState.P2P_ACTIVE
 
     fun classifyWifi(wifiEnabled: Boolean, connectedWifi: Boolean, p2pWithIp: Boolean, apUp: Boolean): WifiState = when {
+        // 207: wlan CONNECTED wins over car P2P/hotspot presence.
+        // Owner manual 206 check: wlan (car hotspot) + P2P both up
+        // classified P2P_ACTIVE, so Resume waited for Wi-Fi it
+        // already had. ADB needs the wlan STA; P2P is separate.
+        connectedWifi -> WifiState.CONNECTED
         apUp -> WifiState.HOTSPOT_ACTIVE
         p2pWithIp -> WifiState.P2P_ACTIVE
-        connectedWifi -> WifiState.CONNECTED
         wifiEnabled -> WifiState.ON_NO_CONNECTION
         else -> WifiState.OFF
     }
@@ -424,29 +432,49 @@ object ShellService {
             onResult("Shell service: already RUNNING — bank intent cleared"); return }
         if (!BankMode.canWrite(context)) {
             onResult("Resume needs the settings grant first: start shell once on home Wi-Fi (it grants it), or Settings > Developer options > Wireless debugging ON, then Start shell. Bank mode stays ON."); return }
-        if (wifiState(context) != WifiState.CONNECTED) {
-            // 204: ask + wait automatically; bank intent kept while
-            // waiting (wireless stays OFF, ABA-safe until Wi-Fi ready).
-            waitForWifi(context, onStep) { ok ->
-                if (ok) resumeFromBank(context, onStep, onResult)
-                else onResult("Resume: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank mode stays ON, wireless OFF.")
-            }; return }
         val gen = ++flowGen; val t0 = System.currentTimeMillis()
         fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000
+        // 207 wireless ON FIRST + verify, before any Wi-Fi wait.
+        // 206 manual result: Resume sat in the Wi-Fi wait with
+        // wireless still OFF (wlan+P2P misclassified, see
+        // classifyWifi); turning wireless ON manually first was
+        // the workaround. Explicit Resume = owner wants wireless
+        // ON, so do it first, verify adb_wifi_enabled=1, log the
+        // branch, only then wait for Wi-Fi (cancellable).
+        onStep("Resume: turning wireless debugging ON first\u2026 (207)")
+        ShellSpike.resetManager("Resume wireless-first (207: no stale pre-Bank ADB)")
+        val wirelessOk = BankMode.set(context, false, shellRunning = false) && BankMode.wirelessOn(context)
+        log("Shell resume branch (207): wireless-first ok=$wirelessOk detail=${BankMode.lastSetDetail} state=${wifiState(context)} $wifiDetail")
+        if (!wirelessOk) {
+            onResult("Resume failed: could not turn wireless ON (${BankMode.lastSetDetail}). Bank mode stays ON, wireless OFF. Upload diagnostics."); return }
+        BankMode.setBankIntent(context, false)
+        if (wifiState(context) != WifiState.CONNECTED) {
+            log("Shell resume branch (207): wireless ON verified, waiting for Wi-Fi (Bank Stop cancels)")
+            waitForWifi(context, onStep, gen = gen) { ok ->
+                if (gen != flowGen) onResult("Resume stopped (cancelled while waiting for Wi-Fi, 207). Bank Stop = ABA-safe.")
+                else if (ok) { log("Shell resume branch (207): Wi-Fi connected after wait, continuing Resume"); resumeAttempts(context, gen, System.currentTimeMillis(), onStep, onResult) }
+                else onResult("Resume: wireless ON but no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank Stop for ABA-safe.")
+            }; return }
+        log("Shell resume branch (207): wireless ON verified + Wi-Fi CONNECTED, no wait")
+        resumeAttempts(context, gen, t0, onStep, onResult)
+    }
+
+    /** 207: Resume attempts after wireless-first verify. */
+    private fun resumeAttempts(context: Context, gen: Int, t0: Long, onStep: (String) -> Unit, onResult: (String) -> Unit) {
+        fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000
         fun attempt(n: Int) {
-            if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 206). Bank Stop = ABA-safe; tap Resume on Wi-Fi to retry."); return }
-            onStep("Resume $n/3: turning wireless debugging ON… (up to ~90s total, Bank Stop cancels, 206)")
-            ShellSpike.resetManager("Resume attempt $n (206: no stale pre-Bank ADB)")
-            BankMode.setBankIntent(context, false)
-            if (!BankMode.set(context, false, shellRunning = false)) {
-                onResult("Resume failed: could not turn wireless ON (${BankMode.lastSetDetail}). Upload diagnostics."); return }
+            if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 207). Bank Stop = ABA-safe; tap Resume on Wi-Fi to retry."); return }
+            onStep("Resume $n/3: wireless ON verified, probing + starting shell\u2026 (up to ~90s total, Bank Stop cancels, 207)")
+            ShellSpike.resetManager("Resume attempt $n (207: no stale pre-Bank ADB)")
+            if (!BankMode.wirelessOn(context) && !BankMode.set(context, false, shellRunning = false)) {
+                onResult("Resume failed: wireless turned OFF again (${BankMode.lastSetDetail}). Upload diagnostics."); return }
             onStep("Resume $n/3: probing shell (id)…")
             ShellSpike.connectAndProbe(context) { probe ->
                 log("Shell resume probe $n/3: $probe")
-                if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 206)."); return@connectAndProbe }
+                if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 207)."); return@connectAndProbe }
                 onStep("Resume $n/3: starting shell…")
                 ensureReady(context, "resume") { msg ->
-                    if (!alive() && !isRunning()) onResult("Resume stopped (cancelled or 90s limit, 206). Upload diagnostics if it repeats.")
+                    if (!alive() && !isRunning()) onResult("Resume stopped (cancelled or 90s limit, 207). Upload diagnostics if it repeats.")
                     else if (isRunning()) onResult("Resume OK: shell RUNNING, wireless ON ($msg)")
                     else if (n < 3) { onStep("Resume $n/3 failed, retrying…"); attempt(n + 1) }
                     else onResult("Resume failed after 3 tries, wireless left ON: $msg Upload diagnostics.")

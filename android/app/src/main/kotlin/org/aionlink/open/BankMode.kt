@@ -22,6 +22,11 @@ object BankMode {
         Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 0
     } catch (_: Exception) { false }
 
+    /** 207: direct verify wireless debugging is ON (Resume first step). */
+    fun wirelessOn(context: Context): Boolean = try {
+        Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1
+    } catch (_: Exception) { false }
+
     /** Wireless debugging is enabled only to start a dead shell. */
     fun shouldEnableWireless(on: Boolean, shellRunning: Boolean): Boolean = !on // 200 keep ON running or not
 

@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.207-research — 2026-12-28
+
+Resume order fix (206 manual result: Resume sat in Wi-Fi
+wait with wireless still OFF; wlan + car P2P both up was
+classified P2P_ACTIVE, hiding the connected wlan).
+Resume now turns wireless debugging ON first and verifies
+adb_wifi_enabled=1 before any Wi-Fi wait, logs which
+branch it took, and the Wi-Fi wait is cancellable (Bank
+Stop cancels the wait and writes wireless OFF). Wi-Fi
+classification: connected wlan wins over P2P/hotspot
+presence. Emulator verifies logic/UI only; Samsung
+Resume on car hotspot is phone proof.
+
 ## 0.42.0.206-research — 2026-12-28
 
 Resume stuck fix + car-hotspot diagnose (205 log: ADB id

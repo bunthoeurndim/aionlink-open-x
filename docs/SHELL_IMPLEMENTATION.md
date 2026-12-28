@@ -52,10 +52,12 @@ Key files (all `android/app/src/main/kotlin/org/aionlink/open/`):
    re-enabled wireless ~5s after Bank ON, breaking ABA-safe).
    ABA detects wireless (and USB) debugging ON, not the shell itself
    (owner test 2026-12-25: USB+wireless OFF + shell on = ABA works).
-4. **Resume**: explicit tap only. Wait for real Wi-Fi if none (intent
-   kept, wireless stays OFF while waiting) → wireless ON → bounded
+4. **Resume**: explicit tap only. Wireless ON FIRST + verify
+   `adb_wifi_enabled=1` (207; 206 manual result below) → wait for
+   real Wi-Fi if none (cancellable, branch logged) → bounded
    probe `id` → start → verify RUNNING → bounded retries, visible
-   step/elapsed, overall deadline, Bank Stop cancels (206).
+   step/elapsed, overall deadline, Bank Stop cancels incl. the
+   Wi-Fi wait and writes wireless OFF (207).
    Mini-apps relaunch fresh (new virtual display); old display is gone.
 5. **Restart needs suitable Wi-Fi once.** Home Wi-Fi is the known
    route. Car hotspot: see diagnosis below. No Wi-Fi + dead shell =
@@ -123,7 +125,9 @@ Key files (all `android/app/src/main/kotlin/org/aionlink/open/`):
 - Status truth: derive from live binder ping, not cached flags
   (192/193 contradictions). Dashboard shows Shell/Wireless/Wi-Fi/Bank.
 - Wi-Fi classification: switch on ≠ connected ≠ validated ≠ P2P ≠
-  own hotspot. `wifiDetail` logs all. Unvalidated car-hotspot Wi-Fi
+  own hotspot. `wifiDetail` logs all. Connected wlan WINS over
+  P2P/hotspot presence (207): wlan+P2P both up classified
+  P2P_ACTIVE in 206, hiding the connected wlan from Resume. Unvalidated car-hotspot Wi-Fi
   (`internetValidated=false`) can still carry ADB (below) — do not
   fast-fail on validation alone; fail on discovery result.
 - Log evidence loss: shell log capped 30 evicted probe errors (205).
@@ -187,10 +191,23 @@ never tell owner to tap a proposed feature before it ships.
   shell-on), what only phone/car can prove. Owner test verdict
   overrides emulator/CI every time.
 
-## Open items after 206 (do not silently drop)
+## 206 manual result (owner, 2026-12-28 evening)
+
+206 Resume could sit in the Wi-Fi wait with wireless still OFF:
+wlan (car hotspot) + car P2P both present classified
+P2P_ACTIVE, so Resume waited for Wi-Fi it already had and
+never reached the wireless-ON step; turning wireless ON
+manually first was the workaround path. 207 makes that order
+automatic (wireless ON + verify first, wlan+P2P = CONNECTED,
+cancellable wait, branch logged every Resume/wait decision).
+Phone proof of 207 Resume still pending — do not claim fixed
+from emulator/CI.
+
+## Open items after 207 (do not silently drop)
 
 - Owner proof: home Start/Bank/Resume, car-hotspot Resume +
-  Diagnose verdict, Cancel/Bank while busy, Upload diagnostics.
+  Diagnose verdict, Cancel/Bank while busy incl. Wi-Fi wait,
+  Upload diagnostics.
 - Android Auto phone/car proof behind shell (Google/OSM panel,
   tap-focus/drag, rail, media/ReVanced, notifications Clear-local).
 - Merge PR #3 only after owner confirms; then default-theme choice.

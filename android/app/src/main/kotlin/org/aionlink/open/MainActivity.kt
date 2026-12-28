@@ -1864,7 +1864,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shell dashboard (206)", style = MaterialTheme.typography.titleMedium)
+                    Text("Shell dashboard (207)", style = MaterialTheme.typography.titleMedium)
                     Text(ShellService.dashboardStatus(context))
                     Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
                     Button(onClick = {
@@ -1877,11 +1877,10 @@ class MainActivity : ComponentActivity() {
                         Text(if (dashBusy) "Working\u2026 ${dashSecs}s / ~90s max (Bank Stop cancels)" else "Start / Resume shell (one click, auto, ~90s max)")
                     }
                     OutlinedButton(onClick = {
-                        ShellService.cancelFlow("Bank Stop tap (206)"); dashBusy = false
-                        if (BankMode.bankIntent(context)) { dashStatus = "Bank mode already ON \u2014 wireless OFF, ABA-safe. Tap Start / Resume on Wi-Fi when done."; model.event(dashStatus) }
-                        else if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                            ShellSpike.resetManager("Bank Stop (206: no stale ADB across wireless OFF)")
-                            dashStatus = "Bank Stop: wireless OFF, shell stopped, ABA-safe (206). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
+                        ShellService.cancelFlow("Bank Stop tap (207: cancels Start/Resume incl. Wi-Fi wait)"); dashBusy = false
+                        if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
+                            ShellSpike.resetManager("Bank Stop (207: no stale ADB across wireless OFF)")
+                            dashStatus = "Bank Stop: cancelled, wireless OFF, shell stopped, ABA-safe (207). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
                         } else { dashStatus = "Bank Stop needs the settings grant: Start shell once on Wi-Fi first, then retry."; model.event(dashStatus) }
                     }, modifier = Modifier.fillMaxWidth()) { Text(if (dashBusy) "Bank Stop / Cancel (wireless OFF, ABA-safe)" else "Bank Stop (wireless OFF, ABA-safe)") }
                     OutlinedButton(onClick = {

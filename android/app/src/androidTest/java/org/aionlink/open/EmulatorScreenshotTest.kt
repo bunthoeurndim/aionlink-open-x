@@ -109,6 +109,10 @@ class EmulatorScreenshotTest {
         ShellService.log("emulator206 timestamp check")
         assertTrue(ShellService.logSnapshot().contains("emulator206"))
         android.util.Log.i("AionLink206", "cancel+log ok")
+        // 207 wlan+P2P = CONNECTED; Samsung Resume = phone proof
+        assertTrue(ShellService.classifyWifi(true, true, true, false) == ShellService.WifiState.CONNECTED)
+        assertTrue(ShellService.classifyWifi(true, false, true, false) == ShellService.WifiState.P2P_ACTIVE)
+        android.util.Log.i("AionLink207", "wlan+p2p connected ok")
     }
     @Test fun shellDump196() {
         val c = ShellService.dumpCommand()
