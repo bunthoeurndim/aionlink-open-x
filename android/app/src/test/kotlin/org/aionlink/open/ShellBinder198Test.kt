@@ -7,7 +7,7 @@ class ShellBinder198Test {
   val svc=File("src/main/kotlin/org/aionlink/open/ShellService.kt").readText()
   assertTrue(svc.contains("class ShellBinderProvider"))
   assertTrue(svc.contains("onBinderReceived"))
-  assertTrue(svc.contains("content://$pkg.shellbinder") || svc.contains(".shellbinder"))
+  assertTrue(svc.contains(".shellbinder"))
   assertTrue(svc.contains("provider call"))
   assertTrue(svc.contains("binder intake source="))
   val man=File("src/main/AndroidManifest.xml").readText()
