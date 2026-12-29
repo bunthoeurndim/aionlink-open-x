@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.216-research — 2026-12-29
+
+Steering-wheel keys via ICCOA CONTROL method 12
+CUSTOM_KEY_EVENT (Chinese Touareg implementation verified
+2026-12-29; Bluetooth disconnects during ICCOA projection,
+so Bluetooth cannot carry wheel keys while CarLink is up).
+Protobuf decode action/keycode/meta/timestamp; next 87,
+previous 88, play/pause 85, play 126, pause 127 dispatched
+to Lite bridge or active media session (mini-app music),
+DOWN/UP pairs preserved, metaState forwarded. UIBC type-2
+key fallback kept; same press on both paths deduped
+(250 ms DOWN window). Every method-12 frame and unknown
+CONTROL methods (bounded) logged decoded in diagnostics —
+one drive proves whether the i60 sends wheel keys at all.
+Non-media keycodes logged, not dispatched, until proven.
+Phone/car proof pending; not hardware-verified yet.
+
 ## 0.42.0.215-research — 2026-12-29
 
 Dark-blue transparent overlay, touch dead, image normal,

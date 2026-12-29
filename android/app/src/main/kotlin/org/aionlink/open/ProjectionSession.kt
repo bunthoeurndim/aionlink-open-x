@@ -134,6 +134,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         uibcKey = sessionKey.copyOf()
         touchWarned = false
         launcherOpened = false
+        WheelKeyDedupe.reset() // 216: fresh session, no stale dedupe
         val logged = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
         fun logFrame(label: String, frame: CarFrame) {
             if (logged.getOrPut(label) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() > MAX_LOGGED_FRAMES) return
@@ -175,7 +176,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     // custom_key_event, not as UIBC keys; the payload is logged in SessionControlServer.
                     SessionControlServer.METHOD_CUSTOM_KEY_EVENT -> mutableTouch.value = mutableTouch.value.copy(customKeys = mutableTouch.value.customKeys + 1)
                 }
-            }, onSent = { event("CONTROL channel sent: $it") }, onEvent = { event(it) }, onStatus = { status ->
+            }, onSent = { event("CONTROL channel sent: $it") }, onEvent = { event(it) },
+            onKeyEvent = { key -> main.post { handleWheelKey(key.action, key.keyCode, key.metaState, "CONTROL12") } },
+            onStatus = { status ->
                 if (mutableControl.value.stage != status.stage) event("CONTROL channel: ${status.stage}")
                 if (mutableControl.value.carConfig != status.carConfig) event("Car configuration: ${status.carConfig}")
                 mutableControl.value = status
@@ -232,9 +235,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 // so next/previous did nothing in Android Auto. Log every key: the next car test
                 // must show which key codes the wheel actually sends.
                 mutableTouch.value = mutableTouch.value.copy(keys = mutableTouch.value.keys + 1)
-                event("UIBC key: action=${input.action} keyCode=${input.keyCode}")
+                event("wheel-key UIBC type2 action=${input.action} keyCode=${input.keyCode} meta=${input.metaState}")
                 if (UibcMediaKeys.isMedia(input.keyCode)) {
-                    if (deliverMediaKey(input)) mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
+                    handleWheelKey(input.action, input.keyCode, input.metaState, "UIBC")
                     return@post
                 }
             }
@@ -301,6 +304,20 @@ class ProjectionSession(private val context: Context, private val savings: Phone
      * other mode: straight to the phone's active media session, which is the music app in
      * mirror mode and the dashboard's media card in car mode.
      */
+    /** Build 216: one entry for wheel keys from CONTROL12 and UIBC.
+     * Media codes dispatch to Lite bridge / active media session
+     * (mini-app music included); non-media codes are logged only
+     * until their meaning is proven in-car. Deduped across paths. */
+    private fun handleWheelKey(action: Int, keyCode: Int, metaState: Int, source: String) {
+        if (!UibcMediaKeys.isMedia(keyCode)) {
+            event("wheel-key $source non-media keyCode=$keyCode action=$action: logged, not dispatched"); return }
+        if (!WheelKeyDedupe.accept(action, keyCode, SystemClock.uptimeMillis())) {
+            event("wheel-key $source duplicate DOWN keyCode=$keyCode deduped"); return }
+        val ok = deliverMediaKey(UibcEvent.Key(action, keyCode, metaState))
+        event("wheel-key $source dispatched keyCode=$keyCode action=$action ok=$ok")
+        if (ok) mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
+    }
+
     private fun deliverMediaKey(key: UibcEvent.Key): Boolean {
         if (key.action != KeyEvent.ACTION_DOWN && key.action != KeyEvent.ACTION_UP) return false
         val display = carDisplay
@@ -323,7 +340,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             key.keyCode == lastMediaKeyCode && lastMediaDownTime != 0L -> lastMediaDownTime
             else -> now
         }
-        audio.dispatchMediaKeyEvent(KeyEvent(downTime, now, key.action, key.keyCode, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(downTime, now, key.action, key.keyCode, 0, key.metaState))
         return true
     }
 

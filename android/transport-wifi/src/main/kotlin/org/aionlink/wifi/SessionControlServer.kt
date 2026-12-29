@@ -23,6 +23,28 @@ data class ControlChannelStatus(
 /** Header of a frame received from the car; the payload stays inside the channel. */
 data class CarFrame(val category: Int, val method: Int, val messageType: Int)
 
+/** Build 216: decoded CONTROL method 12 CUSTOM_KEY_EVENT (Chinese
+ * Touareg ICCOA implementation, verified 2026-12-29): protobuf
+ * #1 action (0 DOWN, 1 UP), #2 keycode (Android KeyEvent code:
+ * 87 next, 88 previous, 85 play/pause, 126 play, 127 pause),
+ * #3 meta_state, #4 timestamp ms. Bluetooth disconnects during
+ * ICCOA projection, so this channel is the wheel-key route. */
+data class CarKeyEvent(val action: Int, val keyCode: Int, val metaState: Int, val timestampMs: Long)
+
+object CustomKeyEvent {
+    fun decode(plain: ByteArray): CarKeyEvent {
+        var action = 0; var keyCode = 0; var meta = 0; var ts = 0L
+        ProtoScan.walk(plain, onVarint = { field, value -> when (field) {
+            1 -> action = value.toInt(); 2 -> keyCode = value.toInt()
+            3 -> meta = value.toInt(); 4 -> ts = value } })
+        return CarKeyEvent(action, keyCode, meta, ts)
+    }
+    fun keyName(keyCode: Int): String = when (keyCode) {
+        85 -> "PLAY_PAUSE"; 86 -> "STOP"; 87 -> "NEXT"; 88 -> "PREVIOUS"
+        89 -> "REWIND"; 90 -> "FAST_FORWARD"; 126 -> "PLAY"; 127 -> "PAUSE"
+        else -> "KEY_$keyCode" }
+}
+
 /**
  * Phone-side CONTROL listener observed in Samsung (r5/f.java: SocketChannel(CONTROL, server=true, encrypted=true),
  * bound to the phone's group address on port 57219). Headers are clear; bodies use the AUTH session envelope.
@@ -39,6 +61,8 @@ class SessionControlServer(
     private val onSent: (String) -> Unit = {},
     /** Plain-language notes for the app log (never raw payloads). */
     private val onEvent: (String) -> Unit = {},
+    /** Build 216: decoded steering-wheel key (CONTROL method 12). */
+    private val onKeyEvent: (CarKeyEvent) -> Unit = {},
     private val onStatus: (ControlChannelStatus) -> Unit
 ) : AutoCloseable {
     companion object {
@@ -103,6 +127,7 @@ class SessionControlServer(
      *  null=neither seen yet. Guards the 215 PAUSED-echo override: a car
      *  that explicitly backgrounded us gets its PAUSED echo honoured. */
     @Volatile private var carForeground: Boolean? = null
+    @Volatile private var unknownControlLogged = 0
     private val pendingAppStateAcks =
         java.util.concurrent.ConcurrentHashMap<Long, Pair<String, Long>>()
 
@@ -185,11 +210,20 @@ class SessionControlServer(
                 }
             }
             if (control && parsed.method == METHOD_CUSTOM_KEY_EVENT && plain != null) {
-                // Only the small protobuf field values are logged, never the raw payload; the count
-                // reaches the diagnostics export so a wheel press can be matched to its key code.
-                val fields = mutableListOf<String>()
-                ProtoScan.walk(plain, onVarint = { field, value -> fields += "$field=$value" })
-                onEvent("Car custom key: ${fields.joinToString()}")
+                // 216: decode + dispatch, not just log. Every method-12
+                // frame is logged decoded so a wheel press (or its
+                // absence) is provable from diagnostics alone.
+                val key = CustomKeyEvent.decode(plain)
+                onEvent("wheel-key CONTROL12 action=${key.action} keyCode=${key.keyCode} " +
+                    "(${CustomKeyEvent.keyName(key.keyCode)}) meta=${key.metaState} ts=${key.timestampMs} seq=${parsed.sequence}")
+                if (active) onKeyEvent(key)
+            }
+            if (control && methodName(parsed.method) == "unknown" && unknownControlLogged < 60) {
+                // 216: unknown CONTROL methods logged (bounded) — a wheel
+                // key arriving on an unmapped method must not be silent.
+                unknownControlLogged++
+                onEvent("CONTROL unknown method=${parsed.method} type=${parsed.messageType} " +
+                    "seq=${parsed.sequence} bodyBytes=${plain?.size ?: -1}")
             }
             if (parsed.messageType == UCarFrameWriter.TYPE_SEND_SYNC) {
                 // SocketChannel.onMessage → UCarMessage.obtainAckMessage(seq): RAW, RES, category ACK, method 0.
