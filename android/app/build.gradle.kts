@@ -11,7 +11,7 @@ android {
         // Build tracking: bump both on every delivered build. versionName is 0.42.0.<code>-research
         // so the home screen (which shows up to the first "-") and the diagnostics export both
         // carry the build number; the workflow names the APK file from this versionName.
-        versionCode = 211; versionName = "0.42.0.211-research"
+        versionCode = 212; versionName = "0.42.0.212-research"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Optional fixed signing key (android/keystore.properties, never committed) so every PC produces APKs that update
@@ -31,6 +31,15 @@ android {
         buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("shared") } }
     }
     buildFeatures { compose = true; aidl = true }
+    // Build 212: native shell starter (daemonize before JVM). AGP 8.9
+    // auto-downloads the pinned NDK/CMake in CI after licenses are
+    // accepted by the workflow; no workflow change needed for that.
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    defaultConfig { externalNativeBuild { cmake { abiFilters("arm64-v8a", "armeabi-v7a", "x86_64") } } }
+    // Starter must be extracted to nativeLibraryDir to be exec'd via
+    // adbd; compressed-in-APK libs (default) cannot be executed.
+    packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21
         // NewPipeExtractor needs java.nio APIs below API 33: core library desugaring.

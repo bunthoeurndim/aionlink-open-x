@@ -1,5 +1,20 @@
 # Changes
 
+## 0.42.0.212-research — 2026-12-29
+
+Native shell starter: 211 fork-after-JVM daemonize killed binder
+after 0s (owner diagnostics 2026-12-29, Wi-Fi still connected).
+212 daemonizes before JVM like Shizuku: C starter
+(lib aionlink_shell_starter.so, NDK/CMake, extracted via
+extractNativeLibs + legacy jniLibs packaging) forks, setsid,
+forks, redirects stdio to launch log, closes inherited adbd
+fds, ignores SIGHUP, execs app_process ShellServiceMain.
+daemonize211 removed; protect kept. Starter missing falls back
+to plain launch + continuous hold. Survival test: starter212
+Wi-Fi off 120s vs plain-hold. Phone proof pending: shell READY,
+Wi-Fi off/disconnected 2min, Preview/car mini-app + sound,
+wireless OFF, Bank/ABA. Not yet hardware-verified.
+
 ## 0.42.0.211-research — 2026-12-29
 
 Shell detach Wi-Fi disconnect: ShellServiceMain self-daemonize

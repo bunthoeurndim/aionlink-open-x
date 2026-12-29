@@ -5,7 +5,7 @@ import java.io.File
 class ShellSurvival200Test {
 @Test fun variants() {
 val dir="/data/app/base.apk"; val pkg="org.aionlink.open.lab"
-assertEquals(listOf("daemonize211","double-fork","setsid-redirect","plain-hold"), ShellService.survivalVariants)
+assertEquals(listOf("starter212","plain-hold"), ShellService.survivalVariants)
 assertTrue(ShellService.survivalCommand("plain",dir,pkg).contains("echo plain:"))
 val s=ShellService.survivalCommand("setsid-sleep",dir,pkg)
 assertTrue(s.contains("setsid app_process")); assertTrue(s.contains("sleep 2")); assertFalse(s.contains("setsid sh -c"))

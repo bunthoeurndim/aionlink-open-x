@@ -4,7 +4,7 @@ import org.junit.Test
 import java.io.File
 class ShellLaunch199Test {
  @Test fun plainPrimaryNoSetsid(){
-  val c=ShellService.freshShellCommand("/data/app/base.apk","org.aionlink.open.lab")
+  val c=ShellService.plainShellCommand("/data/app/base.apk","org.aionlink.open.lab")
   assertFalse(c.contains("setsid")); assertFalse(c.contains("nohup")); assertFalse(c.contains("pkill"))
   assertTrue(c.contains("echo plain:"))
  }
