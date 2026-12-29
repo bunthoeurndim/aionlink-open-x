@@ -216,7 +216,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         mutableTouch.value = mutableTouch.value.copy(frameWidth = input.width, frameHeight = input.height)
                         if (!car.isExternalContent()) {
                             // Build 76: all fingers, so pinch reaches the maps.
-                            car.touch(input.action, input.pointers)
+                            car.touch(input.action, input.pointers, frameWidth, frameHeight) // 213 dynamic frame->display
                             mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
                         } else {
                             val sent = headunitBridge?.touch(input.action, input.pointers.map { it.id }.toIntArray(),

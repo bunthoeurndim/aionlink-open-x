@@ -12,6 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,6 +25,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -1922,12 +1928,90 @@ class MainActivity : ComponentActivity() {
                     if (dashUpload.isNotEmpty()) Text(dashUpload)
                 }
             }
-            // 210 performance monitor: GREEN/YELLOW/RED + numbers.
-            val perfSample = PerfMonitor.sample(context)
+            // 213 graphical performance: collapsed by default to
+            // save screen space; tap to expand bars + sparklines
+            // per metric. Polls at the monitor's 10s sample rate.
+            var perfExpanded by rememberSaveable { mutableStateOf(false) }
+            var perfTick by remember { mutableStateOf(0) }
+            LaunchedEffect(perfExpanded) {
+                while (true) { kotlinx.coroutines.delay(10_000); perfTick++ }
+            }
+            val perfSample = remember(perfTick) { PerfMonitor.sample(context) }
+            val perfHistory = remember(perfTick) { PerfMonitor.historySnapshot() }
+            val perfStatus = PerfMonitor.status(perfSample)
+            val perfColor = when (perfStatus) {
+                "GREEN" -> Color(0xFF2E7D32); "YELLOW" -> Color(0xFFF9A825); else -> Color(0xFFC62828)
+            }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Performance monitor (211): ${PerfMonitor.status(perfSample)}", style = MaterialTheme.typography.titleMedium)
-                    Text(PerfMonitor.snapshot(context))
+                    Row(Modifier.fillMaxWidth().clickable { perfExpanded = !perfExpanded },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Performance (213): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
+                        Text(if (perfExpanded) "\u25BE" else "\u25B8")
+                    }
+                    if (perfSample != null) {
+                        // Collapsed summary bars: CPU / temp / fps.
+                        val summary = listOf(
+                            Triple("CPU", "${"%.0f".format(perfSample.cpuPct)}%", perfFraction(perfSample.cpuPct, 100.0)),
+                            Triple("Temp", "${perfSample.battTempC}\u00B0C", perfFraction(perfSample.battTempC, 50.0)),
+                            Triple("Video", "${"%.0f".format(perfSample.videoFps)}/${PerfMonitor.videoTargetFps} fps",
+                                perfFraction(perfSample.videoFps, PerfMonitor.videoTargetFps.toDouble())))
+                        summary.forEach { (label, value, frac) ->
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(label, modifier = Modifier.width(56.dp))
+                                LinearProgressIndicator(progress = { frac },
+                                    modifier = Modifier.weight(1f).height(10.dp), color = perfColor)
+                                Spacer(Modifier.width(10.dp)); Text(value)
+                            }
+                        }
+                    } else Text("No sample yet")
+                    if (perfExpanded && perfSample != null) {
+                        val metrics: List<Triple<String, String, Pair<Float, List<Double>>>> = listOf(
+                            Triple("CPU", "${"%.0f".format(perfSample.cpuPct)}%",
+                                perfFraction(perfSample.cpuPct, 100.0) to perfHistory.map { it.cpuPct / 100.0 }),
+                            Triple("Battery temp", "${perfSample.battTempC}\u00B0C thermal ${perfSample.thermal}",
+                                perfFraction(perfSample.battTempC, 50.0) to perfHistory.map { it.battTempC / 50.0 }),
+                            Triple("Video fps", "${"%.1f".format(perfSample.videoFps)}/${PerfMonitor.videoTargetFps}",
+                                perfFraction(perfSample.videoFps, PerfMonitor.videoTargetFps.toDouble()) to
+                                    perfHistory.map { it.videoFps / PerfMonitor.videoTargetFps.coerceAtLeast(1) }),
+                            Triple("Bitrate", "${perfSample.bitrateKbps}/${PerfMonitor.videoTargetBitrate / 1000} kbps",
+                                perfFraction(perfSample.bitrateKbps.toDouble(), (PerfMonitor.videoTargetBitrate / 1000).toDouble()) to
+                                    perfHistory.map { it.bitrateKbps.toDouble() / (PerfMonitor.videoTargetBitrate / 1000).coerceAtLeast(1) }),
+                            Triple("Encode", "${"%.1f".format(perfSample.encodeMsPerFrame)} ms/frame",
+                                perfFraction(perfSample.encodeMsPerFrame, 33.0) to perfHistory.map { it.encodeMsPerFrame / 33.0 }),
+                            Triple("Memory", "${perfSample.memMb} MB",
+                                perfFraction(perfSample.memMb.toDouble(), 1024.0) to perfHistory.map { it.memMb / 1024.0 }),
+                            Triple("Battery", "${perfSample.batteryPct}% drain ${PerfMonitor.drainPer10Min()?.let { "%.1f%%/10min".format(it) } ?: "measuring"}",
+                                perfFraction(perfSample.batteryPct.toDouble(), 100.0) to perfHistory.map { it.batteryPct / 100.0 }),
+                            Triple("Shell alive", "${perfSample.shellAliveSec}s restarts ${perfSample.restarts} mini ${perfSample.miniApp}",
+                                perfFraction(perfSample.shellAliveSec.toDouble(), 3600.0) to perfHistory.map { it.shellAliveSec / 3600.0 }))
+                        metrics.forEach { (label, value, barAndHistory) ->
+                            val (frac, points) = barAndHistory
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row { Text(label, modifier = Modifier.weight(1f)); Text(value) }
+                                LinearProgressIndicator(progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().height(10.dp), color = perfColor)
+                                Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+                                    if (points.size < 2) {
+                                        drawLine(perfColor, Offset(0f, size.height / 2),
+                                            Offset(size.width, size.height / 2), strokeWidth = 3f, cap = StrokeCap.Round)
+                                    } else {
+                                        val stepX = size.width / (points.size - 1)
+                                        for (i in 1 until points.size) {
+                                            val y0 = size.height * (1f - points[i - 1].toFloat().coerceIn(0f, 1f))
+                                            val y1 = size.height * (1f - points[i].toFloat().coerceIn(0f, 1f))
+                                            drawLine(perfColor, Offset(stepX * (i - 1), y0),
+                                                Offset(stepX * i, y1), strokeWidth = 3f, cap = StrokeCap.Round)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text(PerfMonitor.snapshot(context), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)

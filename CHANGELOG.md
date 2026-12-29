@@ -1,5 +1,31 @@
 # Changes
 
+## 0.42.0.213-research — 2026-12-29
+
+Screen-off touch, dynamic touch mapping, Maps voice, performance
+(owner diagnostics 2026-12-29, Build 212: shell alive 24649s,
+inject=false display=503 screen off, CPU 55-101%, thermal 2).
+Touch: inject waits for result, logs display state + physical
+interactive; on DOWN inject=false, refocus mini-app + request
+virtual-display power only (guarded: disabled for session if
+physical panel wakes), retry once — phone screen stays OFF, no
+wake key. Dynamic mapping: car touch frame (declared 1920x972)
+rescaled to actual encoded/display size (1920x960 or any
+negotiated size) before dashboard/mini-app dispatch; mini rect
+rounded not truncated; mini touch events now ordered on one
+queue with MOVE coalescing (thread-per-event reordered scroll).
+Audio ALL: + navigation guidance + sonification usages with
+privileged playback capture (Maps voice to car); voice-
+communication usages attempted for VoIP call voice, automatic
+fallback without them if policy registration denied. Cellular
+telephony downlink is not a capturable player — not claimed.
+Performance: mini-app surface capped 30fps, encoder static
+repeat 2 frame intervals, thermal ladder starts at LIGHT
+(85%/60%/50% bitrate), perf card graphical bars + sparklines,
+expandable/collapsed to save screen space. Phone/car proof
+pending: screen-off Maps touch/scroll, guidance voice, call
+voice, battery/thermal drive. Not yet hardware-verified.
+
 ## 0.42.0.212-research — 2026-12-29
 
 Native shell starter: 211 fork-after-JVM daemonize killed binder

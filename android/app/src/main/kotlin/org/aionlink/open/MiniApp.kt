@@ -90,13 +90,25 @@ class MiniAppHost(
         }
     }
 
+    // 213: ONE ordered touch queue. Thread-per-event let binder
+    // calls race: MOVE/UP could overtake DOWN, scroll jumped and
+    // Maps sometimes ignored the gesture until re-show refocused.
+    // Consecutive queued MOVEs coalesce to the latest (scroll
+    // stays current, queue never backlogs behind a slow inject).
+    private val touchThread = android.os.HandlerThread("AionLink-mini-touch").apply { start() }
+    private val touchQueue = Handler(touchThread.looper)
+    private val MOVE_TOKEN = Any()
+
     /** Build 87: forward a touch event to the service for injection. */
     fun touch(displayId: Int, action: Int, pointers: List<Triple<Int, Float, Float>>, downTime: Long) {
         val svc = service
         if (svc == null) { MiniAppLog.add("touch no-service display=$displayId"); return }
         val isDown = action and android.view.MotionEvent.ACTION_MASK ==
             android.view.MotionEvent.ACTION_DOWN
-        Thread {
+        val isMove = action and android.view.MotionEvent.ACTION_MASK ==
+            android.view.MotionEvent.ACTION_MOVE
+        if (isMove) touchQueue.removeCallbacksAndMessages(MOVE_TOKEN)
+        val task = Runnable {
             try {
                 val r = svc.injectTouchResult(displayId, action,
                     pointers.map { it.first }.toIntArray(),
@@ -106,7 +118,9 @@ class MiniAppHost(
             } catch (e: Exception) {
                 if (isDown) MiniAppLog.add("touch error ${e.javaClass.simpleName}: ${e.message}")
             }
-        }.start()
+        }
+        if (isMove) touchQueue.postAtTime(task, MOVE_TOKEN, android.os.SystemClock.uptimeMillis())
+        else touchQueue.post(task)
     }
 
     /** Build 146: re-show after leave/return. The service holds ONE
@@ -134,6 +148,7 @@ class MiniAppHost(
     override fun close() {
         if (closed) return
         closed = true
+        touchQueue.removeCallbacksAndMessages(null); touchThread.quitSafely() // 213
         try { service?.releaseMiniAppDisplay() } catch (_: Exception) { }
         service = null
         try {
@@ -223,10 +238,11 @@ class MiniAppSurfaceView(
                 }
             }
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) downTime = event.downTime
-            val scaleX = displayW.toFloat() / view.width.coerceAtLeast(1)
-            val scaleY = displayH.toFloat() / view.height.coerceAtLeast(1)
+            // 213: dynamic view->display mapping, any screen/frame.
             val pointers = (0 until event.pointerCount).map { i ->
-                Triple(event.getPointerId(i), event.getX(i) * scaleX, event.getY(i) * scaleY)
+                val (mx, my) = mapMiniPoint(event.getX(i), event.getY(i),
+                    view.width, view.height, displayW, displayH)
+                Triple(event.getPointerId(i), mx, my)
             }
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN)
                 MiniAppLog.add("touch down display=$id view=${view.width}x${view.height}")
@@ -251,6 +267,10 @@ class MiniAppSurfaceView(
         isEnabled = true
         MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let {
+            // 213: cap mini-app rendering at car rate (Maps rendered
+            // 40fps+ into a 30fps encoder: GPU/CPU/battery waste).
+            try { it.setFrameRate(30f, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+            catch (_: Exception) { }
             if (host == null) startHost(it) else host?.reshow(it)
         }
     }

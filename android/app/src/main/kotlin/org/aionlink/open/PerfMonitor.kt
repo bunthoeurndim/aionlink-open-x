@@ -100,10 +100,13 @@ object PerfMonitor {
         else -> "GREEN"
     }
 
+    /** 213: history copy for graphical UI (bars/sparklines). */
+    @Synchronized fun historySnapshot(): List<Sample> = history.toList()
+
     @Synchronized fun snapshot(context: Context): String {
         val s = sample(context)
         val drain = drainPer10Min()
-        val head = "Performance monitor (211): ${status(s)}" +
+        val head = "Performance monitor (213): ${status(s)}" +
             (s?.let { " shellAlive=${it.shellAliveSec}s restarts=${it.restarts} holdHeartbeatAge=${ShellService.holdHeartbeatAgeSec()}s " +
                 "miniApp=${it.miniApp} miniAppFps=${"%.1f".format(it.videoFps)} frameDrops=${it.drops} " +
                 "carVideoFps=${"%.1f".format(it.videoFps)}/${videoTargetFps} bitrate=${it.bitrateKbps}kbps/${videoTargetBitrate / 1000}kbps " +
@@ -111,6 +114,10 @@ object PerfMonitor {
                 "temp=${it.battTempC}C thermal=${it.thermal} battery=${it.batteryPct}% " +
                 "drainPer10Min=${drain?.let { d -> "%.1f%%".format(d) } ?: "measuring"} pid=${Process.myPid()}" } ?: " no sample yet")
         val hist = history.takeLast(30).joinToString("\n") { "perf ${it.line()}" }
-        return head + if (hist.isEmpty()) "" else "\nPerformance history (211, 10s samples):\n$hist"
+        return head + if (hist.isEmpty()) "" else "\nPerformance history (213, 10s samples):\n$hist"
     }
 }
+
+/** 213: metric -> 0..1 bar fraction, pure for JVM tests/UI. */
+fun perfFraction(value: Double, max: Double): Float =
+    if (max <= 0 || value.isNaN()) 0f else (value / max).toFloat().coerceIn(0f, 1f)

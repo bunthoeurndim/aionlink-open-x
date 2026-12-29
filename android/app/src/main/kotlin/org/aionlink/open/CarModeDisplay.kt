@@ -220,17 +220,20 @@ class CarModeDisplay(
     }
 
     private fun applyThermal(status: Int) {
+        // 213: ladder starts at LIGHT (owner thermal=2/MODERATE
+        // for most of drive, CPU 55-101%): shed bitrate earlier.
         val step = when {
-            status >= PowerManager.THERMAL_STATUS_SEVERE -> 2
-            status >= PowerManager.THERMAL_STATUS_MODERATE -> 1
+            status >= PowerManager.THERMAL_STATUS_SEVERE -> 3
+            status >= PowerManager.THERMAL_STATUS_MODERATE -> 2
+            status >= PowerManager.THERMAL_STATUS_LIGHT -> 1
             else -> 0
         }
         if (step == thermalStep || !running) return
-        val target = when (step) { 2 -> bitrate / 2; 1 -> bitrate * 7 / 10; else -> bitrate }
+        val target = when (step) { 3 -> bitrate / 2; 2 -> bitrate * 6 / 10; 1 -> bitrate * 85 / 100; else -> bitrate }
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target) }) }
         catch (_: IllegalStateException) { return }
         thermalStep = step // 209 latch only after success
-        val halfFrames = step == 2 && !keepFullFpsWhenHot
+        val halfFrames = step == 3 && !keepFullFpsWhenHot
         relay?.frameDivisor = if (halfFrames) 2 else 1
         onNote("Thermal: state $status; video ${target / 1000} kbps" + if (halfFrames && relay != null) ", half frames" else "")
     }
@@ -251,7 +254,13 @@ class CarModeDisplay(
     private var miniTouchLatched: Boolean? = null
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
-    fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
+    fun touch(action: Int, rawPointers: List<UibcEvent.Pointer>, frameW: Int = 0, frameH: Int = 0) {
+        // 213: rescale declared car frame -> actual display size
+        // (1920x972 frame vs 1920x960 display drifted scroll).
+        val pointers = if (frameW > 0 && frameH > 0 && (frameW != width || frameH != height))
+            rawPointers.map { val (mx, my) = mapFramePoint(it.x.toFloat(), it.y.toFloat(), frameW, frameH, width, height)
+                UibcEvent.Pointer(it.id, mx.toInt(), my.toInt()) }
+            else rawPointers
         // Build 81: while a mini-app is up, car touches are replayed
         // as accessibility gestures on the car display (the pill is
         // on that display too, so it stays tappable).
@@ -299,6 +308,13 @@ class CarModeDisplay(
                 pointers.size, props2, coords2, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
             miniTarget.dispatchTouchEvent(ev2)
             ev2.recycle()
+            // 213: keep pointer bookkeeping in mini path too, else
+            // pointer-up index inference uses stale ids after scroll.
+            val masked2 = action and 0xFF
+            lastPointerIds = if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) emptyList()
+                else pointers.map { it.id }
+            pointers.forEach { lastPointerCoords[it.id] = it.x.toFloat() to it.y.toFloat() }
+            if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) lastPointerCoords.clear()
             return
         }
         val now = SystemClock.uptimeMillis()
@@ -544,7 +560,7 @@ class CarDashboardView(
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
                 view.bringToFront()
-                view.open(pkg, w.toInt(), h.toInt())
+                view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
         onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
