@@ -651,6 +651,9 @@ object ShellService {
      * silently on this Samsung (known since 195, reintroduced
      * 197). Wireless-off survival solved separately AFTER
      * binder works. Provider direct-pull (198) kept. */
+    /** Test overload: plain launch form, no pkill. */
+    fun freshShellCommand(sourceDir: String, pkg: String): String =
+        plainShellCommand(sourceDir, pkg)
     fun freshShellCommand(context: Context): String {
         val sourceDir = context.applicationInfo.sourceDir
         val pkg = context.packageName
