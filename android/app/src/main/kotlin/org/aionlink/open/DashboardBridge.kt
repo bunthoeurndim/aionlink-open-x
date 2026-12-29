@@ -107,6 +107,11 @@ class DashboardBridge(
          * reports must identify themselves next time). */
         @Volatile var locationDiagnostics: String = "no dashboard poll yet"
         @Volatile var displayModeDiagnostics: String = "not reported"
+        @Volatile var homeThemeDiagnostics: String = "not reported"
+        @Volatile var aaMediaFocused: Boolean = false
+        @Volatile var aaMapTapListener: (() -> Unit)? = null
+        @Volatile var aaFullMap: Boolean = false
+        @Volatile var aaMapButtonListener: ((String, Boolean, Double, Double, Double, Double, Double, Double, Double) -> Unit)? = null
     }
 
     private val appContext = context.applicationContext
@@ -893,9 +898,6 @@ class DashboardBridge(
     @JavascriptInterface
     fun localNowPlaying(): String = LocalMusicPlayer.stateJson(appContext)
 
-    @JavascriptInterface fun localPlayIndex(i: Int): Boolean =
-        LocalMusicPlayer.playTrack(appContext, i)
-
     @JavascriptInterface
     fun localPlayIndex(i: Int, positionSec: Int): Boolean =
         LocalMusicPlayer.playTrack(appContext, i, positionSec.coerceAtLeast(0) * 1000L)
@@ -963,6 +965,20 @@ class DashboardBridge(
     @JavascriptInterface
     fun reportDisplayMode(mode: String) {
         displayModeDiagnostics = mode.take(40)
+    }
+    @JavascriptInterface
+    fun reportAaFocus(mode: String) { aaMediaFocused = mode == "media"; aaFullMap = mode == "full" }
+    /** 208: native Full map/Split pill above Google mini-app surface
+     *  (HTML button is eaten by the native surface in Google mode). */
+    @JavascriptInterface
+    fun reportAaMapButton(label: String, visible: Boolean, x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
+        aaMapButtonListener?.invoke(label.take(20), visible, x, y, w, h, scale, stageX, stageY)
+    }
+    @JavascriptInterface
+    fun reportHomeTheme(theme: String) {
+        homeThemeDiagnostics = theme.take(40)
+        if (homeThemeDiagnostics != "auto") { aaFullMap = false; aaMediaFocused = false }
+        android.util.Log.i("AionLink", "home theme=$homeThemeDiagnostics")
     }
 
     @JavascriptInterface

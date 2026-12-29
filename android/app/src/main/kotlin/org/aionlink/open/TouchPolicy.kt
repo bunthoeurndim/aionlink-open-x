@@ -46,3 +46,25 @@ fun touchEventAction(rawAction: Int, pointerIds: List<Int>, previousIds: List<In
         ?: pointerIds.lastIndex.coerceAtLeast(0)
     return masked or (index shl 8)
 }
+
+/**
+ * Build 213: dynamic car-touch mapping. The car declares the frame
+ * its coordinates are in (owner log: 1920x972) while the encoded
+ * dashboard display is a different size (1920x960, or any
+ * negotiated mode). Dashboard dispatch used raw frame coords, so
+ * Y drifted up to 12px at the bottom (scroll offset) and any
+ * smaller negotiated mode mis-scaled badly. Rescale frame ->
+ * target per axis, clamped inside the target. Unknown frame
+ * (<=0) = identity (coords already in target space).
+ */
+fun mapFramePoint(x: Float, y: Float, frameW: Int, frameH: Int, targetW: Int, targetH: Int): Pair<Float, Float> {
+    if (frameW <= 0 || frameH <= 0 || targetW <= 0 || targetH <= 0) return x to y
+    val mx = x * targetW / frameW
+    val my = y * targetH / frameH
+    return mx.coerceIn(0f, (targetW - 1).coerceAtLeast(0).toFloat()) to
+        my.coerceIn(0f, (targetH - 1).coerceAtLeast(0).toFloat())
+}
+
+/** Build 213: mini-app local point -> virtual-display point, any sizes. */
+fun mapMiniPoint(x: Float, y: Float, viewW: Int, viewH: Int, displayW: Int, displayH: Int): Pair<Float, Float> =
+    mapFramePoint(x, y, viewW, viewH, displayW, displayH)

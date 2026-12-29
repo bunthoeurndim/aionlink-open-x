@@ -83,11 +83,11 @@ class CarModeDisplay(
             val input = encoder.createInputSurface(); surface = input
             encoder.start()
             running = true
+            PerfMonitor.videoTargetFps = fps; PerfMonitor.videoTargetBitrate = bitrate // 210
             Thread({ drain(encoder) }, "AionLink-car-h264").apply { isDaemon = true; start() }
-            watchThermal()
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
-            if (externalContent) { relay = SurfaceRelay(input, width, height); return }
+            if (externalContent) { relay = SurfaceRelay(input, width, height); watchThermal(); return } // 209 relay first
             val virtual = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
                 "AionLink-car", width, height, DENSITY, input,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
@@ -107,6 +107,7 @@ class CarModeDisplay(
                 setContentView(View(context).apply { setBackgroundColor(android.graphics.Color.BLACK) })
                 show()
             }
+            watchThermal() // 209 after relay/presentation
         } catch (error: Exception) {
             close()
             throw error
@@ -153,6 +154,7 @@ class CarModeDisplay(
             } else {
                 miniAppDisplayId = displayId
                 showMiniAppPill(displayId)
+                PerfMonitor.miniAppPkg = pkg // 210
                 onNote("Mini-app $pkg opened on the car screen (display $displayId)")
             }
         }
@@ -193,7 +195,7 @@ class CarModeDisplay(
     /** Back to the dashboard; the mini-app display is released. */
     fun closeMiniApp() {
         if (!miniAppActive) return
-        miniAppActive = false
+        miniAppActive = false; PerfMonitor.miniAppPkg = null // 210
         miniAppDisplayId = -1
         miniAppPill?.dismiss(); miniAppPill = null
         miniAppHost?.close(); miniAppHost = null
@@ -212,20 +214,26 @@ class CarModeDisplay(
         val listener = PowerManager.OnThermalStatusChangedListener { status -> applyThermal(status) }
         thermalListener = listener
         power.addThermalStatusListener(context.mainExecutor, listener)
+        // 209: apply CURRENT thermal status at start (owner hot
+        // minutes into mini-app; listener alone waits for change).
+        try { applyThermal(power.currentThermalStatus) } catch (_: Exception) {}
     }
 
     private fun applyThermal(status: Int) {
+        // 213: ladder starts at LIGHT (owner thermal=2/MODERATE
+        // for most of drive, CPU 55-101%): shed bitrate earlier.
         val step = when {
-            status >= PowerManager.THERMAL_STATUS_SEVERE -> 2
-            status >= PowerManager.THERMAL_STATUS_MODERATE -> 1
+            status >= PowerManager.THERMAL_STATUS_SEVERE -> 3
+            status >= PowerManager.THERMAL_STATUS_MODERATE -> 2
+            status >= PowerManager.THERMAL_STATUS_LIGHT -> 1
             else -> 0
         }
         if (step == thermalStep || !running) return
-        thermalStep = step
-        val target = when (step) { 2 -> bitrate / 2; 1 -> bitrate * 7 / 10; else -> bitrate }
+        val target = when (step) { 3 -> bitrate / 2; 2 -> bitrate * 6 / 10; 1 -> bitrate * 85 / 100; else -> bitrate }
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target) }) }
         catch (_: IllegalStateException) { return }
-        val halfFrames = step == 2 && !keepFullFpsWhenHot
+        thermalStep = step // 209 latch only after success
+        val halfFrames = step == 3 && !keepFullFpsWhenHot
         relay?.frameDivisor = if (halfFrames) 2 else 1
         onNote("Thermal: state $status; video ${target / 1000} kbps" + if (halfFrames && relay != null) ", half frames" else "")
     }
@@ -246,7 +254,13 @@ class CarModeDisplay(
     private var miniTouchLatched: Boolean? = null
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
-    fun touch(action: Int, pointers: List<UibcEvent.Pointer>) {
+    fun touch(action: Int, rawPointers: List<UibcEvent.Pointer>, frameW: Int = 0, frameH: Int = 0) {
+        // 213: rescale declared car frame -> actual display size
+        // (1920x972 frame vs 1920x960 display drifted scroll).
+        val pointers = if (frameW > 0 && frameH > 0 && (frameW != width || frameH != height))
+            rawPointers.map { val (mx, my) = mapFramePoint(it.x.toFloat(), it.y.toFloat(), frameW, frameH, width, height)
+                UibcEvent.Pointer(it.id, mx.toInt(), my.toInt()) }
+            else rawPointers
         // Build 81: while a mini-app is up, car touches are replayed
         // as accessibility gestures on the car display (the pill is
         // on that display too, so it stays tappable).
@@ -294,6 +308,13 @@ class CarModeDisplay(
                 pointers.size, props2, coords2, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
             miniTarget.dispatchTouchEvent(ev2)
             ev2.recycle()
+            // 213: keep pointer bookkeeping in mini path too, else
+            // pointer-up index inference uses stale ids after scroll.
+            val masked2 = action and 0xFF
+            lastPointerIds = if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) emptyList()
+                else pointers.map { it.id }
+            pointers.forEach { lastPointerCoords[it.id] = it.x.toFloat() to it.y.toFloat() }
+            if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) lastPointerCoords.clear()
             return
         }
         val now = SystemClock.uptimeMillis()
@@ -349,8 +370,10 @@ class CarModeDisplay(
         var config: ByteArray? = null
         try {
             while (running) {
+                val drainStart = SystemClock.elapsedRealtime() // 210 encode timing
                 val index = encoder.dequeueOutputBuffer(info, 100_000)
                 if (index < 0) continue
+                PerfMonitor.onEncodedFrame(info.size, SystemClock.elapsedRealtime() - drainStart) // 210
                 try {
                     val buffer = encoder.getOutputBuffer(index)
                     if (buffer != null && info.size > 0) {
@@ -470,6 +493,14 @@ class CarDashboardView(
      * leave the page thinking GNav is open, and its next fit() re-send
      * would pop the view back up. Positioned from the same placement the
      * page passes for the view itself. */
+    /** 208: native Full map/Split pill above Google surface. */
+    private val aaMapButton: TextView = TextView(context).apply {
+        text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        setPadding(dp(26), dp(14), dp(26), dp(14))
+        background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
+        visibility = View.GONE; isClickable = true
+        setOnClickListener { webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
+    }
     private val gnavBackButton: TextView = TextView(context).apply {
         text = "‹ Back"
         textSize = 20f
@@ -529,7 +560,7 @@ class CarDashboardView(
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
                 view.bringToFront()
-                view.open(pkg, w.toInt(), h.toInt())
+                view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
         onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
@@ -669,6 +700,10 @@ class CarDashboardView(
             youTubeView.exitFullscreen()
             return true
         }
+        if (DashboardBridge.aaFullMap) {
+            webView.evaluateJavascript("window.__aaSplitMap&&window.__aaSplitMap()", null)
+            return true
+        }
         if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible && !miniOverlay.isVisible) return false
         webView.evaluateJavascript("NightMapTest.railTap('home')", null)
         return true
@@ -676,11 +711,29 @@ class CarDashboardView(
 
     init {
         addView(webView)
+        DashboardBridge.aaMapTapListener = { main.post { webView.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
+            main.post {
+                aaMapButton.text = label
+                aaMapButton.visibility = if (visible) View.VISIBLE else View.GONE
+                if (visible) {
+                    val density = resources.displayMetrics.density
+                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                    aaMapButton.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
+                    aaMapButton.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
+                    aaMapButton.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
+                    aaMapButton.bringToFront()
+                }
+            }
+        }
         addView(gnavView)
         addView(miniView)
         addView(gnavBackButton)
         addView(youTubeView)
         addView(homeOverlay)
+        addView(aaMapButton)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".

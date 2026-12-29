@@ -12,6 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,6 +25,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -520,6 +526,17 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         return true
     }
     fun consumeExport() = exportCapture.consume()
+    /** 202: explicit Upload diagnostics with visible status.
+     * Same anonymized text as Save diagnostics; Muse fetches the
+     * uploaded log from the reports server for investigation, so
+     * Naomi need not send the file in chat. */
+    fun uploadDiagnostics(onStatus: (String) -> Unit) {
+        val text = export()
+        event("Upload diagnostics requested (202)")
+        ReportUploader.uploadNow(getApplication(), "diagnostics", text) { msg ->
+            event(msg); onStatus(msg)
+        }
+    }
     fun scan(iccoaOnly: Boolean = true) {
         AutoConnectService.stop(getApplication())
         // Build 71: a new attempt re-arms the share gate (and forgets
@@ -602,10 +619,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             val ws = ShellService.wifiState(getApplication())
             val shell = ShellService.isRunning()
             val bank = BankMode.isOn(getApplication())
-            val pinned = ShellService.pinnedPort(getApplication())
+            ShellService.pinnedPort(getApplication()) // clears stale pin (194)
             val path = when {
                 shell -> "shell-running"
-                pinned != 0 -> "shell-dead-loopback-pin-start"
                 ShellService.noNetworkBlocker(ws) -> "road-no-real-wifi"
                 else -> "shell-dead-real-wifi-background-start"
             }
@@ -615,10 +631,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             if (shell) {
                 // ABA-safe: wireless OFF, never turn it on for a running shell.
                 ShellService.ensureReadyAndVerify(getApplication(), "connect") { event("Pre-connect shell: $it") }
-            } else if (pinned != 0 || !ShellService.noNetworkBlocker(ws)) {
+            } else if (!ShellService.noNetworkBlocker(ws)) {
                 // Build176 owner: manual/auto car connect first ensures
                 // shell + wireless debugging connecting, before/with car.
-                // Loopback pin needs no Wi-Fi prerequisite.
                 ShellService.ensureReadyAndVerify(getApplication(), "connect-background") {
                     event("Background shell: $it")
                     mutableConnectionNotice.value = if (ShellService.isRunning()) "Shell ready — connecting car…" else "Shell OFF — connecting car, sound fallback"
@@ -627,7 +642,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         val holdForShell = !readOnly && projection.quality.mode() != ProjectionMode.LITE &&
             !ShellService.isRunning() &&
-            (ShellService.pinnedPort(getApplication()) != 0 || !ShellService.noNetworkBlocker(ShellService.wifiState(getApplication())))
+            !ShellService.noNetworkBlocker(ShellService.wifiState(getApplication()))
         if (holdForShell) {
             event("Connect hold: shell connecting, dashboard held until ready/timeout")
             val started = android.os.SystemClock.elapsedRealtime()
@@ -642,7 +657,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         } else prepareConnectionInternal(peerId, readOnly, skipQuick)
     }
     private fun prepareConnectionInternal(peerId: String, readOnly: Boolean = false, skipQuick: Boolean = false) {
-        event("Connect mode=${projection.quality.mode()} shell=${ShellService.service != null} bank=${BankMode.isOn(getApplication())}")
+        event("Connect mode=${projection.quality.mode()} shell=${ShellService.isRunning()} bank=${BankMode.isOn(getApplication())}")
         if (discovery.observedBleDevice(peerId) == null) { event("Receiver unavailable; search again"); return }
         if (!readOnly) {
             // Build 71, issue 3 — Wi-Fi gate, before ANY connect work:
@@ -1112,11 +1127,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("Local music: track=${LocalMusicPlayer.currentTrack?.title ?: "none"}; " +
             "lastError=${LocalMusicPlayer.lastError.ifEmpty { "none" }}")
         appendLine("Dashboard display mode: ${DashboardBridge.displayModeDiagnostics}")
+        appendLine("Dashboard home theme: ${DashboardBridge.homeThemeDiagnostics}")
         appendLine("Fallback log (latest last):\n${FallbackLog.snapshot().joinToString("\n").ifEmpty { "none recorded" }}")
         appendLine("Default mode: ${projection.quality.mode()}; auto-connect watch: ${if (projection.quality.autoWatch.value) "ON" else "OFF"}; keep 30 fps when hot: ${if (projection.quality.keepFullFpsWhenHot.value) "ON" else "OFF"}; reduce bass clipping: ${if (projection.quality.reduceClipping.value) "ON" else "OFF"}; mute phone when connected: ${if (projection.quality.mutePhoneWhenConnected.value) "ON" else "OFF"}")
         appendLine("Shell wifi/hotspot: ${ShellService.wifiDetail}; ${ShellService.hotspotDetail}")
         appendLine("Shell diagnose: ${ShellService.diagnoseDetail(getApplication())}")
         appendLine("Shell log (latest last):\n${ShellService.logSnapshot().ifEmpty { "none recorded" }}")
+        appendLine(PerfMonitor.snapshot(getApplication())) // 210 performance history
+        appendLine(ShellService.survivalPersisted(getApplication()))
         appendLine("Shizuku sound last error: ${ShizukuAudio.lastSoundError}")
         appendLine("Sound route: setting=${if (projection.quality.shizukuSound.value) "SHIZUKU" else "SHARE_SCREEN"}; mode=${projection.quality.shizukuSoundMode.value}; apps=${projection.quality.shizukuSoundApps.value.size}; shizuku=${ShizukuAudio.status(getApplication())}; effective=${effectiveSoundRoute(projection.quality.shizukuSound.value, projection.quality.shizukuSoundMode.value, ShizukuAudio.ready(getApplication()))}")
         appendLine("Last car-found alert: ${AutoConnectService.lastAlertAt(getApplication()).let { if (it == 0L) "never" else java.time.Instant.ofEpochMilli(it).toString() }}")
@@ -1581,7 +1599,12 @@ class MainActivity : ComponentActivity() {
     val linkPermissions = remember { (model.discovery.requiredPermissions() + model.network.requiredPermissions()).distinct().toTypedArray() }
     val linkPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumeTick++ }
     val wifiOn by model.wifiOn.collectAsStateWithLifecycle()
-    val setup = remember(resumeTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
+    // 209: one reactive shell state — 1s tick re-reads shell/
+    // wireless/Bank/flow everywhere (Before connecting, dashboard,
+    // Phone status, Bank button). 208 stale until kill/reopen.
+    var shellTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); shellTick++ } } // 209 2s, thermal
+    val setup = remember(resumeTick, shellTick, carMode, externalHeadunit, wifiOn, connectionNotice) {
         buildList {
             // Build 71, issue 3: Wi-Fi state on the connection screen —
             // connecting needs direct Wi-Fi, so Wi-Fi off is a visible
@@ -1601,15 +1624,25 @@ class MainActivity : ComponentActivity() {
                 model.discovery.hasPermissions() && model.network.hasPermissions(), "Allow") { linkPermissionRequest.launch(linkPermissions) })
             // Build 154: live pending checklist like Preview — every blocker
             // for wireless debugging / car connect, each with its fix button.
-            add(SetupItem("Wireless debugging OFF (ABA-safe)", if (ShellService.isRunning()) "OFF is fine — shell running, ABA works"
-                    else "OFF = ABA-safe; shell start turns it on once",
-                ShellService.isRunning() || !BankMode.isOn(context), "Turn off") {
-                BankMode.onCarConnected(context, ShellService.isRunning()); resumeTick++ })
-            add(SetupItem("Wireless debugging", if (ShellService.isRunning()) "OFF is fine — shell already running, ABA-safe"
-                    else "Developer options → Wireless debugging ON to start shell · " + ShellService.diagnoseDetail(context),
-                ShellService.isRunning() || ShellService.setupProblem(context) == null, "Open Developer options") {
-                try { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            // 209: ONE wireless row. Turn on = explicit Resume when
+            // Bank intent ON (208 onCarConnected silently refused).
+            add(SetupItem("Wireless debugging",
+                when {
+                    ShellService.flowBusy -> "${ShellService.flowLabel} working ${ShellService.flowElapsedSec()}s/90s — Stop in Advanced Shell dashboard"
+                    BankMode.bankIntent(context) -> "Bank ON, wireless OFF, ABA-safe — tap Resume (wireless ON + restart shell)"
+                    ShellService.isRunning() -> "ON kept while shell running (wireless OFF kills shell)"
+                    BankMode.wirelessOn(context) -> "ON — ready to start shell"
+                    else -> "OFF — tap Turn on, or Developer options \u2192 Wireless debugging ON"
+                } + " \u00b7 " + ShellService.dashboardStatus(context),
+                BankMode.wirelessOn(context) && !BankMode.bankIntent(context),
+                if (BankMode.bankIntent(context)) "Resume" else "Turn on") {
+                if (ShellService.isRunning() && !BankMode.bankIntent(context)) { model.event("Wireless already ON, shell RUNNING (209)"); resumeTick++ }
+                else {
+                    model.event("Resume: turning wireless ON + starting shell\u2026 (209)")
+                    ShellService.startOrResume(context,
+                        onStep = { st -> model.event(st) },
+                        onResult = { msg -> model.event(msg); resumeTick++ })
+                }
             })
             val shellBlocker = ShellService.blocker(context)
             add(SetupItem("Shell ON (only check that matters)",
@@ -1842,7 +1875,145 @@ class MainActivity : ComponentActivity() {
             Text("Dashboard and mirror sessions play on the car, so the phone speaker is muted while connected and the media volume is restored when the session ends. " +
                 "While muted, phone apps play no sound either; alarm and calls still ring. " +
                 "Mirror-mode car sound still needs a car test to confirm the capture does not follow the speaker volume.")
-            Text("Phone status: shell ${if (ShellService.service != null) "RUNNING" else "stopped"} · Bank ${if (BankMode.isOn(context)) "ON" else "OFF"}")
+            Text("Phone status (210 live): " + ShellService.dashboardStatus(context) + " · tick $shellTick")
+            // 204: shell dashboard — status + one-click Start/Resume,
+            // Bank Stop, Upload diagnostics.
+            var dashStatus by remember { mutableStateOf("") }
+            var dashBusy by remember { mutableStateOf(false) }
+            var dashUpload by remember { mutableStateOf("") }
+            var dashSecs by remember { mutableStateOf(0) }
+            var dashDiag by remember { mutableStateOf("") }
+            LaunchedEffect(dashBusy) { if (dashBusy) { dashSecs = 0; while (dashBusy) { kotlinx.coroutines.delay(1000); dashSecs++ } } }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Shell dashboard (211)", style = MaterialTheme.typography.titleMedium)
+                    Text(ShellService.dashboardStatus(context))
+                    Text("Alive shell needs no Wi-Fi: drive away, Wi-Fi disconnect keeps it running. Wireless OFF (Bank) stops it; restart needs real Wi-Fi once.")
+                    Button(onClick = {
+                        dashBusy = true; dashStatus = "Start / Resume: checking shell\u2026"; model.event(dashStatus)
+                        ShellService.startOrResume(context,
+                            onStep = { st -> dashStatus = st; model.event(st) },
+                            onResult = { msg -> dashBusy = false; dashStatus = msg; model.event(msg)
+                                shizukuStatus = ShizukuAudio.status(context) })
+                    }, enabled = !ShellService.flowBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(when {
+                            ShellService.flowCancelling -> "Stopping\u2026 wait, then Resume again"
+                            ShellService.flowBusy -> "Working\u2026 ${ShellService.flowElapsedSec()}s / 90s hard limit"
+                            else -> "Start / Resume shell (one click, auto, 90s hard limit)" })
+                    }
+                    // 209: clear Stop for Start/Resume (owner could
+                    // not find stop, flow ran past 90s).
+                    if (ShellService.flowBusy) OutlinedButton(onClick = {
+                        ShellService.stopFlow(); dashBusy = false
+                        dashStatus = "Stop tapped (209): Start/Resume cancelling, wireless unchanged. Wait for Stopping to clear, then Resume."
+                        model.event(dashStatus)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Stop Start / Resume (${ShellService.flowElapsedSec()}s / 90s)") }
+                    OutlinedButton(onClick = {
+                        ShellSpike.stopHold("Bank Stop (210: hold ends, wireless OFF next)"); ShellService.cancelFlow("Bank Stop tap (207: cancels Start/Resume incl. Wi-Fi wait)"); dashBusy = false
+                        if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
+                            ShellSpike.resetManager("Bank Stop (207: no stale ADB across wireless OFF)")
+                            dashStatus = "Bank Stop: cancelled, wireless OFF, shell stopped, ABA-safe (207). Tap Start / Resume on home/car Wi-Fi when done banking."; model.event(dashStatus)
+                        } else { dashStatus = "Bank Stop needs the settings grant: Start shell once on Wi-Fi first, then retry."; model.event(dashStatus) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (dashBusy) "Bank Stop / Cancel (wireless OFF, ABA-safe)" else "Bank Stop (wireless OFF, ABA-safe)") }
+                    OutlinedButton(onClick = {
+                        dashDiag = "Diagnose car hotspot running\u2026 gateway ping + mDNS ADB search 12s + id probe (~25s max)"
+                        ShellSpike.diagnoseHotspot(context) { msg -> dashDiag = msg; model.event(msg) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Diagnose car hotspot (local ADB?)") }
+                    if (dashDiag.isNotEmpty()) Text(dashDiag)
+                    OutlinedButton(onClick = {
+                        dashUpload = ReportUploader.uploadStatus202("uploading")
+                        model.uploadDiagnostics { msg -> dashUpload = msg }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Upload diagnostics") }
+                    if (dashStatus.isNotEmpty()) Text(dashStatus)
+                    if (dashUpload.isNotEmpty()) Text(dashUpload)
+                }
+            }
+            // 213 graphical performance: collapsed by default to
+            // save screen space; tap to expand bars + sparklines
+            // per metric. Polls at the monitor's 10s sample rate.
+            var perfExpanded by rememberSaveable { mutableStateOf(false) }
+            var perfTick by remember { mutableStateOf(0) }
+            LaunchedEffect(perfExpanded) {
+                while (true) { kotlinx.coroutines.delay(10_000); perfTick++ }
+            }
+            val perfSample = remember(perfTick) { PerfMonitor.sample(context) }
+            val perfHistory = remember(perfTick) { PerfMonitor.historySnapshot() }
+            val perfStatus = PerfMonitor.status(perfSample)
+            val perfColor = when (perfStatus) {
+                "GREEN" -> Color(0xFF2E7D32); "YELLOW" -> Color(0xFFF9A825); else -> Color(0xFFC62828)
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable { perfExpanded = !perfExpanded },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Performance (214): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f))
+                        Text(if (perfExpanded) "\u25BE" else "\u25B8")
+                    }
+                    if (perfSample != null) {
+                        // Collapsed summary bars: CPU / temp / fps.
+                        val summary = listOf(
+                            Triple("CPU", "${"%.0f".format(perfSample.cpuPct)}%", perfFraction(perfSample.cpuPct, 100.0)),
+                            Triple("Temp", "${perfSample.battTempC}\u00B0C", perfFraction(perfSample.battTempC, 50.0)),
+                            Triple("Video", "${"%.0f".format(perfSample.videoFps)}/${PerfMonitor.videoTargetFps} fps",
+                                perfFraction(perfSample.videoFps, PerfMonitor.videoTargetFps.toDouble())))
+                        summary.forEach { (label, value, frac) ->
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(label, modifier = Modifier.width(56.dp))
+                                LinearProgressIndicator(progress = { frac },
+                                    modifier = Modifier.weight(1f).height(10.dp), color = perfColor)
+                                Spacer(Modifier.width(10.dp)); Text(value)
+                            }
+                        }
+                    } else Text("No sample yet")
+                    if (perfExpanded && perfSample != null) {
+                        val metrics: List<Triple<String, String, Pair<Float, List<Double>>>> = listOf(
+                            Triple("CPU", "${"%.0f".format(perfSample.cpuPct)}%",
+                                perfFraction(perfSample.cpuPct, 100.0) to perfHistory.map { it.cpuPct / 100.0 }),
+                            Triple("Battery temp", "${perfSample.battTempC}\u00B0C thermal ${perfSample.thermal}",
+                                perfFraction(perfSample.battTempC, 50.0) to perfHistory.map { it.battTempC / 50.0 }),
+                            Triple("Video fps", "${"%.1f".format(perfSample.videoFps)}/${PerfMonitor.videoTargetFps}",
+                                perfFraction(perfSample.videoFps, PerfMonitor.videoTargetFps.toDouble()) to
+                                    perfHistory.map { it.videoFps / PerfMonitor.videoTargetFps.coerceAtLeast(1) }),
+                            Triple("Bitrate", "${perfSample.bitrateKbps}/${PerfMonitor.videoTargetBitrate / 1000} kbps",
+                                perfFraction(perfSample.bitrateKbps.toDouble(), (PerfMonitor.videoTargetBitrate / 1000).toDouble()) to
+                                    perfHistory.map { it.bitrateKbps.toDouble() / (PerfMonitor.videoTargetBitrate / 1000).coerceAtLeast(1) }),
+                            Triple("Encode", "${"%.1f".format(perfSample.encodeMsPerFrame)} ms/frame",
+                                perfFraction(perfSample.encodeMsPerFrame, 33.0) to perfHistory.map { it.encodeMsPerFrame / 33.0 }),
+                            Triple("Memory", "${perfSample.memMb} MB",
+                                perfFraction(perfSample.memMb.toDouble(), 1024.0) to perfHistory.map { it.memMb / 1024.0 }),
+                            Triple("Battery", "${perfSample.batteryPct}% drain ${PerfMonitor.drainPer10Min()?.let { "%.1f%%/10min".format(it) } ?: "measuring"}",
+                                perfFraction(perfSample.batteryPct.toDouble(), 100.0) to perfHistory.map { it.batteryPct / 100.0 }),
+                            Triple("Shell alive", "${perfSample.shellAliveSec}s restarts ${perfSample.restarts} mini ${perfSample.miniApp}",
+                                perfFraction(perfSample.shellAliveSec.toDouble(), 3600.0) to perfHistory.map { it.shellAliveSec / 3600.0 }))
+                        metrics.forEach { (label, value, barAndHistory) ->
+                            val (frac, points) = barAndHistory
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row { Text(label, modifier = Modifier.weight(1f)); Text(value) }
+                                LinearProgressIndicator(progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().height(10.dp), color = perfColor)
+                                Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+                                    if (points.size < 2) {
+                                        drawLine(perfColor, Offset(0f, size.height / 2),
+                                            Offset(size.width, size.height / 2), strokeWidth = 3f, cap = StrokeCap.Round)
+                                    } else {
+                                        val stepX = size.width / (points.size - 1)
+                                        for (i in 1 until points.size) {
+                                            val y0 = size.height * (1f - points[i - 1].toFloat().coerceIn(0f, 1f))
+                                            val y1 = size.height * (1f - points[i].toFloat().coerceIn(0f, 1f))
+                                            drawLine(perfColor, Offset(stepX * (i - 1), y0),
+                                                Offset(stepX * i, y1), strokeWidth = 3f, cap = StrokeCap.Round)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text(PerfMonitor.snapshot(context), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             Text("Sound via AionLink shell", style = MaterialTheme.typography.titleMedium)
             Text(when (shizukuStatus) {
                 ShizukuStatus.NOT_INSTALLED -> "AionLink shell is not running yet. Tap Start shell service below (wireless debugging must be on). Pair only if starting fails."
@@ -1910,19 +2081,19 @@ class MainActivity : ComponentActivity() {
             }
             // Build 152: re-read on resume — auto Bank mode can flip while
             // the app is backgrounded and the label used to stay stale.
-            var bankMode by remember(resumeTick) { mutableStateOf(BankMode.isOn(context)) }
-            var bankManual by remember(resumeTick) { mutableStateOf(BankMode.manualOverride(context)) }
+            var bankMode by remember(resumeTick, shellTick) { mutableStateOf(BankMode.bankIntent(context) || BankMode.isOn(context)) } // 209 live
+            var resumeStatus by remember { mutableStateOf("") }
+            var bankManual by remember(resumeTick, shellTick) { mutableStateOf(BankMode.manualOverride(context)) }
             OutlinedButton(onClick = {
-                if (bankMode && ShellService.isRunning()) {
-                    model.event("Wireless debugging stays OFF (ABA-safe): shell already running.")
-                } else if (bankMode) {
-                    if (BankMode.setManual(context, false, ShellService.isRunning())) {
-                        bankMode = false; bankManual = false
-                        model.event("Wireless debugging on, starting AionLink shell service...")
-                        ShellService.start(context) { model.event(it) }
-                    } else model.event("Wireless debugging: cannot write settings yet")
+                if (bankMode) {
+                    resumeStatus = "Resume: checking Wi-Fi + grant…"; model.event(resumeStatus)
+                    ShellService.resumeFromBank(context,
+                        onStep = { s -> resumeStatus = s; model.event(s) },
+                        onResult = { msg -> resumeStatus = msg; model.event(msg)
+                            bankMode = BankMode.bankIntent(context); bankManual = BankMode.manualOverride(context) })
+
                 } else if (BankMode.canWrite(context)) {
-                    if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.") }
+                    ShellSpike.stopHold("Bank ON (210)"); if (BankMode.setManual(context, true, ShellService.isRunning())) { bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.") }
                 } else {
                     // Embedded shell first (Shizuku may be absent: binder haven't been received)
                     val svc = ShellService.service
@@ -1930,15 +2101,16 @@ class MainActivity : ComponentActivity() {
                         Thread { val r=try{svc.prepareBankMode(context.packageName)}catch(e:Exception){"${e.javaClass.simpleName}: ${e.message}"}
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 if (BankMode.canWrite(context) && BankMode.setManual(context, true, ShellService.isRunning())) {
-                                    bankMode = true; bankManual = true; model.event("Wireless debugging OFF (ABA-safe): shell keeps running, bank apps can open.")
+                                    bankMode = true; bankManual = true; model.event("Bank mode ON — wireless OFF, shell stopped, ABA-safe (203). Tap Resume on home Wi-Fi when done.")
                                 } else model.event("Wireless debugging setup: $r / ${BankMode.lastSetDetail} — start shell on Wi-Fi once, then retry")
                             } }.apply{isDaemon=true}.start()
                     } else model.event("Wireless debugging setup: start shell on Wi-Fi once first (it grants the setting), then retry")
                 }
             }, modifier = Modifier.fillMaxWidth()) {
-                Text((if (bankMode) "Wireless debugging: OFF (ABA-safe, shell stays)" else "Wireless debugging: ON") +
-                    (if (bankManual != null) " · manual" else " · auto") + " — tap to override")
+                Text(if (bankMode) "Bank mode ON — wireless OFF, ABA-safe — tap Resume (wireless ON + restart shell)"
+                    else "Wireless debugging: ON (shell alive) — tap Bank mode (wireless OFF, shell stops)")
             }
+            if (resumeStatus.isNotEmpty()) Text(resumeStatus)
             // Embedded-shell spike (branch embedded-shell): pair + id probe.
             var spikeStatus by remember { mutableStateOf("Shell spike: not run") }
             var shellSetupMsg by remember { mutableStateOf<String?>(null) }
@@ -1975,12 +2147,45 @@ class MainActivity : ComponentActivity() {
                 spikeStatus = "Shell spike: connecting..."
                 ShellSpike.connectAndProbe(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Shell spike: connect + run id") }
+            var survivalStatus by remember { mutableStateOf(ShellService.survivalPersisted(context) + " — tap to run again (~2 min, wireless toggles)") }
             OutlinedButton(onClick = {
-                ShellService.ensureReady(context, "start-button") { msg ->
-                    if (ShellService.service == null) shellSetupMsg = msg
-                    spikeStatus = msg; model.event(msg)
+                survivalStatus = "Shell survival test running… plain / setsid / nohup / protect, wireless OFF each, please wait"
+                model.event(survivalStatus)
+                ShellService.survivalTest(context) { msg -> survivalStatus = msg; model.event(msg) }
+            }, enabled = !ShellService.survivalRunning, modifier = Modifier.fillMaxWidth()) {
+                Text("Shell survival test (wireless OFF variants)")
+            }
+            Text(survivalStatus)
+            // 198: visible background progress — Start used to look
+            // like nothing happened for up to 50s.
+            var shellStarting by remember { mutableStateOf(false) }
+            var shellStartSecs by remember { mutableStateOf(0) }
+            LaunchedEffect(shellStarting) {
+                if (shellStarting) { shellStartSecs = 0
+                    while (shellStarting) { kotlinx.coroutines.delay(1000); shellStartSecs++ } }
+            }
+            OutlinedButton(onClick = {
+                if (ShellService.isRunning()) {
+                    spikeStatus = "Shell service: already RUNNING"; model.event(spikeStatus)
+                } else {
+                    shellStarting = true
+                    spikeStatus = "Shell starting in background… please wait"
+                    model.event(spikeStatus)
+                    ShellService.ensureReady(context, "start-button") { msg ->
+                        shellStarting = false
+                        shizukuStatus = ShizukuAudio.status(context)
+                        if (!ShellService.isRunning()) shellSetupMsg = msg
+                        spikeStatus = msg; model.event(msg)
+                    }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Start shell service") }
+            }, enabled = !shellStarting, modifier = Modifier.fillMaxWidth()) {
+                Text(when {
+                    shellStarting -> "Starting shell… ${shellStartSecs}s (running in background)"
+                    ShellService.isRunning() -> "Start shell service (RUNNING)"
+                    else -> "Start shell service"
+                })
+            }
+            if (shellStarting) Text("Shell starting… ${shellStartSecs}s — connecting wireless debugging, launching shell, waiting binder. You can leave this screen; it keeps running in background.")
             OutlinedButton(onClick = {
                 ShellService.soundTest(context) { spikeStatus = it; model.event(it) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Test sound via shell service") }
@@ -2103,6 +2308,13 @@ class MainActivity : ComponentActivity() {
                 } }
             }
             OutlinedButton(enabled = !operationBusy, onClick = { if (model.captureExport()) export.launch("aionlink-diagnostics.txt") }) { Text("Save diagnostics") }
+            var uploadStatus by remember { mutableStateOf("Diagnostics not uploaded yet (202)") }
+            var uploading by remember { mutableStateOf(false) }
+            OutlinedButton(enabled = !uploading, onClick = {
+                uploading = true; uploadStatus = ReportUploader.uploadStatus202("uploading")
+                model.uploadDiagnostics { msg -> uploadStatus = msg; if (!msg.contains("Uploading")) uploading = false }
+            }) { Text("Upload diagnostics") }
+            Text(uploadStatus)
             var reportsOn by remember(resumeTick) { mutableStateOf(ReportUploader.enabled(context)) }
             OutlinedButton(onClick = { reportsOn = !reportsOn; ReportUploader.setEnabled(context, reportsOn) }) {
                 Text(if (reportsOn) "Auto report upload: ON — tap to turn off" else "Auto report upload: OFF")

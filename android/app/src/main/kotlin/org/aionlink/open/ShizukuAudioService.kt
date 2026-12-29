@@ -61,10 +61,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** Diagnostics of the latest start(), reused by the writer thread. */
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
+    override fun execShell(cmd: String?): String = try {
+        val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd ?: ""))
+        val out = proc.inputStream.bufferedReader().readText(); val err = proc.errorStream.bufferedReader().readText()
+        proc.waitFor(); "exit=${proc.exitValue()} out=$out err=$err"
+    } catch (e: Exception) { "FAILED ${e.javaClass.simpleName}: ${e.message}" }
     override fun prepareBankMode(pkg: String?): String {
         // Build 106: only ever grant our own package, and report the
         // grant exit codes instead of an unconditional "ok".
-        if (pkg.isNullOrBlank() || pkg != context?.packageName) return "bad pkg"
+        if (pkg != "org.aionlink.open" && pkg != "org.aionlink.open.lab") return "bad pkg"
         val codes = listOf(
             arrayOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS"),
             arrayOf("cmd", "appops", "set", pkg, "RECORD_AUDIO", "allow"),
@@ -216,54 +221,84 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 ?: return fail(-2, "AudioMix class missing")
             val policyBuilderClass = hiddenClass("AudioPolicy\$Builder")
                 ?: return fail(-2, "AudioPolicy class missing")
-            val ruleBuilder = ruleBuilderClass.getDeclaredConstructor().newInstance()
-            // Build 100: addMixRule(int,Object) is the real API;
-            // addRule(Object,int) never existed -> -5 every time.
-            try {
-                val role = hiddenClass("AudioMixingRule")?.getField("MIX_ROLE_PLAYERS")?.getInt(null) ?: 1
-                ruleBuilderClass.getMethod("setTargetMixRole", Int::class.javaPrimitiveType)
-                    .invoke(ruleBuilder, role)
-            } catch (_: Exception) { }
-            val addMixRule = ruleBuilderClass.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
-            if (uids == null || uids.isEmpty()) {
-                for (usage in intArrayOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)) {
-                    val attrs = AudioAttributes.Builder().setUsage(usage).build()
-                    addMixRule.invoke(ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, attrs)
-                }
-            } else {
-                for (uid in uids) addMixRule.invoke(ruleBuilder, RULE_MATCH_UID, Integer.valueOf(uid))
-            }
-            val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
+            // 213: build+register as a unit so voice-communication
+            // capture can be attempted and cleanly fallen back:
+            // guidance/sonification always (Maps voice to car),
+            // voice usages only if the platform allows shell.
+            var shellCtxOk = true
+            val shellBase = try { ctx.createPackageContext(SHELL_PACKAGE, 0) }
+                catch (_: Exception) { shellCtxOk = false; ctx }
+            diag += " shellCtx=${if (shellCtxOk) "ok" else "fail"}"
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(AacPump.SAMPLE_RATE)
                 .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                 .build()
-            val mixBuilder = mixBuilderClass.getDeclaredConstructor(rule.javaClass).newInstance(rule)
-            mixBuilderClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
-            mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
-                .invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK)
-            val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
-            // No silent identity fallback: if the shell package context
-            // cannot be created, ShellContext still presents the shell
-            // attribution over the app context, and shellCtx=fail is
-            // recorded in the diagnostic either way.
-            var shellCtxOk = true
-            val shellBase = try { ctx.createPackageContext(SHELL_PACKAGE, 0) }
-                catch (_: Exception) { shellCtxOk = false; ctx }
-            diag += " shellCtx=${if (shellCtxOk) "ok" else "fail"}"
-            val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellBase)
-            policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
-            val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
-            val result = try {
-                val m = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", built.javaClass)
-                m.isAccessible = true; m.invoke(null, built) as Int
-            } catch (_: Exception) {
-                val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                AudioManager::class.java.getMethod("registerAudioPolicy", built.javaClass)
-                    .invoke(audioManager, built) as Int
+            fun buildAndRegister(includeVoice: Boolean): Triple<Int, Any?, Any?> {
+                val ruleBuilder = ruleBuilderClass.getDeclaredConstructor().newInstance()
+                try {
+                    val role = hiddenClass("AudioMixingRule")?.getField("MIX_ROLE_PLAYERS")?.getInt(null) ?: 1
+                    ruleBuilderClass.getMethod("setTargetMixRole", Int::class.javaPrimitiveType)
+                        .invoke(ruleBuilder, role)
+                } catch (_: Exception) { }
+                // 213: without privileged capture, mixes only match
+                // MEDIA/GAME/UNKNOWN; guidance is silently excluded.
+                try { ruleBuilderClass.getMethod("allowPrivilegedPlaybackCapture",
+                        Boolean::class.javaPrimitiveType).invoke(ruleBuilder, true)
+                    diag += " privCapture=ok"
+                } catch (_: Exception) { diag += " privCapture=missing" }
+                val addMixRule = ruleBuilderClass.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
+                if (uids == null || uids.isEmpty()) {
+                    for (usage in shellAudioUsages(includeVoice)) {
+                        val attrs = AudioAttributes.Builder().setUsage(usage).build()
+                        addMixRule.invoke(ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, attrs)
+                    }
+                } else {
+                    for (uid in uids) addMixRule.invoke(ruleBuilder, RULE_MATCH_UID, Integer.valueOf(uid))
+                }
+                val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
+                val mixBuilder = mixBuilderClass.getDeclaredConstructor(rule.javaClass).newInstance(rule)
+                mixBuilderClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
+                mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
+                    .invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK)
+                if (includeVoice) {
+                    // Hidden setter; absence/denial -> fallback below.
+                    var voiceOk = false
+                    for (name in listOf("setVoiceCommunicationCaptureAllowed",
+                            "setAllowVoiceCommunicationCapture")) {
+                        try { mixBuilderClass.getMethod(name, Boolean::class.javaPrimitiveType)
+                                .invoke(mixBuilder, true); voiceOk = true; break
+                        } catch (_: Exception) { }
+                    }
+                    diag += " voiceCaptureSetter=${if (voiceOk) "ok" else "missing"}"
+                }
+                val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
+                val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellBase)
+                policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
+                val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
+                val result = try {
+                    val m = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", built.javaClass)
+                    m.isAccessible = true; m.invoke(null, built) as Int
+                } catch (_: Exception) {
+                    val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    AudioManager::class.java.getMethod("registerAudioPolicy", built.javaClass)
+                        .invoke(audioManager, built) as Int
+                }
+                return Triple(result, built, mix)
             }
+            val allMode = uids == null || uids.isEmpty()
+            var voiceIncluded = allMode
+            var attempt = buildAndRegister(allMode)
+            if (attempt.first != 0 && allMode) {
+                diag += " voiceMixDenied=${attempt.first} fallbackNoVoice"
+                voiceIncluded = false
+                attempt = buildAndRegister(false)
+            }
+            diag += " voiceIncluded=$voiceIncluded usages=${shellAudioUsages(voiceIncluded).joinToString(",")}"
+            val result = attempt.first
             if (result != 0) return fail(-3, "registerAudioPolicy=$result")
+            val built = attempt.second!!
+            val mix = attempt.third!!
             policy = built
             // Build 106: sink with shell attribution (see ShellContext).
             // Any failure here is -6 with diagnostics, never a silent
@@ -462,34 +497,80 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         injectTouchResult(displayId, action, ids, xs, ys, downTime)
     }
 
+    // 213: if a virtual-power request ever wakes the physical
+    // panel, disable it for the session (shared with keepAwake).
+    @Volatile private var virtualPowerWakesPanel = false
+
     override fun injectTouchResult(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long): String {
         val ctx = context ?: return "no-context"
         if (ids == null || xs == null || ys == null || ids.isEmpty()) return "bad-input"
-        try {
-            val props = Array(ids.size) { i ->
+        fun attempt(): Boolean {
+            val props = Array(ids!!.size) { i ->
                 MotionEvent.PointerProperties().apply {
-                    id = ids[i]; toolType = MotionEvent.TOOL_TYPE_FINGER
+                    id = ids!![i]; toolType = MotionEvent.TOOL_TYPE_FINGER
                 }
             }
-            val coords = Array(ids.size) { i ->
-                MotionEvent.PointerCoords().apply { x = xs[i]; y = ys[i]; pressure = 1f; size = 1f }
+            val coords = Array(ids!!.size) { i ->
+                MotionEvent.PointerCoords().apply { x = xs!![i]; y = ys!![i]; pressure = 1f; size = 1f }
             }
             val event = MotionEvent.obtain(
-                downTime, SystemClock.uptimeMillis(), action, ids.size,
+                downTime, SystemClock.uptimeMillis(), action, ids!!.size,
                 props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
             try {
                 MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
                     .invoke(event, displayId)
             } catch (_: Exception) { }
             val inputManager = ctx.getSystemService(android.hardware.input.InputManager::class.java)
+            // 213: WAIT_FOR_RESULT (1), not ASYNC (0): false must
+            // mean the dispatcher really refused (screen-off log).
             val ok = inputManager.javaClass.getMethod("injectInputEvent",
                 android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
-                .invoke(inputManager, event, 0)
+                .invoke(inputManager, event, 1)
             event.recycle()
-            return "inject=$ok display=$displayId"
+            return ok == true
+        }
+        return try {
+            var ok = attempt()
+            var note = ""
+            val masked = action and MotionEvent.ACTION_MASK
+            if (!ok && masked == MotionEvent.ACTION_DOWN) {
+                // 213 screen-off recovery, phone panel stays OFF:
+                // virtual display may be powered down / unfocused
+                // while its surface still renders to the car.
+                // Refocus the mini-app on ITS display and request
+                // power for that display id only; if the physical
+                // panel turns interactive, disable power requests
+                // for the session and never fight the owner screen.
+                val interactiveBefore = try {
+                    ctx.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                } catch (_: Exception) { true }
+                val pkg = miniPkg
+                if (pkg != null && displayId == miniDisplay?.display?.displayId) {
+                    val path = launchMiniApp(ctx, pkg, displayId)
+                    note += " refocus=$path"
+                }
+                if (!interactiveBefore && !virtualPowerWakesPanel) {
+                    note += " " + requestVirtualDisplayPower(displayId)
+                    Thread.sleep(120)
+                    val interactiveAfter = try {
+                        ctx.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                    } catch (_: Exception) { true }
+                    if (interactiveAfter) {
+                        virtualPowerWakesPanel = true
+                        note += " panelWoke=powerRequestDisabledSession"
+                    }
+                }
+                ok = attempt()
+                note += " retry213=true"
+            }
+            val vState = try { miniDisplay?.display?.state ?: -1 } catch (_: Exception) { -1 }
+            val interactive = try {
+                ctx.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+            } catch (_: Exception) { true }
+            "inject=$ok display=$displayId virtualState=$vState physicalInteractive=$interactive$note"
         } catch (e: Exception) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            return "inject-error ${cause.javaClass.simpleName}: ${cause.message}"
+            "inject-error ${cause.javaClass.simpleName}: ${cause.message}"
         }
     }
 
@@ -539,7 +620,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     private fun startKeepAwake(displayId: Int) {
         try {
-            if (miniWakeLock == null) {
+            // 209: re-acquire if 4h timeout expired while display
+            // lives (reuse path never re-acquired before).
+            if (miniWakeLock == null || miniWakeLock?.isHeld != true) {
                 miniWakeLock = context?.getSystemService(PowerManager::class.java)
                     ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
                     ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
@@ -553,6 +636,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             var powerRequestDisabled = false
             var requestedAt = 0L
             while (keepAwake && gen == keepGen && miniDisplay != null) {
+                if (miniWakeLock?.isHeld != true) try {
+                    miniWakeLock = context?.getSystemService(PowerManager::class.java)
+                        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
+                        ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
+                } catch (_: Exception) {} // 209 expiry re-acquire in loop
                 val interactive = try {
                     context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 } catch (_: Exception) { true }

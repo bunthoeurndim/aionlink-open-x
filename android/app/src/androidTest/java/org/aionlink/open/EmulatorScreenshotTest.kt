@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,6 +60,348 @@ class EmulatorScreenshotTest {
         }
     }
 
+    /** 195: emulator verifies plain-launch command construction +
+     * safe-kill shape only. Samsung binder arrival = phone proof. */
+    @Test fun shellPlainLaunch195() {
+        // 197: detached setsid-or-plain, no pkill. Emulator verifies
+        // command shape only; Samsung wireless-off survival = phone.
+        val c = ShellService.freshShellCommand("/data/app/base.apk", "org.aionlink.open.lab")
+        assertTrue(c, !c.contains("setsid") && c.contains("echo plain:")) // 199 plain primary
+        assertTrue(c, !c.contains("pkill"))
+        assertTrue(c, c.contains("app_process /system/bin"))
+        assertTrue(c, c.contains("aionlink-shell.log"))
+        assertTrue(c, c.indexOf("ShellServiceMain") == -1)
+        assertTrue(ShellService.shouldAutoRestart(2) && !ShellService.shouldAutoRestart(3))
+        android.util.Log.i("AionLink199", "plain launch cmd ok: $c")
+        assertTrue(ShellService.launchLogResetCommand().contains("> /data/local/tmp/aionlink-shell.log"))
+        assertTrue(ShellService.fallbackShellCommand("/data/app/base.apk","org.aionlink.open.lab").contains("echo fallback:"))
+        assertTrue(ShellService.dumpCommand().contains("app_process"))
+        // 200 survival variants command shape only; Samsung proof phone
+        assertTrue(ShellService.survivalCommand("setsid-sleep","/data/app/base.apk","org.aionlink.open.lab").contains("setsid app_process"))
+        assertTrue(ShellService.survivalCommand("setsid-protect","/data/app/base.apk","org.aionlink.open.lab").contains(" protect "))
+        android.util.Log.i("AionLink200", "survival variants ok")
+        // 201 persisted survival results shape only; Samsung phone proof
+        val ctx201 = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        ShellService.saveSurvival(ctx201, ShellService.survivalSummary(listOf("plain=FAIL(died)")))
+        assertTrue(ShellService.survivalPersisted(ctx201).contains("plain=FAIL(died)"))
+        android.util.Log.i("AionLink201", "survival persisted ok")
+        // 202 upload status shape only; server receipt = phone proof
+        assertTrue(ReportUploader.uploadStatus202("ok","t").contains("uploaded"))
+        assertTrue(ReportUploader.uploadStatus202("uploading").contains("Uploading"))
+        android.util.Log.i("AionLink202", "upload status ok")
+        // 203 bank intent persists; Samsung bank/resume = phone proof
+        BankMode.setBankIntent(ctx201, true)
+        assertTrue(BankMode.bankIntent(ctx201))
+        assertTrue(!BankMode.onCarConnected(ctx201, shellRunning = false))
+        BankMode.setBankIntent(ctx201, false)
+        assertTrue(!BankMode.bankIntent(ctx201))
+        android.util.Log.i("AionLink203", "bank intent ok")
+        // 204 dashboard status shape; Samsung flow = phone proof
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Shell:"))
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Bank:"))
+        android.util.Log.i("AionLink204", "dashboard " + ShellService.dashboardStatus(ctx201))
+        // 205 blocker wording; Samsung fresh rediscovery = phone proof
+        assertTrue(ShellService.blockerText(ShellService.Blocker.PORT_NOT_FOUND).contains("Wi-Fi may already be connected"))
+        android.util.Log.i("AionLink205", "blocker wording ok")
+        // 206 cancel token + log timestamp; Samsung Resume = phone proof
+        val g0 = ShellService.flowGen; ShellService.cancelFlow("emulator206")
+        assertTrue(ShellService.flowGen > g0)
+        ShellService.log("emulator206 timestamp check")
+        assertTrue(ShellService.logSnapshot().contains("emulator206"))
+        android.util.Log.i("AionLink206", "cancel+log ok")
+        // 207 wlan+P2P = CONNECTED; Samsung Resume = phone proof
+        assertTrue(ShellService.classifyWifi(true, true, true, false) == ShellService.WifiState.CONNECTED)
+        assertTrue(ShellService.classifyWifi(true, false, true, false) == ShellService.WifiState.P2P_ACTIVE)
+        android.util.Log.i("AionLink207", "wlan+p2p connected ok")
+        // 209 single-flight + Stop settle + thermal counters
+        val gen209 = ShellService.beginFlow("Emulator209")
+        assertTrue(gen209 != null && ShellService.flowBusy)
+        assertTrue(ShellService.beginFlow("dup209") == null)
+        assertTrue(ShellService.dashboardStatus(ctx201).contains("Emulator209"))
+        ShellService.stopFlow()
+        Thread.sleep(600)
+        assertTrue("209 cancel settled busy=${ShellService.flowBusy}", !ShellService.flowBusy)
+        assertTrue(ShellService.thermalDetail(ctx201).contains("thermalStatus="))
+        assertTrue(ShellService.dumpCommand().contains("aionlink-shell.exit"))
+        android.util.Log.i("AionLink209", "flow stop thermal ok " + ShellService.thermalDetail(ctx201))
+        // 211 detach command (stream closes, daemon survives) + perf + blocker truth
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("detach211-stream-closed"))
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("daemonize"))
+        val perf210 = PerfMonitor.snapshot(ctx201)
+        assertTrue(perf210, perf210.contains("Performance monitor (211)"))
+        assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
+        assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
+        android.util.Log.i("AionLink210", perf210)
+    }
+    @Test fun shellDump196() {
+        val c = ShellService.dumpCommand()
+        assertTrue(c, c.contains("ps -A") && c.contains("aionlink-shell.log"))
+        android.util.Log.i("AionLink196", "dump cmd ok: $c")
+        // 198: provider direct-pull intake exists, null binder safe
+        ShellService.onBinderReceived(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext, null, "emulator198")
+        android.util.Log.i("AionLink198", "provider intake null-safe ok")
+    }
+    /** 211 shell keep-alive test cases (emulator logic proof).
+     * Fake binder stands in for daemonized shell; Wi-Fi transitions
+     * via classifyWifi. Samsung adbd/Wi-Fi-off survival = phone proof. */
+    @Test fun shellKeepAlive211() {
+        val ctx = instr.targetContext
+        val fake = object : IShizukuAudioService.Stub() {
+            override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
+            override fun stop() {}
+            override fun lastError() = ""
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean) = "1"
+            override fun releaseMiniAppDisplay() {}
+            override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
+            override fun prepareBankMode(p: String?) = "ok"
+            override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
+            override fun execShell(cmd: String?) = "exec:$cmd"
+        }
+        val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
+        BankMode.setBankIntent(ctx, false)
+        try {
+            // 1 Start on Wi-Fi -> RUNNING (binder intake)
+            assertTrue(ShellService.classifyWifi(true, true, false, false) == ShellService.WifiState.CONNECTED)
+            ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
+            ShellService.shellAliveSince = System.currentTimeMillis()
+            assertTrue("1 RUNNING", ShellService.isRunning())
+            assertTrue(ShellService.workflowPath(true, true) == ShellService.WorkflowPath.SHELL_ON)
+            // 2 Wi-Fi OFF -> binder alive, Preview path shell-on
+            assertTrue(ShellService.classifyWifi(false, false, false, false) == ShellService.WifiState.OFF)
+            assertTrue("2 wifi-off binder alive", ShellService.isRunning())
+            assertTrue(ShellService.workflowPath(true, false) == ShellService.WorkflowPath.SHELL_ON)
+            var reuse = ""; ShellService.ensureReady(ctx, "preview211") { reuse = it }
+            assertTrue("2 preview reuse: $reuse", reuse.contains("already running"))
+            assertTrue("2 exec via binder no ADB", fake.execShell("id").contains("exec:id"))
+            // 3 Wi-Fi ON -> same shell reused, no restart
+            assertTrue(ShellService.classifyWifi(true, true, false, false) == ShellService.WifiState.CONNECTED)
+            var r3 = ""; ShellService.startOrResume(ctx) { r3 = it }
+            assertTrue("3 reuse: $r3", r3.contains("already RUNNING"))
+            assertTrue(ShellService.service === fake)
+            // 4 Wi-Fi change home->car P2P/hotspot -> shell alive
+            assertTrue(ShellService.classifyWifi(true, false, true, false) == ShellService.WifiState.P2P_ACTIVE)
+            assertTrue(ShellService.classifyWifi(true, true, true, false) == ShellService.WifiState.CONNECTED)
+            assertTrue("4 wifi-change alive", ShellService.isRunning() && ShellService.service === fake)
+            // 5 Bank Stop -> intent ON, auto paths refuse, shell stop state
+            BankMode.setBankIntent(ctx, true)
+            assertTrue(BankMode.bankIntent(ctx) && !BankMode.onCarConnected(ctx, shellRunning = false))
+            var r5 = ""; ShellService.ensureReady(ctx, "preview211") { r5 = it }
+            assertTrue("5 bank degraded: $r5", r5.contains("Bank mode ON"))
+            // 6 Resume twice -> both reuse/clear intent, no duplicate flow
+            var r6a = ""; ShellService.resumeFromBank(ctx) { r6a = it }
+            assertTrue("6 resume1: $r6a", r6a.contains("already RUNNING") && !BankMode.bankIntent(ctx))
+            var r6b = ""; ShellService.resumeFromBank(ctx) { r6b = it }
+            assertTrue("6 resume2: $r6b", r6b.contains("already RUNNING") && ShellService.service === fake)
+            // 7 Stop during Start -> settles, elapsed bounded 90s
+            val gen = ShellService.beginFlow("Start211"); assertTrue(gen != null && ShellService.flowBusy)
+            assertTrue(ShellService.flowDeadline - ShellService.flowStartedAt <= 90_000)
+            val t0 = System.currentTimeMillis(); ShellService.stopFlow()
+            while (ShellService.flowBusy && System.currentTimeMillis() - t0 < 90_000) Thread.sleep(100)
+            assertTrue("7 stop settled ${System.currentTimeMillis()-t0}ms", !ShellService.flowBusy)
+            // 8 App reopen -> binder reused (service object survives activity)
+            ActivityScenario.launch<Activity>(Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { Thread.sleep(1500) }
+            assertTrue("8 reopen reuse", ShellService.isRunning() && ShellService.service === fake)
+            // 9 Diagnostics proof lines present
+            ShellService.log("211 keepalive proof wifi-off binderAlive=true")
+            assertTrue(ShellService.logSnapshot().contains("211 keepalive proof"))
+            assertTrue(ShellService.dashboardStatus(ctx).contains("Shell:"))
+            assertTrue(PerfMonitor.snapshot(ctx).contains("shellAlive="))
+            android.util.Log.i("AionLink211", "keepalive cases 1-9 ok aliveSec=${ShellService.shellAliveSec()}")
+        } finally {
+            ShellService.service = prevService; ShellService.currentBinder = prevBinder
+            BankMode.setBankIntent(ctx, false)
+        }
+    }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
+
+    // Build 180 regression: choosing Android Auto must visibly apply.
+    @Test fun androidAutoThemeApplies() {
+        val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            var result = ""
+            // Poll: dashboard may load slowly / behind location dialog.
+            // Pick the dashboard WebView by URL (GNav/YouTube also exist).
+            for (attempt in 1..20) {
+                device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
+                scenario.onActivity { act ->
+                    val webs = mutableListOf<android.webkit.WebView>()
+                    fun collect(v: android.view.View) {
+                        if (v is android.webkit.WebView) webs.add(v)
+                        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+                    }
+                    collect(act.window.decorView)
+                    val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
+                        ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+                    if (web == null) { result = "no-dashboard-webview urls=" + webs.map { it.url }; return@onActivity }
+                    web.evaluateJavascript(
+                        "(function(){var b=document.querySelector('[data-home-theme=auto]');" +
+                        "if(!b) return 'no-button|'+location.href+'|'+document.title;" +
+                        "b.click();return document.body.className+'|'+getComputedStyle(document.getElementById('mediaPill')).display+'|'+(window.NightMapTest?NightMapTest.homeTheme():'undefined')+'|'+location.href})()"
+                    ) { result = it }
+                }
+                Thread.sleep(1000)
+                if (result.contains("aa-theme")) break
+            }
+            assertTrue("theme result=$result", result.contains("aa-theme") && result.contains("auto"))
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            shot("android-auto-landscape")
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            shot("android-auto-portrait")
+        }
+    }
+
+    private fun shotFast(name: String) {
+        val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Downloads.MIME_TYPE, "image/png")
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/aionlink-screenshots")
+        }
+        val uri = instr.targetContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("shot $name")
+        instr.targetContext.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private fun js(scenario: ActivityScenario<Activity>, script: String): String {
+        // evaluateJavascript is async: wait for its callback (latch),
+        // never race it with a fixed sleep — that made "full media"
+        // read hidden before the result arrived (screenshot showed
+        // the page open while the assert saw empty).
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var out = ""
+        scenario.onActivity { act ->
+            val webs = mutableListOf<android.webkit.WebView>()
+            fun collect(v: android.view.View) { if (v is android.webkit.WebView) webs.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i)) }
+            collect(act.window.decorView)
+            val web = webs.firstOrNull { it.url?.contains("dashboard") == true } ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+            if (web == null) { out = "no-webview"; latch.countDown(); return@onActivity }
+            web.evaluateJavascript(script) { out = it ?: ""; latch.countDown() }
+        }
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS); return out
+    }
+    private fun width(scenario: ActivityScenario<Activity>): Double =
+        js(scenario, "document.getElementById('mediaPill').getBoundingClientRect().width").trim('"').toDoubleOrNull() ?: -1.0
+
+    // Right-edge regression (emulator 180: repeat/time + queue clipped):
+    // every named element must end inside the viewport width.
+    private fun assertRightEdges(scenario: ActivityScenario<Activity>, label: String, selector: String) {
+        val out = js(scenario, "(function(){var els=document.querySelectorAll('$selector');var bad=[];els.forEach(function(e){var r=e.getBoundingClientRect();if(r.width>0&&r.right>innerWidth+2)bad.push((e.id||e.className)+':'+Math.round(r.right)+'>'+innerWidth)});return bad.length?bad.join(','):'ok:'+els.length})()")
+        assertTrue("right edges $label $out", out.contains("ok:"))
+    }
+    private fun waitLoadingGone() { for (i in 1..50) { if (device.findObject(androidx.test.uiautomator.By.textContains("Shell connecting")) == null) return; Thread.sleep(500) } }
+    // Prototype behaviour checklist: animation, focus, full, rail, menus.
+    @Test fun androidAutoAnimationChecklist() {
+        val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            var theme = ""
+            for (i in 1..20) { device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
+                theme = js(scenario, "(function(){var b=document.querySelector('[data-home-theme=auto]');if(b)b.click();return document.body.className})()")
+                if (theme.contains("aa-theme")) break; Thread.sleep(700) }
+            assertTrue("theme $theme", theme.contains("aa-theme")); waitLoadingGone()
+            // 181: fake Google surface at aaMapRect must not cover media/rail
+            val contained = js(scenario, "(function(){var r=JSON.parse(window.__aaMapRect());var pill=document.getElementById('mediaPill').getBoundingClientRect();var rail=document.getElementById('railWrap').getBoundingClientRect();var scale=pill.width/(1920*0.3125);var fakeRight=(160+r.w)*scale+rail.left;var d=document.createElement('div');d.id='fakeGoogle';d.style.cssText='position:fixed;z-index:35;background:repeating-linear-gradient(45deg,#1a73e8,#1a73e8 40px,#174ea6 40px,#174ea6 80px);color:#fff;font-size:42px;display:grid;place-items:center;border-radius:24px;left:'+(rail.right+12)+'px;top:24px;width:'+Math.max(50,pill.left-rail.right-36)+'px;bottom:24px';d.textContent='GOOGLE MAP (fake surface)';document.body.appendChild(d);var fr=d.getBoundingClientRect();return 'rect='+JSON.stringify(r)+' fakeRight='+Math.round(fr.right)+' pillLeft='+Math.round(pill.left)+' railRight='+Math.round(rail.right)+' overlap='+(fr.right>pill.left-4||fr.left<rail.right-4)})()")
+            assertTrue("google contained $contained", contained.contains("overlap=false"))
+            val railStyle = js(scenario, "(function(){var b=document.querySelector('.rail button.on')||document.querySelector('.rail button');var n=b.querySelector('.r-name');return getComputedStyle(document.getElementById('rail')).backgroundColor+'|label='+getComputedStyle(n).display+'|'+n.textContent})()")
+            assertTrue("rail prototype $railStyle", railStyle.contains("label=block"))
+            // 182: every rail label fully visible — height >= 1.25x font,
+            // no scrollHeight overflow (flex-shrink clipped labels half).
+            // Stage is transform-scaled (1920 design -> viewport), so
+            // getBoundingClientRect is scaled while computed fontSize is
+            // design px: compare in design units via clientHeight, and
+            // require no horizontal truncation either.
+            val labelH = js(scenario, "(function(){var ns=[].slice.call(document.querySelectorAll('.rail button .r-name'));var bad=ns.filter(function(n){var fs=parseFloat(getComputedStyle(n).fontSize);return n.clientHeight<fs*1.25||n.scrollHeight>n.clientHeight+1||n.scrollWidth>n.clientWidth+1});return 'labels='+ns.length+' bad='+bad.length+' minH='+Math.min.apply(null,ns.map(function(n){return n.clientHeight}))+' badNames='+bad.map(function(n){return n.textContent+':'+n.clientHeight+'x'+n.clientWidth+'/'+n.scrollHeight+'x'+n.scrollWidth}).join(',')})()")
+            assertTrue("rail label height $labelH", labelH.contains("bad=0"))
+            // 184: rail size, media unsquished, no OSM, map-focus hook
+            val v185 = js(scenario, "(function(){var rail=document.getElementById('railWrap');var pill=document.getElementById('mediaPill');var mf=document.getElementById('mapFixed');var sub=document.getElementById('phoneScreen');var med=document.getElementById('mediaScreen');return 'railW='+rail.clientWidth+' osmCls='+document.body.classList.contains('aa-osm')+' clip='+getComputedStyle(mf).clipPath+' nbOpen='+!!document.getElementById('nbOpen')+' subLeft='+(sub?parseInt(getComputedStyle(sub).left):-1)+' subTop='+(sub?parseInt(getComputedStyle(sub).top):-1)+' subRight='+(sub?parseInt(getComputedStyle(sub).right):-1)+' subPad='+(sub?parseInt(getComputedStyle(sub.querySelector('.phone-body')).paddingLeft):-1)+' mediaLeft='+(med?parseInt(getComputedStyle(med).left):-1)+' pillTop='+pill.offsetTop+' hook='+typeof window.__aaFocusMap})()")
+            assertTrue("185 $v185", v185.contains("railW=176") && v185.contains("osmCls=true") && v185.contains("clip=none") && v185.contains("nbOpen=false") && v185.contains("subLeft=200") && v185.contains("subTop=12") && v185.contains("subRight=12") && v185.contains("subPad=48") && v185.contains("mediaLeft=176") && v185.contains("pillTop=12") && v185.contains("hook=function"))
+            // 186: OSM map layer fills panel: left just past rail (no
+            // black gap), right before pill, full height, centre in panel.
+            val mapRect = js(scenario, "(function(){var mf=document.getElementById('mapFixed').getBoundingClientRect();var rail=document.getElementById('railWrap').getBoundingClientRect();var pill=document.getElementById('mediaPill').getBoundingClientRect();var gap=Math.round(mf.left-rail.right);return 'gap='+gap+' rightGap='+Math.round(pill.left-mf.right)+' top='+Math.round(mf.top)+' hFrac='+(mf.height/innerHeight).toFixed(2)+' ok='+(gap>=-2&&gap<=24&&pill.left-mf.right>=-2&&pill.left-mf.right<=24&&mf.top<=24&&mf.height>innerHeight*0.9)})()")
+            assertTrue("186 map rect landscape $mapRect", mapRect.contains("ok=true"))
+            Thread.sleep(400); shotFast("aa-fake-google-contained-landscape")
+            js(scenario, "document.getElementById('fakeGoogle').remove();'removed'")
+            Thread.sleep(900); shotFast("aa-anim-split-landscape")
+            // 208 prototype media: bright art, blurred bg, symmetric
+            // two rows, equal pills; Full map -> Split (OSM HTML pill).
+            val media208 = js(scenario, "(function(){var c=document.createElement('canvas');c.width=c.height=400;var g=c.getContext('2d');var gr=g.createLinearGradient(0,0,400,400);gr.addColorStop(0,'#ffd54f');gr.addColorStop(.55,'#ff7043');gr.addColorStop(1,'#6a1b9a');g.fillStyle=gr;g.fillRect(0,0,400,400);window.__aaSetArtForTest(c.toDataURL());var r=function(id){return document.getElementById(id).getBoundingClientRect()};var prev=r('pillPrev'),play=r('pillPlay'),next=r('pillNext'),sh=r('pillShuffle'),lk=r('pillLike'),rp=r('pillRepeat');var bg=document.querySelector('#mediaPill .mp-bg.on');return 'bg='+(!!bg)+' prevNextEq='+(Math.abs(prev.width-next.width)<2)+' playBig='+(play.width>prev.width*1.12)+' playW='+Math.round(play.width)+' prevW='+Math.round(prev.width)+' pillsEq='+(Math.abs(sh.width-lk.width)<2&&Math.abs(lk.width-rp.width)<2)+' twoRows='+(sh.top>play.bottom-4)+' title='+getComputedStyle(document.getElementById('pillTitle')).color+' btn='+document.getElementById('aaFullMapBtn').textContent})()")
+            assertTrue("208 media landscape $media208", media208.contains("bg=true") && media208.contains("prevNextEq=true") && media208.contains("playBig=true") && media208.contains("pillsEq=true") && media208.contains("twoRows=true") && media208.contains("btn=Full map"))
+            Thread.sleep(800); shotFast("aa-media208-bright-landscape")
+            js(scenario, "document.getElementById('aaFullMapBtn').click();'full'"); Thread.sleep(900)
+            val fullMap = js(scenario, "document.body.className+'|'+document.getElementById('aaFullMapBtn').textContent")
+            shotFast("aa-fullmap208-landscape")
+            assertTrue("208 full map $fullMap", fullMap.contains("aa-full-map") && fullMap.contains("Split"))
+            js(scenario, "document.getElementById('aaFullMapBtn').click();'split'"); Thread.sleep(900)
+            assertTrue("208 split back", !js(scenario, "document.body.className").contains("aa-full-map"))
+            js(scenario, "document.getElementById('pillShuffle').click();'sh'"); Thread.sleep(500)
+            assertTrue("208 shuffle no open", js(scenario, "String(document.getElementById('mediaScreen').hidden)").contains("true"))
+            val ctl = js(scenario, "['pillShuffle','pillLike','pillPrev','pillPlay','pillNext','pillRepeat'].map(function(id){var e=document.getElementById(id);var r=e.getBoundingClientRect();return id+':'+Math.round(r.width)+'x'+Math.round(r.height)+':'+(r.right<=innerWidth+2)}).join(',')")
+            assertTrue("controls $ctl", ctl.contains("pillShuffle") && !ctl.contains("false"))
+            val w0 = width(scenario)
+            // 209: test-mode longer duration (2000ms) — emulator first
+            // timer tick can land ~559ms in, already ~93% through the
+            // phone's 650ms, so no real mid width exists to sample.
+            // Same real interpolation, stretched; phone stays 650ms.
+            js(scenario, "window.__aaTestAnimMs=2000;document.getElementById('pillTitle').click();'clicked'")
+            // No screenshot mid-animation — UiDevice capture can stall
+            // WebView frames. Let in-page timer samples record first.
+            Thread.sleep(2700); val wEnd = width(scenario); shotFast("aa-anim-media-focus-landscape")
+            assertRightEdges(scenario, "focus-landscape", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
+            // In-page timer samples: bridge/screenshot latency cannot miss mid.
+            val samples = js(scenario, "(window.__aaSamples||[]).join(',')").trim('"')
+            val widths = samples.split(",").mapNotNull { it.substringAfter(":").toDoubleOrNull() }
+            val wMid = widths.firstOrNull { it > w0 + 5 && it < wEnd - 5 } ?: -1.0
+            assertTrue("media focus anim w0=$w0 mid=$wMid end=$wEnd samples=$samples", wEnd > w0 + 40 && wMid > 0)
+            js(scenario, "window.__aaTestAnimMs=0;'phone-speed'")
+            // Tap again -> full Media page
+            js(scenario, "document.getElementById('pillTitle').click();'clicked'"); Thread.sleep(900)
+            val full = js(scenario, "(function(){var s=document.getElementById('mediaScreen');var side=document.querySelector('#mediaScreen .media-side');var r=side?side.getBoundingClientRect():null;return (!s.hidden)+':sideRight='+(r?Math.round(r.right):-1)+':vw='+innerWidth})()")
+            shotFast("aa-anim-media-full-landscape")
+            assertTrue("full media $full", full.contains("true"))
+            assertRightEdges(scenario, "full-landscape", "#mediaScreen .np-card,#mediaScreen .media-side,#msSrcRow")
+            val npBottom = js(scenario, "(function(){var r=document.querySelector('#mediaScreen .np-card').getBoundingClientRect();var c=document.getElementById('msRepeat').getBoundingClientRect();return 'cardBottom='+Math.round(r.bottom)+' ctlBottom='+Math.round(c.bottom)+' vh='+innerHeight+' ok='+(r.bottom<=innerHeight+2&&c.bottom<=innerHeight+2)})()")
+            assertTrue("208 full media bottom $npBottom", npBottom.contains("ok=true"))
+            // Back home, map focus (tap map area)
+            js(scenario, "NightMapTest.railTap('home');'home'"); Thread.sleep(700)
+            js(scenario, "(function(){var m=document.getElementById('ferrostarMap')||document.getElementById('schematicMap');if(m)m.click();return document.body.className})()")
+            Thread.sleep(220); shotFast("aa-anim-map-mid-landscape"); Thread.sleep(900)
+            val mapCls = js(scenario, "document.body.className"); shotFast("aa-anim-map-focus-landscape")
+            assertTrue("map focus $mapCls", mapCls.contains("aa-focus-map"))
+            // Rail scroll
+            val rail = js(scenario, "(function(){var r=document.getElementById('rail');r.scrollTop=r.scrollHeight;return r.scrollTop+'/'+r.scrollHeight+'/'+r.clientHeight})()")
+            Thread.sleep(500); shotFast("aa-rail-scrolled-landscape")
+            assertTrue("rail scroll $rail", !rail.contains("no-webview"))
+            // Menus/settings/theme round-trip
+            js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-landscape")
+            assertTrue("settings open", js(scenario, "String(NightMapTest.screenOpen('settings'))").contains("true"))
+            js(scenario, "document.querySelector('[data-home-theme=nightmap]').click();'n'"); Thread.sleep(600)
+            assertTrue("nightmap back", js(scenario, "NightMapTest.homeTheme()").contains("nightmap"))
+            js(scenario, "NightMapTest.railTap('settings');document.querySelector('[data-home-theme=auto]').click();'a'"); Thread.sleep(600)
+            assertTrue("auto again", js(scenario, "NightMapTest.homeTheme()").contains("auto"))
+            // Portrait whole flow
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            Thread.sleep(1200)
+            val mapRectP = js(scenario, "(function(){var mf=document.getElementById('mapFixed').getBoundingClientRect();var rail=document.getElementById('railWrap').getBoundingClientRect();var pill=document.getElementById('mediaPill').getBoundingClientRect();var gap=Math.round(mf.left-rail.right);return 'gap='+gap+' rightGap='+Math.round(innerWidth-mf.right)+' botGap='+Math.round(pill.top-mf.bottom)+' top='+Math.round(mf.top)+' ok='+(gap>=-2&&gap<=24&&innerWidth-mf.right<=24&&pill.top-mf.bottom>=-2&&pill.top-mf.bottom<=24&&mf.top<=24)})()")
+            assertTrue("186 map rect portrait $mapRectP", mapRectP.contains("ok=true"))
+            shotFast("aa-anim-split-portrait")
+            // 208 portrait: dark art contrast + Full map/Split.
+            val media208p = js(scenario, "(function(){var c=document.createElement('canvas');c.width=c.height=400;var g=c.getContext('2d');g.fillStyle='#101828';g.fillRect(0,0,400,400);g.fillStyle='#283593';g.beginPath();g.arc(200,200,130,0,7);g.fill();window.__aaSetArtForTest(c.toDataURL());var r=function(id){return document.getElementById(id).getBoundingClientRect()};return 'bg='+!!document.querySelector('#mediaPill .mp-bg.on')+' pillsEq='+(Math.abs(r('pillShuffle').width-r('pillRepeat').width)<2)+' twoRows='+(r('pillShuffle').top>r('pillPlay').bottom-4)+' btn='+document.getElementById('aaFullMapBtn').textContent})()")
+            assertTrue("208 media portrait $media208p", media208p.contains("bg=true") && media208p.contains("pillsEq=true") && media208p.contains("twoRows=true"))
+            Thread.sleep(800); shotFast("aa-media208-dark-portrait")
+            js(scenario, "document.getElementById('aaFullMapBtn').click();'full'"); Thread.sleep(900); shotFast("aa-fullmap208-portrait")
+            assertTrue("208 full map portrait", js(scenario, "document.body.className").contains("aa-full-map"))
+            js(scenario, "window.__aaSplitMap();'split'"); Thread.sleep(900)
+            assertTrue("208 split portrait", !js(scenario, "document.body.className").contains("aa-full-map"))
+            js(scenario, "window.__aaSetArtForTest('');'clear'")
+            js(scenario, "NightMapTest.railTap('home');document.getElementById('pillTitle').click();'c'")
+            Thread.sleep(220); shotFast("aa-anim-media-mid-portrait"); Thread.sleep(900); shotFast("aa-anim-media-focus-portrait")
+            assertRightEdges(scenario, "focus-portrait", "#mediaPill,#pillRepeat,#pillDur,#pillSprog")
+            js(scenario, "document.getElementById('pillTitle').click();'c'"); Thread.sleep(900); shotFast("aa-anim-media-full-portrait")
+            assertRightEdges(scenario, "full-portrait", "#mediaScreen .np-card,#mediaScreen .media-side,#msSrcRow")
+            js(scenario, "NightMapTest.railTap('settings');'s'"); Thread.sleep(800); shotFast("aa-settings-portrait")
+            assertTrue("settings portrait reached", js(scenario, "String(NightMapTest.screenOpen('settings'))").contains("true"))
+        }
+    }
+
 }

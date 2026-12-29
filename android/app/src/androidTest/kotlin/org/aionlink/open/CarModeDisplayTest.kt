@@ -31,8 +31,8 @@ class CarModeDisplayTest {
             assertTrue("keyframes=${keyframes.get()}", keyframes.get() >= 1)
             assertTrue("datagrams=${datagrams.get()}", datagrams.get() >= 25)
             instrumentation.runOnMainSync {
-                car.touch(MotionEvent.ACTION_DOWN, 960f, 700f)
-                car.touch(MotionEvent.ACTION_UP, 960f, 700f)
+                car.touch(MotionEvent.ACTION_DOWN, listOf(org.aionlink.projection.UibcEvent.Pointer(0, 960, 700)))
+                car.touch(MotionEvent.ACTION_UP, listOf(org.aionlink.projection.UibcEvent.Pointer(0, 960, 700)))
                 car.requestKeyframe()
             }
             Thread.sleep(1500)

@@ -106,11 +106,12 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             event("Bank mode change skipped: wireless debugging restart already in progress")
         } else if (ShellService.isRunning()) {
             BankMode.onCarConnected(context, shellRunning = true)
-            event("Bank safe (car connected): shell running, wireless debugging stays OFF")
+            event("Shell running (car connected): wireless debugging kept ON (200 survival unproven)")
         } else if (BankMode.onCarConnected(context, shellRunning = false)) {
             event("Bank mode OFF (car connected): wireless debugging on to start shell")
             ShellService.start(context) { event(it) }
         }
+        else if (BankMode.bankIntent(context)) event("Bank mode ON (203): car connects degraded, wireless stays OFF until Resume")
         else if (BankMode.canWrite(context)) event("Bank mode: could not turn off for car session")
         localAddress = local
         uibcKey = sessionKey.copyOf()
@@ -215,7 +216,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         mutableTouch.value = mutableTouch.value.copy(frameWidth = input.width, frameHeight = input.height)
                         if (!car.isExternalContent()) {
                             // Build 76: all fingers, so pinch reaches the maps.
-                            car.touch(input.action, input.pointers)
+                            car.touch(input.action, input.pointers, frameWidth, frameHeight) // 213 dynamic frame->display
                             mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
                         } else {
                             val sent = headunitBridge?.touch(input.action, input.pointers.map { it.id }.toIntArray(),
@@ -717,7 +718,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // Bank mode back ON automatically. Shizuku keeps running;
         // only debugging/developer options are hidden again.
         if (reason != null && hadSession && BankMode.onCarDisconnected(context))
-            event("Bank mode ON (car disconnected): wireless debugging off, shell keeps running, bank apps can open")
+            event("Car disconnected: wireless debugging kept ON so shell stays alive (200); ABA may block until survival proven")
         if (reason != null && mutableRtsp.value.stage != "IDLE") event("Projection session closed: $reason")
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.

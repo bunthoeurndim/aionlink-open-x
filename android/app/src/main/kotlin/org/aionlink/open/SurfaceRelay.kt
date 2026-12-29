@@ -88,7 +88,8 @@ class SurfaceRelay(private val output: Surface, private val width: Int, private 
         if (closed) return
         val surfaceTexture = texture2 ?: return
         surfaceTexture.updateTexImage()
-        if (received++ % frameDivisor.coerceAtLeast(1) != 0L) return
+        PerfMonitor.relayReceived = ++received // 210 frame drops
+        if ((received - 1) % frameDivisor.coerceAtLeast(1) != 0L) return
         surfaceTexture.getTransformMatrix(matrix)
         GLES20.glViewport(0, 0, width, height)
         GLES20.glUseProgram(program)
@@ -102,7 +103,7 @@ class SurfaceRelay(private val output: Surface, private val width: Int, private 
         // Monotonic encoder timestamps, independent of the producer's stream clock.
         EGLExt.eglPresentationTimeANDROID(display, eglSurface, System.nanoTime())
         EGL14.eglSwapBuffers(display, eglSurface)
-        drawn.incrementAndGet()
+        PerfMonitor.relayDrawn = drawn.incrementAndGet() // 210
     }
 
     private fun buildProgram(): Int {

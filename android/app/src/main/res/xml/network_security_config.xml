@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Build 180: dashboard is served by DashboardHttpServer on
+     http://127.0.0.1. Without this, targetSdk 35 blocks cleartext
+     (ERR_CLEARTEXT_NOT_PERMITTED, emulator proof) and the dashboard
+     never loads. Cleartext allowed for loopback only. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

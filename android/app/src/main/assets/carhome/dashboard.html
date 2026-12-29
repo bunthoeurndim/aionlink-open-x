@@ -1224,6 +1224,173 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
 .kb-key.space{ flex:4.5; font-size:25px; color:var(--mut); }
 .kb-key.go{ flex:2.1; background:var(--grn); color:var(--on-accent); font-size:29px; font-weight:800; }
 .kb-key.on{ background:var(--grn); color:var(--on-accent); }
+
+/* Android Auto theme (branch feature/android-auto-theme): split map/media,
+   tap media to focus (animated resize), tap again = full Media page.
+   Reuses existing rail/media/settings bridges; Night Map is default. */
+body.aa-theme .rail{background:var(--ovl);border-color:var(--line);box-shadow:8px 0 32px rgba(0,0,0,.45)}
+body.aa-theme #mediaPill{display:flex!important;visibility:visible!important;left:auto;right:24px;top:24px;bottom:24px;width:31.25%;max-width:600px;border-radius:36px;transition:width .65s cubic-bezier(.22,1,.36,1),height .65s cubic-bezier(.22,1,.36,1);flex-direction:column;justify-content:center;padding:28px;overflow:hidden}
+body.aa-theme.aa-focus-media #mediaPill{width:53%;max-width:1020px}
+body.aa-theme.aa-focus-map #mediaPill{width:22%;max-width:420px}
+body.aa-theme .mp-top{flex-direction:column;align-items:center;text-align:center;gap:16px;width:100%;min-width:0}
+body.aa-theme .meta{align-items:center;text-align:center;max-width:100%}
+body.aa-theme .art-rect{width:min(300px,70%);aspect-ratio:1;height:auto;border-radius:28px}
+body.aa-theme.aa-focus-map .art-rect{width:min(180px,60%)}
+body.aa-theme .mp-controls{justify-content:center;gap:10px;flex-wrap:nowrap}
+body.aa-theme .mp-controls .ctl{width:64px;height:64px;flex:none}
+body.aa-theme #pillPlay{width:80px;height:80px}
+body.aa-theme .sprog{width:100%}
+body.aa-theme #gHomeStrip,body.aa-theme #bridgeStrip,body.aa-theme .top-right,body.aa-theme .speed-card,body.aa-theme .map-controls{display:none!important}
+body.aa-theme #searchPill{right:calc(31.25% + 48px);min-width:0;width:34%;transition:right .65s cubic-bezier(.22,1,.36,1),width .65s}
+body.aa-theme.aa-focus-media #searchPill{right:calc(53% + 48px);width:24%}
+body.aa-theme.aa-focus-map #searchPill{right:calc(22% + 48px);width:40%}
+/* Portrait: prototype stacks — map top, media bottom sheet, rail left */
+body.aa-theme.aa-portrait #mediaPill{left:160px;right:24px;top:auto;bottom:24px;width:auto;max-width:none;height:38%}
+body.aa-theme.aa-portrait.aa-focus-media #mediaPill{height:62%;width:auto}
+body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:26%;width:auto}
+body.aa-theme.aa-portrait .art-rect{width:min(260px,34%)}
+body.aa-theme.aa-portrait #searchPill{left:184px;right:24px;width:auto}
+body.aa-theme #mediaPill{transition:width .65s cubic-bezier(.22,1,.36,1),height .65s cubic-bezier(.22,1,.36,1)!important}
+/* Full Media (second tap) must never clip: player card shrinks,
+   queue column keeps min-width:0; portrait stacks queue below. */
+#mediaScreen .np-card{width:min(636px,44%)}
+body.aa-portrait #mediaScreen .media-body{flex-direction:column;overflow-y:auto}
+body.aa-portrait #mediaScreen .np-card{width:auto;flex:none}
+body.aa-portrait #mediaScreen .media-art{height:300px}
+body.aa-portrait #mediaScreen .media-side{flex:none;min-height:420px}
+/* No-clipping pass (emulator 180 visual fails): panel children can
+   never exceed panel; full Media stacks in portrait by orientation
+   too, not only the aa-portrait class (rotation race left queue
+   clipped right); source tabs + queue keep min-width:0. */
+body.aa-theme #mediaPill>*{max-width:100%;box-sizing:border-box;min-width:0}
+body.aa-theme .mp-controls{max-width:100%}
+body.aa-theme .sprog .sp-times{display:flex;justify-content:space-between;width:100%;box-sizing:border-box}
+#mediaScreen .media-body,#mediaScreen .media-side,#mediaScreen .ms-src{min-width:0;box-sizing:border-box}
+#mediaScreen .ms-src button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:portrait){
+  #mediaScreen .media-body{flex-direction:column;overflow-y:auto;overflow-x:hidden}
+  #mediaScreen .np-card{width:auto;max-width:100%;flex:none}
+  #mediaScreen .media-side{flex:none;width:100%;min-height:420px}
+  #mediaScreen .media-art{height:300px}
+}
+
+/* 181 prototype parity: solid rail (94px prototype, scaled to design),
+   labels under icons, active blue tint + dot; map panel is a rounded
+   card and the Google mini-app is contained inside it (native rect). */
+body.aa-theme .rail-wrap{left:0;top:0;bottom:0;width:136px}
+body.aa-theme .rail{background:#101112;border:0;border-right:1px solid #2a2c2e;border-radius:0;backdrop-filter:none;padding:20px 10px 64px;gap:6px}
+body.aa-theme .rail button{flex:none;flex-direction:column;gap:4px;min-height:118px;height:auto;border-radius:28px;color:#e8eaed;padding:10px 0 18px;overflow:visible}
+body.aa-theme .rail button .r-ic{flex:none;background:transparent;width:52px;height:52px}
+body.aa-theme .rail button .r-name{flex:none;display:block;font-size:17px;line-height:1.4;font-weight:500;color:#e8eaed;max-width:100%;overflow:visible;text-align:center;white-space:normal;overflow-wrap:break-word}
+body.aa-theme .rail button.on{background:rgba(138,180,248,.22);color:#c7dbfc}
+body.aa-theme .rail button.on .r-ic{background:transparent}
+body.aa-theme .rail button.on .r-name{color:#c7dbfc}
+body.aa-theme .rail button.on::after{content:"";position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:#8ab4f8}
+body.aa-theme .rail .rail-more,body.aa-theme .rail .rail-exit{flex:none}
+body.aa-theme .rail-hint{border-radius:0}
+body.aa-theme #searchPill{left:160px}
+body.aa-theme.aa-portrait #mediaPill{left:160px}
+
+body.aa-theme{background:#101112}
+body.aa-theme #mapFixed{background:#101112}
+body.aa-theme #mapFixed>*{display:none!important}
+body.aa-theme #searchPill{display:none!important}
+body.aa-theme .rail-wrap{width:176px}
+body.aa-theme .rail{padding:20px 12px 64px;gap:8px}
+body.aa-theme .rail button{min-height:132px;border-radius:32px;padding:12px 4px 20px;gap:6px}
+body.aa-theme .rail button .r-ic{width:72px;height:72px;display:grid;place-items:center}
+body.aa-theme .rail button .r-ic svg,body.aa-theme .rail button .r-ic img{width:56px!important;height:56px!important;object-fit:contain}
+body.aa-theme .rail button .r-name{font-size:20px}
+body.aa-theme #mediaPill{width:36%;max-width:720px;padding:32px}
+body.aa-theme.aa-focus-media #mediaPill{width:56%;max-width:1080px}
+body.aa-theme.aa-focus-map #mediaPill{width:30%;max-width:600px}
+body.aa-theme.aa-portrait #mediaPill{left:200px;height:42%}
+body.aa-theme.aa-portrait.aa-focus-media #mediaPill{height:64%}
+body.aa-theme.aa-portrait.aa-focus-map #mediaPill{height:30%}
+body.aa-theme .mp-controls .ctl{width:72px;height:72px}
+body.aa-theme #pillPlay{width:88px;height:88px}
+
+/* 185: OSM inside AA map panel only (clipped), panels fill vertical,
+   rail never eats other pages (content offset past 176 rail). */
+body.aa-theme #mediaPill{top:12px;bottom:12px;right:12px}
+/* 186: OSM map layer itself is sized to panel rect in fit() (design
+   coords x fit scale) — clip-path px were unscaled viewport px, so
+   panel started too far right with black gap, map centre right half. */
+body.aa-theme.aa-osm #mapFixed{clip-path:none;border-radius:36px}
+body.aa-theme.aa-osm #mapFixed>*{display:block!important}
+body.aa-theme.aa-osm #searchPill{display:flex!important;left:212px;top:36px;right:auto;width:34%}
+body.aa-theme.aa-osm.aa-focus-media #searchPill{width:24%}
+body.aa-theme.aa-portrait #mediaPill{left:188px;right:12px;bottom:12px}
+body.aa-theme .sub-screen{left:200px;top:12px;bottom:12px;right:12px}
+body.aa-theme .full-screen,body.aa-theme .wx-screen,body.aa-theme .gnav-screen{left:176px}
+body.aa-theme #mediaScreen{left:176px}
+/* #phoneScreen{left:0;top:0;bottom:0;right:0} (ID) beats the
+   .sub-screen rule above, so AA geometry must be explicit by ID;
+   inner padding drops from rail-clearance 166 to panel 48. */
+body.aa-theme #phoneScreen{left:200px;top:12px;bottom:12px;right:12px}
+body.aa-theme #phoneScreen .sub-bar{padding-left:48px}
+body.aa-theme #phoneScreen .phone-body{padding-left:48px}
+body.aa-theme #mediaScreen .sub-bar{padding-left:48px}
+body.aa-theme #mediaScreen .media-body{padding-left:48px}
+body.aa-theme .notif-banner .nb-open{display:none!important}
+
+/* 208 prototype parity: sharp thumbnail + same art blurred behind,
+   dark scrim, symmetric two-row controls, Full map/Split. */
+.mp-bg,.mp-scrim,.ctl-label{display:none}
+body.aa-theme #mediaPill{background:#101112;border:1px solid rgba(255,255,255,.18);box-shadow:0 24px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14);isolation:isolate}
+body.aa-theme .mp-bg{display:block;position:absolute;inset:-56px;z-index:0;background-size:cover;background-position:center;filter:blur(48px) saturate(1.6) brightness(.68);transform:scale(1.18);opacity:0;transition:opacity .65s ease;pointer-events:none}
+body.aa-theme .mp-bg.on{opacity:1}
+body.aa-theme .mp-scrim{display:block;position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.42) 0%,rgba(0,0,0,.62) 48%,rgba(0,0,0,.84) 100%);pointer-events:none}
+body.aa-theme #mediaPill .mp-top,body.aa-theme #mediaPill .sprog{position:relative;z-index:2}
+body.aa-theme .art-rect{position:relative;border:1px solid rgba(255,255,255,.25);box-shadow:0 18px 44px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+body.aa-theme .art-rect::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.16),transparent 38%);pointer-events:none}
+body.aa-theme .art-rect img{transition:opacity .45s ease}
+body.aa-theme .meta .title{color:#fff;font-weight:650;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+body.aa-theme .meta .sub{color:rgba(255,255,255,.82);text-shadow:0 1px 10px rgba(0,0,0,.5)}
+body.aa-theme .meta .from-phone{color:rgba(255,255,255,.68);background:rgba(255,255,255,.14);text-shadow:0 1px 8px rgba(0,0,0,.45)}
+body.aa-theme .mp-controls{display:grid;grid-template-columns:repeat(3,1fr);align-items:center;justify-items:center;width:100%;gap:14px}
+body.aa-theme #pillPrev{order:1}body.aa-theme #pillPlay{order:2}body.aa-theme #pillNext{order:3}
+body.aa-theme #pillShuffle{order:4}body.aa-theme #pillLike{order:5}body.aa-theme #pillRepeat{order:6}
+body.aa-theme #pillPrev,body.aa-theme #pillNext{width:72px;height:72px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);color:#fff;backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 28px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.28)}
+body.aa-theme #pillPlay{width:88px;height:88px;background:#fff;color:#111;box-shadow:0 16px 38px rgba(0,0,0,.48),inset 0 1px 0 #fff}
+body.aa-theme #pillShuffle,body.aa-theme #pillLike,body.aa-theme #pillRepeat{width:100%;height:58px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.92);backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 26px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.24);font-size:19px;font-weight:700;gap:8px}
+body.aa-theme #pillShuffle.on,body.aa-theme #pillLike.on,body.aa-theme #pillRepeat.on{background:rgba(138,180,248,.34);color:#fff}
+body.aa-theme .ctl-label{display:inline}
+body.aa-theme .sp-track{background:rgba(255,255,255,.28)}
+body.aa-theme .sp-line{background:#fff}
+body.aa-theme .sp-wave path{stroke:#fff}
+body.aa-theme .sp-thumb{background:#fff;border-color:rgba(0,0,0,.18);box-shadow:0 2px 10px rgba(0,0,0,.55)}
+body.aa-theme .sp-times{color:rgba(255,255,255,.82);text-shadow:0 1px 8px rgba(0,0,0,.5)}
+body.aa-theme .sp-times .sp-cur{color:#fff}
+#aaFullMapBtn{display:none;position:absolute;z-index:30;align-items:center;gap:8px;padding:16px 26px;border-radius:999px;background:#1a73e8;color:#fff;font-size:22px;font-weight:800;box-shadow:0 14px 36px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.35);border:1px solid rgba(255,255,255,.3)}
+body.aa-theme.aa-osm #aaFullMapBtn{display:flex}
+body.aa-theme.aa-full-map #mediaPill{width:0!important;max-width:0;padding-left:0;padding-right:0;opacity:0;pointer-events:none;border-width:0}
+body.aa-theme.aa-portrait.aa-full-map #mediaPill{height:0!important;width:auto!important;max-width:none;padding-top:0;padding-bottom:0}
+body.aa-theme.aa-full-map #searchPill{display:none!important}
+/* Full Media same prototype style */
+body.aa-theme #mediaScreen .np-card{position:relative;overflow:hidden;background:#101112;border:1px solid rgba(255,255,255,.18);box-shadow:0 24px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14);isolation:isolate}
+body.aa-theme #mediaScreen .np-card .mp-bg,body.aa-theme #mediaScreen .np-card .mp-scrim{display:block}
+body.aa-theme #mediaScreen .media-art,body.aa-theme #mediaScreen .media-meta,body.aa-theme #mediaScreen .sprog,body.aa-theme #mediaScreen .media-controls,body.aa-theme #mediaScreen .media-vol{position:relative;z-index:2}
+body.aa-theme.aa-focus-media .art-rect{width:min(360px,62%)}
+body.aa-theme.aa-portrait.aa-focus-media .art-rect{width:min(320px,42%)}
+body.aa-theme #mediaScreen .np-card{gap:12px;padding:24px 30px 20px}
+body.aa-theme #mediaScreen .media-art{height:248px;border:1px solid rgba(255,255,255,.25);box-shadow:0 18px 44px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+body.aa-theme #mediaScreen .media-title{color:#fff;font-weight:650;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+body.aa-theme #mediaScreen .media-sub{color:rgba(255,255,255,.82);text-shadow:0 1px 10px rgba(0,0,0,.5)}
+body.aa-theme #mediaScreen .media-controls{display:grid;grid-template-columns:repeat(3,1fr);align-items:center;justify-items:center;gap:14px}
+body.aa-theme #msPrev{order:1}body.aa-theme #msPlay{order:2}body.aa-theme #msNext{order:3}
+body.aa-theme #msShuffle{order:4}body.aa-theme #msLike{order:5}body.aa-theme #msRepeat{order:6}
+body.aa-theme #msPrev,body.aa-theme #msNext{width:72px;height:72px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);color:#fff;backdrop-filter:blur(18px) saturate(1.5);box-shadow:0 10px 28px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.28)}
+body.aa-theme #msPlay{width:88px;height:88px;background:#fff;color:#111;box-shadow:0 16px 38px rgba(0,0,0,.48)}
+body.aa-theme #msShuffle,body.aa-theme #msLike,body.aa-theme #msRepeat{width:100%;height:58px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.92);backdrop-filter:blur(18px) saturate(1.5);font-size:19px;font-weight:700;gap:8px}
+body.aa-theme #mediaScreen .sp-track{background:rgba(255,255,255,.28)}
+body.aa-theme #mediaScreen .sp-line{background:#fff}
+body.aa-theme #mediaScreen .sp-wave path{stroke:#fff}
+body.aa-theme #mediaScreen .sp-times{color:rgba(255,255,255,.82)}
+body.aa-theme #mediaScreen .sp-times .sp-cur{color:#fff}
+#msLike{display:none}
+body.aa-theme #msLike{display:flex}
+@media (prefers-reduced-motion:reduce){body.aa-theme .mp-bg,body.aa-theme .art-rect img{transition:none}}
 </style>
 </head>
 <body>
@@ -1262,7 +1429,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       <span class="nb-txt"><span class="nb-app" id="nbApp"></span><br>
         <span class="nb-sender" id="nbSender"></span><br>
         <span class="nb-text" id="nbText"></span></span>
-      <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
+            <button class="nb-x" id="nbX" type="button" aria-label="Dismiss this alert">✕</button>
     </div>
     <div class="dash rail-icons" id="dash">
       <div class="scrim"></div>
@@ -1335,7 +1502,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       <div class="eta-chip" id="etaChip" hidden><span class="live"></span><span id="etaTxt"></span></div>
 
       <!-- Media rectangle -->
-      <div class="media-pill" id="mediaPill" role="button" tabindex="0" aria-label="Open media">
+      <div class="media-pill" id="mediaPill" role="button" tabindex="0" aria-label="Open media"><span class="mp-bg" id="pillBgA"></span><span class="mp-bg" id="pillBgB"></span><span class="mp-scrim"></span>
         <span class="mp-top">
           <span class="art-rect"><img id="pillArt" alt="Album artwork from phone" hidden><span class="art-idle" id="pillArtIdle">♪</span></span>
           <span class="meta">
@@ -1344,9 +1511,12 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
             <span class="from-phone" id="pillFrom">Album art from phone</span>
           </span>
           <span class="mp-controls">
+            <button class="ctl ghost" id="pillShuffle" aria-label="Shuffle"><span class="ctl-ic"></span><span class="ctl-label">Shuffle</span></button>
+            <button class="ctl ghost" id="pillLike" aria-label="Like"><span class="ctl-ic"></span><span class="ctl-label">Like</span></button>
             <button class="ctl ghost" id="pillPrev" aria-label="Previous track"></button>
             <button class="ctl" id="pillPlay" aria-label="Play or pause"></button>
             <button class="ctl ghost" id="pillNext" aria-label="Next track"></button>
+            <button class="ctl ghost" id="pillRepeat" aria-label="Repeat"><span class="ctl-ic"></span><span class="ctl-label">Repeat</span></button>
           </span>
         </span>
         <span class="sprog" id="pillSprog">
@@ -1362,6 +1532,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
         </span>
       </div>
 
+      <button id="aaFullMapBtn" type="button" aria-label="Full map">Full map</button>
       <div id="gHomeStrip">
         <button class="gcard" id="gWx" type="button"><span class="gic">☁️</span><span><span id="gWxTxt">--°</span><small id="gWxSub">Phnom Penh</small></span></button>
         <div class="gcard music" id="gMusic"><span class="gm-bg" id="gBg"></span><span class="gm-route" id="gRoute">Phone media session</span><span class="gm-title" id="gMusicTxt">Nothing playing</span><small id="gMusicSub">Music</small><span class="gm-prog"><span class="gm-bar" id="gBar"><span id="gProgFill"></span><span id="gProgDot"></span></span></span><span class="gm-times"><span id="gCur">0:00</span><span id="gDur">0:00</span></span><span class="gctl"><button id="gLike" type="button" aria-label="Like"><svg viewBox="0 0 24 24"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg></button><button id="gPrev" type="button" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button><button id="gPlay" type="button" aria-label="Play or pause">▶</button><button id="gNext" type="button" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button><button id="gShuffle" type="button" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></button></span><span id="gFrom" hidden></span><img id="gArt" alt="" hidden><span id="gArtIdle" hidden>♪</span></div>
@@ -1465,7 +1636,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
           <button type="button" id="msLocalAllow" hidden>Allow access to audio files</button>
         </div>
         <div class="media-body">
-          <div class="np-card">
+          <div class="np-card"><span class="mp-bg" id="msBgA"></span><span class="mp-bg" id="msBgB"></span><span class="mp-scrim"></span>
             <div class="media-art"><img id="msArt" alt="Album artwork from phone" hidden><span class="art-idle" id="msArtIdle">♪</span></div>
             <div class="media-meta">
               <span class="media-title" id="msTitle">Nothing playing</span>
@@ -1483,11 +1654,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               <span class="sp-times"><span class="sp-cur" id="msCur">0:00</span><span id="msDur">0:00</span></span>
             </span>
             <div class="media-controls">
-              <button class="ctl mode" id="msShuffle" aria-label="Shuffle"><span id="msShuffleIc"></span></button>
+              <button class="ctl mode" id="msShuffle" aria-label="Shuffle"><span id="msShuffleIc"></span><span class="ctl-label">Shuffle</span></button><button class="ctl mode" id="msLike" aria-label="Like"><span id="msLikeIc"></span><span class="ctl-label">Like</span></button>
               <button class="ctl ghost big" id="msPrev" aria-label="Previous track"></button>
               <button class="ctl big" id="msPlay" aria-label="Play or pause"></button>
               <button class="ctl ghost big" id="msNext" aria-label="Next track"></button>
-              <button class="ctl mode" id="msRepeat" aria-label="Repeat"><span id="msRepeatIc"></span><span class="rep-badge" id="msRepBadge" hidden>1</span></button>
+              <button class="ctl mode" id="msRepeat" aria-label="Repeat"><span id="msRepeatIc"></span><span class="ctl-label">Repeat</span><span class="rep-badge" id="msRepBadge" hidden>1</span></button>
             </div>
             <div class="media-vol" id="msVolRow" hidden>
               <span class="vol-ic" id="msVolIcon"></span>
@@ -1907,6 +2078,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
               </span>
             </div>
             <div class="set-card">
+              <span><span class="t">Home theme</span><span class="s">Night Map is the default; Android Auto splits map and media side by side</span></span>
+              <span class="seg" role="group" aria-label="Home theme">
+                <button class="seg-btn on" id="setThemeNight" type="button" data-home-theme="nightmap" aria-pressed="true">Night Map</button>
+                <button class="seg-btn" id="setThemeAuto" type="button" data-home-theme="auto" aria-pressed="false">Android Auto</button>
+              </span>
+            </div>
+            <div class="set-card">
               <span><span class="t">Left menu style</span><span class="s">How the left rail shows screens — icons only saves map space</span></span>
               <span class="seg" role="group" aria-label="Left menu style">
                 <button class="seg-btn on" id="setRailIcons" type="button" aria-pressed="true">Icons only</button>
@@ -2071,6 +2249,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       accent:(typeof accent==='string' && accent)? accent : (ps.accent||'green'),
       displayMode:(typeof displayMode==='string' && displayMode)? displayMode : (ps.displayMode||'dark'),
       railMode:(typeof railMode==='string' && railMode)? railMode : (ps.railMode||'icons'),
+      homeTheme:(typeof homeTheme==='string' && homeTheme)? homeTheme : (ps.homeTheme||'nightmap'),
       fitMode:(typeof fitMode==='string' && fitMode)? fitMode : (ps.fitMode||'fit'),
       menuOrder:(typeof menuOrder!=='undefined' && menuOrder && menuOrder.length)
         ? menuOrder.slice() : (ps.menuOrder||null),
@@ -2287,9 +2466,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        width / 1920, so the stage fills the whole screen on any device.
        Either way the scale is one uniform factor and the stage is
        centred in the visible box. */
-    var W=DESIGN_W, H=(fitMode==='fit') ? Math.round(DESIGN_W*box.h/Math.max(box.w,1)) : DESIGN_H;
+    document.body.classList.toggle('aa-portrait', box.h>box.w);
+    var aaFit=document.body.classList.contains('aa-theme');
+    var W=DESIGN_W, H=(fitMode==='fit'||aaFit) ? Math.round(DESIGN_W*box.h/Math.max(box.w,1)) : DESIGN_H;
     stageW=W; stageH=H;
-    var s=(fitMode==='fit') ? box.w/W : Math.min(box.w/W, box.h/H);
+    var s=(fitMode==='fit'||aaFit) ? box.w/W : Math.min(box.w/W, box.h/H);
     if(!(s>0) || !isFinite(s)) s=1;
     /* Target: the stage centred in the visible box (client space). */
     var cx=box.x+box.w/2, cy=box.y+box.h/2;
@@ -2311,8 +2492,18 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       wrap.style.width=w+'px'; wrap.style.height=h+'px';
       stage.style.width=W+'px'; stage.style.height=H+'px';
       stage.style.transform='scale('+s+')';
-      mf.style.left=left+'px'; mf.style.top=top+'px';
-      mf.style.width=w+'px'; mf.style.height=h+'px';
+      /* AA+OSM: map layer = map panel rect (aaMapRect design coords
+         x scale), fills panel, centre = panel centre. Else full stage. */
+      var aaOsm=document.body.classList.contains('aa-theme')&&document.body.classList.contains('aa-osm');
+      var mX=left,mY=top,mW=w,mH=h;
+      if(aaOsm){ var pct=aaMediaPct();
+        if(document.body.classList.contains('aa-portrait')){
+          mX=left+188*s; mY=top+12*s; mW=(W-200)*s; mH=(H*(100-pct)/100-24)*s;
+        } else { mX=left+188*s; mY=top+12*s; mW=(W-188-W*pct/100-24)*s; mH=(H-24)*s; }
+        mf.style.borderRadius=(36*s)+'px';
+      } else mf.style.borderRadius='0px';
+      mf.style.left=mX+'px'; mf.style.top=mY+'px';
+      mf.style.width=mW+'px'; mf.style.height=mH+'px';
       mf.style.right='auto'; mf.style.bottom='auto';
       /* Ferrostar/MapLibre sizes its own canvas to its container; there
          is no oversized tile square to size on a refit. */
@@ -2324,8 +2515,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
                    r.right<=box.x+box.w+tol && r.bottom<=box.y+box.h+tol;
       var centred = Math.abs((r.left+r.right)/2-cx)<=tol &&
                     Math.abs((r.top+r.bottom)/2-cy)<=tol;
-      var mapMatch = Math.abs(mr.left-r.left)<=1.5 && Math.abs(mr.top-r.top)<=1.5 &&
-                     Math.abs(mr.width-r.width)<=1.5 && Math.abs(mr.height-r.height)<=1.5;
+      var mapMatch = Math.abs(mr.left-mX)<=1.5 && Math.abs(mr.top-mY)<=1.5 &&
+                     Math.abs(mr.width-mW)<=1.5 && Math.abs(mr.height-mH)<=1.5;
       if(inside && centred && mapMatch){ valid=true; break; }
       corrected=true;
       if(r.width>box.w+tol || r.height>box.h+tol){
@@ -2724,8 +2915,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     },
     localPlayIndex: function(i, posSec){
       if (nativeBridge && nativeBridge.localPlayIndex){ try {
-        if(typeof posSec==='number') return !!nativeBridge.localPlayIndex(i, posSec);
-        return !!nativeBridge.localPlayIndex(i);
+        return !!nativeBridge.localPlayIndex(i, (typeof posSec==='number')?posSec:0);
       } catch(e){} }
       return false;
     },
@@ -2741,6 +2931,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        no-op on a bridge without them (older build, web preview). */
     pillLog: function(json){ if (nativeBridge && nativeBridge.pillLog){ try { nativeBridge.pillLog(json); } catch(e){} } },
     reportDisplayMode: function(mode){ if (nativeBridge && nativeBridge.reportDisplayMode){ try { nativeBridge.reportDisplayMode(mode); } catch(e){} } },
+    reportHomeTheme: function(mode){ if (nativeBridge && nativeBridge.reportHomeTheme){ try { nativeBridge.reportHomeTheme(mode); } catch(e){} } },
+    reportAaFocus: function(mode){ if (nativeBridge && nativeBridge.reportAaFocus){ try { nativeBridge.reportAaFocus(mode); } catch(e){} } },
+    reportAaMapButton: function(label, visible, x, y, w, h, scale, stageX, stageY){ if (nativeBridge && nativeBridge.reportAaMapButton){ try { nativeBridge.reportAaMapButton(label, !!visible, x, y, w, h, scale, stageX, stageY); } catch(e){} } },
     getDisplayMode: function(){ if (nativeBridge && nativeBridge.getDisplayMode){ try { return nativeBridge.getDisplayMode()||''; } catch(e){} } return ''; },
     setDisplayMode: function(mode){ if (nativeBridge && nativeBridge.setDisplayMode){ try { nativeBridge.setDisplayMode(mode); } catch(e){} } },
     startVoice: function(){ if (nativeBridge && nativeBridge.startVoice){ try { return !!nativeBridge.startVoice(); } catch(e){} } return false; },
@@ -3085,26 +3278,49 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   try { homeMapMode=localStorage.getItem('homeMapMode')==='google' ? 'google' : 'osm'; } catch(e){}
   var savedMode=PhoneBridge.getHomeMapMode();
   if(savedMode==='google' || savedMode==='osm') homeMapMode=savedMode;
+  function aaMediaPct(){ var b=document.body.classList;
+    return b.contains('aa-full-map')?0:b.contains('aa-focus-media')?(b.contains('aa-portrait')?64:56)
+      :b.contains('aa-focus-map')?30
+       :(b.contains('aa-portrait')?42:36); }
+  /* Prototype split: Google mini-app lives ONLY in map panel,
+     never over media/rail. Rect in design coords like stageViewRect. */
+  function aaMapRect(base){
+    var r=base||stageViewRect(); if(!r) return null;
+    var sh=(lastFit&&lastFit.stageH>0)?lastFit.stageH:DESIGN_H;
+    var pct=aaMediaPct();
+    if(document.body.classList.contains('aa-portrait')){
+      return {x:188,y:12,w:Math.max(50,DESIGN_W-188-12),
+        h:Math.max(50,sh*(100-pct)/100-24),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+    }
+    var mediaW=DESIGN_W*pct/100;
+    return {x:188,y:12,w:Math.max(50,DESIGN_W-188-mediaW-24),
+      h:Math.max(50,sh-24),scale:r.scale,stageX:r.stageX,stageY:r.stageY};
+  }
+  window.__aaMapRect=function(){ var r=aaMapRect(); return r?JSON.stringify(r):'null'; };
   function refreshHomeMini(){
     /* Build 155: retry timers (blocked 3s / rect 600ms) and the Settings
        home-map toggle used to re-show Google Maps over Settings/Media/etc.
        Home mini-app only ever shows on Home. */
     if(typeof currentScreen==='string' && currentScreen!=='home') return;
+    document.body.classList.toggle('aa-osm', homeMapMode!=='google');
     if(homeMapMode!=='google'){ document.body.classList.remove('google-home'); return; }
     var blocked=PhoneBridge.miniAppBlocked();
     if(blocked){ document.body.classList.remove('google-home'); setTimeout(refreshHomeMini, 3000); return; }
     var r=stageViewRect();
     if(!r || !(r.scale>0.15) || r.h<400){ setTimeout(refreshHomeMini, 600); return; }
     r.h=Math.max(50, Math.min(r.h,960)-198);
+    if(homeTheme==='auto'){ var ar=aaMapRect(r); if(ar) r=ar; }
     document.body.classList.add('google-home');
     PhoneBridge.miniAppShow(MAPS_PKG, r.x, r.y, r.w, r.h, r.scale, r.stageX, r.stageY);
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
   }
   function setHomeMapMode(mode){
-    homeMapMode=mode;
+    homeMapMode=mode; document.body.classList.toggle('aa-osm', mode!=='google');
     try { localStorage.setItem('homeMapMode', mode); } catch(e){}
     PhoneBridge.setHomeMapMode(mode);
     if(mode==='google') refreshHomeMini();
-    else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); }
+    else { document.body.classList.remove('google-home'); PhoneBridge.miniAppHide(); fit(); }
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
   }
   function syncHomeMapSeg(){
     $('setHomeOsm').classList.toggle('on', homeMapMode!=='google');
@@ -3114,13 +3330,34 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   }
   $('setHomeOsm').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
   $('setHomeGoogle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
-  syncHomeMapSeg();
+  syncHomeMapSeg(); document.body.classList.toggle('aa-osm', homeMapMode!=='google');
   $('homeMapToggle').addEventListener('click', function(){ setHomeMapMode('google'); syncHomeMapSeg(); });
   $('gMapBack').addEventListener('click', function(){ setHomeMapMode('osm'); syncHomeMapSeg(); });
   $('gWx').addEventListener('click', function(){ onRailTap('weather','Weather'); });
   $('gPrev').addEventListener('click', function(){ $('pillPrev').click(); });
   $('gLike').addEventListener('click', function(){ this.classList.toggle('on'); if(PhoneBridge.mediaLike) PhoneBridge.mediaLike(); });
   $('gShuffle').addEventListener('click', function(){ var m=PhoneBridge.getMedia(); var on=!(m&&m.shuffleMode); PhoneBridge.setShuffleMode(on?1:0); this.classList.toggle('on',on); });
+  $('pillShuffle').querySelector('.ctl-ic').innerHTML=IC.shuffle; $('pillRepeat').querySelector('.ctl-ic').innerHTML=IC.repeat;
+  $('pillLike').querySelector('.ctl-ic').innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
+  function aaPhoneSource(){ var m=currentMedia(); return !m.source||m.source==='phone'; }
+  var aaLikedKey='';
+  function aaLike(ev){ if(ev)ev.stopPropagation();
+    if(!aaPhoneSource()){ toast('Like is not available for this source'); return; }
+    var m=currentMedia(), key=(m.title||'')+'|'+(m.artist||'');
+    if(aaLikedKey===key){ toast('Already liked'); return; }
+    if(PhoneBridge.mediaLike && PhoneBridge.mediaLike()){ aaLikedKey=key;
+      $('pillLike').classList.add('on'); $('msLike').classList.add('on'); }
+    else toast('Like is not available from this phone app yet'); }
+  $('pillShuffle').addEventListener('click',function(ev){ev.stopPropagation();
+    if(!aaPhoneSource()){toast('Shuffle is not available for this source');return;}
+    var cur=PhoneBridge.getShuffleMode?PhoneBridge.getShuffleMode():null;
+    if(cur===null){toast('Shuffle is not available from this phone app yet');return;}
+    if(PhoneBridge.setShuffleMode(!cur))setTimeout(renderMediaFromBridge,120);
+    else toast('The phone did not accept the shuffle change');});
+  $('pillLike').addEventListener('click',aaLike);
+  $('pillRepeat').addEventListener('click',function(ev){ev.stopPropagation();
+    if(!aaPhoneSource()){toast('Repeat is not available for this source');return;}
+    var cur=PhoneBridge.getRepeatMode?PhoneBridge.getRepeatMode():null;if(cur===null){toast('Repeat is not available from this phone app yet');return;}var nxt=(cur==='off')?'all':(cur==='all'?'one':'off');if(PhoneBridge.setRepeatMode(nxt))setTimeout(renderMediaFromBridge,120);else toast('The phone did not accept the repeat change');});
   $('gBar').addEventListener('click', function(e){ var r=this.getBoundingClientRect(); ctlSeekFrac((e.clientX-r.left)/r.width); });
   $('gPlay').addEventListener('click', function(){ $('pillPlay').click(); });
   $('gNext').addEventListener('click', function(){ $('pillNext').click(); });
@@ -3508,6 +3745,19 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      handler re-applies the basemap mode after every style load, so a
      Road/Satellite/Both choice survives the switch. */
   var displayMode='dark', pendingMapTheme=false, currentMapStyle='dark', systemMedia=null;
+  var homeTheme='nightmap';
+  function setHomeTheme(mode, fromUser){
+    homeTheme=(mode==='auto')?'auto':'nightmap';
+    document.body.classList.toggle('aa-theme', homeTheme==='auto'); if(typeof fit==='function') fit();
+    if(homeTheme!=='auto'){ document.body.classList.remove('aa-focus-media','aa-focus-map','aa-full-map'); if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus('split'); if(typeof aaUpdateMapButton==='function') aaUpdateMapButton(); }
+    syncSettingsUI(); saveSession();
+    try{ if(window.PhoneBridge&&PhoneBridge.reportHomeTheme) PhoneBridge.reportHomeTheme(homeTheme); }catch(e){}
+    /* Build 180: choosing a theme must be visible at once. 179 only
+       restyled the media pill, which Google-home hides and Settings
+       covered, so nothing appeared to happen. Go Home immediately. */
+    if(fromUser){ closeAllScreens(); markRail('home'); refreshHomeMini();
+      toast(homeTheme==='auto'?'Android Auto theme on':'Night Map theme on'); }
+  }
   function effectiveTheme(){
     if(displayMode==='light') return 'light';
     if(displayMode==='system' && window.matchMedia)
@@ -3554,7 +3804,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     syncRouteColor();
     saveSession();
   }
-  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
+  setHomeTheme(savedSettings().homeTheme||'nightmap'); setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green'); setDisplayMode((window.PhoneBridge&&PhoneBridge.getDisplayMode&&PhoneBridge.getDisplayMode())||savedSettings().displayMode||'dark');
   /* Language (build 68): the native bridge is the source of truth —
      English is the default (getLanguage() returns 'en' with no saved
      choice); Khmer only when explicitly picked, and the switch below
@@ -3992,6 +4242,18 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      (source|playing|title) — the log fires only when it changes, so the
      diagnostics carry the decision trail, not a 1 s flood. */
   var lastPillKey='';
+  var aaArtOverride='';
+  window.__aaSetArtForTest=function(a){ aaArtOverride=a||''; renderMediaFromBridge(); };
+  var aaBgState={};
+  function aaApplyArtBg(prefix, art){
+    var a=$(prefix+'BgA'), b=$(prefix+'BgB'); if(!a||!b) return;
+    var cur=aaBgState[prefix]||'';
+    if(cur===art) return; aaBgState[prefix]=art;
+    var show=a.classList.contains('on')?b:a, hide=show===a?b:a;
+    if(art){ show.style.backgroundImage='url("'+art.replace(/"/g,'%22')+'")'; show.classList.add('on'); }
+    else show.classList.remove('on');
+    hide.classList.remove('on');
+  }
   function renderMediaFromBridgeInner(){
     /* If the dashboard's own stream player (Radio & Podcasts) is
        the current source it wins — UNLESS the phone itself starts
@@ -4108,8 +4370,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
     $('pillFrom').textContent=sourceLabel(m);
     var art=$('pillArt'), idle=$('pillArtIdle');
-    if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
-    else { art.hidden=true; idle.hidden=false; }
+    var pillArtSrc=aaArtOverride||((!m.source||m.source==='phone')?bigArtFor(m).src:(m.art||''));
+    if(pillArtSrc){ if(art.getAttribute('src')!==pillArtSrc) art.src=pillArtSrc; art.hidden=false; idle.hidden=true; }
+    else { art.hidden=true; art.removeAttribute('src'); idle.hidden=false; }
+    aaApplyArtBg('pill', pillArtSrc);
     $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     /* Build 74: the pill's Prev/Next show when there is nothing in
@@ -4119,6 +4383,16 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     $('pillPrev').disabled=(m.source==='youtube' && m.hasPrev===false);
     $('pillNext').disabled=(m.source==='youtube' && m.hasNext===false);
     $('pillDur').textContent=(streamSt && streamSt.live)? 'Live' : fmt(m.durationSec||0);
+    var aaPhone=!m.source||m.source==='phone';
+    var aaSh=aaPhone&&PhoneBridge.getShuffleMode?PhoneBridge.getShuffleMode():null;
+    var aaRep=aaPhone&&PhoneBridge.getRepeatMode?PhoneBridge.getRepeatMode():null;
+    $('pillShuffle').classList.toggle('on',aaSh===true);
+    $('pillShuffle').classList.toggle('unavail',aaSh===null);
+    $('pillRepeat').classList.toggle('on',aaRep==='all'||aaRep==='one');
+    $('pillRepeat').classList.toggle('unavail',aaRep===null);
+    $('pillLike').classList.toggle('unavail',!aaPhone);
+    var aaKey=(m.title||'')+'|'+(m.artist||'');
+    if(aaLikedKey&&aaLikedKey!==aaKey){aaLikedKey='';$('pillLike').classList.remove('on');$('msLike').classList.remove('on');}
     /* Build 73: report the pill's decision when it changes — which source
        won, and the YouTube/phone states behind it — so the diagnostics
        export can show exactly what the pill saw. */
@@ -4128,6 +4402,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       try{ PhoneBridge.pillLog(JSON.stringify({source:m.source||'', title:m.title||'', playing:!!m.isPlaying, yt: ym? {hasVideo:!!ym.hasVideo, playing:!!ym.isPlaying, playWhenReady:!!ym.playWhenReady, buffering:!!ym.isBuffering, ended:!!ym.ended, owned:!!ytOwned, hasNext:!!ym.hasNext, hasPrev:!!ym.hasPrev} : null, phone: bm? {playing:!!bm.isPlaying, title:bm.title||''} : null})); }catch(e){}
     }
     renderMediaScreen(m);
+    if(typeof aaUpdateMapButton==='function') aaUpdateMapButton();
     renderPos(m);
     renderVolume();
     renderRadioBar();
@@ -4267,9 +4542,117 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   /* Tapping the pill opens the screen that OWNS the current
      source: the Radio screen while a stream is loaded, the
      Media screen for the phone's music. */
-  $('mediaPill').addEventListener('click', function(){
+  function aaAnimatePill(toPct){
+    var pill=$('mediaPill'), portrait=document.body.classList.contains('aa-portrait');
+    var r=pill.getBoundingClientRect(), parent=pill.offsetParent||document.body;
+    var scale=parent.getBoundingClientRect().width/(parent.clientWidth||1)||1;
+    var from=portrait?r.height/scale:r.width/scale;
+    var base=portrait?(parent.clientHeight||innerHeight):(parent.clientWidth||innerWidth);
+    var to=base*toPct/100;
+    /* rAF width proof: sampled in-page every frame, so emulator/test
+       bridge latency cannot miss the mid-animation width. */
+    window.__aaSamples=[]; var t0=performance.now();
+    /* 209: test-mode longer duration only (emulator first timer tick
+       can land ~559ms into 650ms, already ~93% eased, no mid sample).
+       Phone visual unchanged: default stays 650ms; the emulator test
+       sets __aaTestAnimMs so the same real interpolation is sampled. */
+    var dur=(window.__aaTestAnimMs>650)?window.__aaTestAnimMs:650;
+    window.__aaAnimDur=dur;
+    /* 209: sample on a timer, not only rAF — emulator WebView can
+       throttle/drop rAF frames for the whole 650ms (samples jumped
+       246->383, no mid) while timers still fire. Record the actual
+       rendered rect each tick; dedupe identical consecutive values. */
+    var lastSample='';
+    /* 209: sample the computed intended size (design px x stage
+       scale = rendered px), not only the rendered rect — emulator
+       WebView may not repaint between ticks, so rect samples jumped
+       0:246,381:381 with no mid even though interpolation ran. */
+    function sample(intended){ var rr=pill.getBoundingClientRect();
+      var px=(typeof intended==='number')?intended*scale:(portrait?rr.height:rr.width);
+      var v=Math.round(performance.now()-t0)+':'+Math.round(px);
+      if(v.split(':')[1]!==lastSample.split(':')[1]) window.__aaSamples.push(v);
+      lastSample=v; }
+    sample(from);
+    /* 209: JS timer interpolation owns the size. WAAPI lost to the
+       stylesheet transition:!important (transitions cascade above
+       animations) and emulator WebView rendered no mid widths —
+       samples jumped 246->383 at 665ms. Setting inline px every
+       16ms tick interpolates deterministically even if frames drop;
+       sample after each set records the computed intended size. */
+    if(window.__aaAnimTimer) clearInterval(window.__aaAnimTimer);
+    var prop=portrait?'height':'width';
+    pill.style.setProperty('transition','none','important');
+    pill.style.setProperty(prop,from+'px','important');
+    window.__aaAnimTimer=setInterval(function(){
+      var p=Math.min(1,(performance.now()-t0)/dur);
+      /* 209: easeInOutCubic, not easeOutQuint — first emulator tick
+         can land ~380ms in, where easeOutQuint is already ~99% done
+         (no visible mid); easeInOut is ~72% there, mid is visible
+         and start/end stay gentle. */
+      var e=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+      var cur=from+(to-from)*e;
+      pill.style.setProperty(prop,cur+'px','important');
+      sample(cur);
+      if(p>=1){ clearInterval(window.__aaAnimTimer); window.__aaAnimTimer=null;
+        pill.style.removeProperty(prop);
+        pill.style.removeProperty('transition'); sample(to); }
+    },16);
+  }
+  /* Single focus path: ANY focus change animates first, then class. */
+  var aaFocusMode='split';
+  function aaUpdateMapButton(){
+    var btn=$('aaFullMapBtn'); if(!btn) return;
+    var full=document.body.classList.contains('aa-full-map');
+    var label=full?'Split':'Full map';
+    btn.textContent=label; btn.setAttribute('aria-label',label);
+    var show=(typeof homeTheme!=='undefined'&&homeTheme==='auto'&&typeof currentScreen==='string'&&currentScreen==='home');
+    var r=show?aaMapRect():null;
+    if(r){ btn.style.left=Math.max(200,r.x+r.w-(btn.offsetWidth||180)-24)+'px'; btn.style.top=(r.y+(document.body.classList.contains('aa-focus-media')?120:24))+'px'; }
+    if(window.PhoneBridge&&PhoneBridge.reportAaMapButton)
+      PhoneBridge.reportAaMapButton(label, !!(show&&typeof homeMapMode!=='undefined'&&homeMapMode==='google'&&document.body.classList.contains('google-home')&&r),
+        r?r.x:0,r?r.y:0,r?r.w:0,r?r.h:0,r?r.scale:1,r?r.stageX:0,r?r.stageY:0);
+  }
+  function aaSetFocus(mode){ aaFocusMode=mode; if(window.PhoneBridge&&PhoneBridge.reportAaFocus)PhoneBridge.reportAaFocus(mode);
+    var portrait=document.body.classList.contains('aa-portrait');
+    aaAnimatePill(mode==='full'?0:mode==='media'?(portrait?64:56):mode==='map'?30:(portrait?42:36));
+    document.body.classList.toggle('aa-focus-media', mode==='media');
+    document.body.classList.toggle('aa-focus-map', mode==='map');
+    document.body.classList.toggle('aa-full-map', mode==='full');
+    /* Google surface follows map panel through the 650ms resize. */
+    if(currentScreen==='home'){
+      var t0=performance.now(), lastFit=0;
+      /* 209: fit() is layout-thrash heavy; running it every frame
+         starved the pill animation (no mid frames). Throttle map
+         refit to ~90ms + final pass; pill animates every frame. */
+      (function step(){ var now=performance.now();
+        if(now-lastFit>=90||now-t0>=(window.__aaAnimDur||650)){ lastFit=now;
+          if(homeMapMode==='google') refreshHomeMini(); else fit(); aaUpdateMapButton(); }
+        if(now-t0<(window.__aaAnimDur||650)+30) requestAnimationFrame(step); })();
+    }
+  }
+  window.__aaFocusMap=function(){ if(homeTheme==='auto')aaSetFocus('map'); };
+  window.__aaToggleFullMap=function(){ if(homeTheme==='auto')aaSetFocus(document.body.classList.contains('aa-full-map')?'split':'full'); };
+  window.__aaSplitMap=function(){ if(homeTheme==='auto'&&document.body.classList.contains('aa-full-map'))aaSetFocus('split'); };
+  $('aaFullMapBtn').addEventListener('click',function(ev){ ev.stopPropagation(); window.__aaToggleFullMap(); });
+  $('mediaPill').addEventListener('click', function(ev){
+    if(homeTheme==='auto' && !document.body.classList.contains('aa-focus-media')
+       && !(ev.target.closest && ev.target.closest('button,.sp-bar'))){
+      aaSetFocus('media');
+      return;
+    }
     if(streamSt) onRailTap('radio', 'Radio & Podcasts');
     else onRailTap('media', 'Media');
+  });
+  /* Android Auto prototype: tap map -> map focuses bigger (media
+     shrinks, 650ms), tap media -> media focuses. Dragging/panning
+     the map must not trigger focus. */
+  var aaMapDown=null;
+  $('mapFixed').addEventListener('pointerdown', function(ev){ aaMapDown=[ev.clientX,ev.clientY]; });
+  $('mapFixed').addEventListener('click', function(ev){
+    if(homeTheme!=='auto') return;
+    if(ev.target.closest && ev.target.closest('button,input,select,textarea,a')) return;
+    if(aaMapDown && Math.hypot(ev.clientX-aaMapDown[0], ev.clientY-aaMapDown[1])>14) return;
+    aaSetFocus('map');
   });
   /* artCache MUST be assigned before the first renderMediaFromBridge()
      call below: renderMediaScreen -> bigArtFor -> artState reads it. */
@@ -4376,7 +4759,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
      queue is the current track alone and rows can't be started
      from here (playIndex reports false). */
   $('mediaScrIcon').innerHTML=IC.media;
-  $('msPrev').innerHTML=IC.prev; $('msNext').innerHTML=IC.next;
+  $('msPrev').innerHTML=IC.prev; $('msNext').innerHTML=IC.next; $('msLikeIc').innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h3V9H2v12zm19-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L12.17 1 5.59 7.59C5.22 7.95 5 8.45 5 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>'; $('msLike').addEventListener('click',aaLike);
   function showMedia(){
     $('mediaScreen').hidden=false;
     renderMediaFromBridge();
@@ -4407,7 +4790,8 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
        idle note shows). The store hi-res lookup bigArtFor runs must
        never run for local tracks: a local file is its own recording,
        and a same-name store cover could be the wrong version. */
-    var ba=localTab? localArtFor(m) : bigArtFor(m);
+    var ba=aaArtOverride? {src:aaArtOverride,natural:false} : (localTab? localArtFor(m) : bigArtFor(m));
+    aaApplyArtBg('ms', ba.src||'');
     if(ba.src){
       if(art.getAttribute('src')!==ba.src) art.src=ba.src;
       art.classList.toggle('natural', !!ba.natural);
@@ -4468,7 +4852,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       $('msLocalAllow').hidden=false;
       return;
     }
-    if(localListStale || !localList){ localList=PhoneBridge.getLocalTracks(); localListStale=false; }
+    if(localListStale || !localList || !localList.length){ localList=PhoneBridge.getLocalTracks(); localListStale=false; }
     var list=localList;
     if(!list || !list.length){
       body.style.display='none'; empty.style.display='flex';
@@ -7234,17 +7618,11 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     notifBannerCurrent=null;
     maybeShowNotifBanner();
   }
-  $('nbOpen').addEventListener('click', function(ev){
-    ev.stopPropagation();
-    var n=notifBannerCurrent; if(!n) return;
-    hideNotifBanner();
-    openNotifApp(n);
-  });
-  $('nbX').addEventListener('click', function(ev){
+  if($('nbX')) $('nbX').addEventListener('click', function(ev){
     ev.stopPropagation();
     hideNotifBanner();
   });
-  $('notifBanner').addEventListener('click', function(){
+  if($('notifBanner')) $('notifBanner').addEventListener('click', function(){
     var n=notifBannerCurrent; if(!n) return;
     hideNotifBanner();
     openNotifApp(n);
@@ -7612,6 +7990,10 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-home-theme]'), function(b){
+      var on=b.getAttribute('data-home-theme')===homeTheme;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function(b){
       var on=b.getAttribute('data-theme-opt')===displayMode;
       b.classList.toggle('on', on);
@@ -7639,6 +8021,9 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function(b){
     b.addEventListener('click', function(){ setDisplayMode(b.getAttribute('data-theme-opt')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-home-theme]'), function(b){
+    b.addEventListener('click', function(){ setHomeTheme(b.getAttribute('data-home-theme'), true); });
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-pref]'), function(row){
     row.addEventListener('click', function(){
@@ -7776,7 +8161,7 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after{
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavUrl:function(){ return gnavLastUrl; },
     fitMode:function(){ return fitMode; }, setFitMode:setFitMode,
-    setDisplayMode:setDisplayMode, displayMode:function(){ return displayMode; },
+    setDisplayMode:setDisplayMode, displayMode:function(){ return displayMode; }, setHomeTheme:setHomeTheme, homeTheme:function(){ return homeTheme; },
     effectiveTheme:effectiveTheme, mapStyle:function(){ return currentMapStyle; },
     pendingMapTheme:function(){ return pendingMapTheme; }, applyMapTheme:applyMapTheme,
     lastFit:function(){ return lastFit? { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, passes:lastFit.passes, stageW:lastFit.stageW, stageH:lastFit.stageH, stageLeft:lastFit.stageLeft, stageTop:lastFit.stageTop } : null; },

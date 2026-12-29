@@ -31,4 +31,6 @@ interface IShizukuAudioService {
     String prepareBankMode(String pkg);
     /** Build 146: injectTouch with result for diagnostics (appended last). */
     String injectTouchResult(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
+    /** 211 shell exec via live binder, reuse no ADB. */
+    String execShell(String cmd);
 }

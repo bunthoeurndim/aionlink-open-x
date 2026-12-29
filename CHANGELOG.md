@@ -1,5 +1,495 @@
 # Changes
 
+## 0.42.0.214-research — 2026-12-29
+
+Merge to main: Android Auto theme branch (Builds 179-213)
+merged as Build 214, owner-tested on phone/car in 213
+("seem everything is fine", 2026-12-29). Same code as 213
+plus version bump and performance label; no reinstall
+needed if already on 213, install 214 to be on main.
+
+What landed since main Build 178:
+
+- Android Auto home theme (179-186, 208): split map/media,
+  tap-to-focus animated panels, full-map/split, prototype
+  rail with labels, Google Maps contained in map panel,
+  OSM panel geometry, media card blurred-art background,
+  symmetric controls, emulator screenshot tests in CI.
+- Own shell hardening (187-207): pin/loopback routes tried
+  and removed after they killed the binder; plain launch,
+  binder broadcast + provider direct-pull, one truth for
+  shell state, persisted Bank intent (Bank ON = wireless
+  OFF for ABA, only explicit Resume turns wireless back
+  ON), shell dashboard Start/Resume/Bank Stop with visible
+  progress, fresh ADB rediscovery, cancellable Resume,
+  reactive state + Stop + 90s deadline.
+- Shell survival + performance (209-212): continuous hold,
+  auto-restart cap/backoff, performance monitor
+  GREEN/YELLOW/RED with history, then native starter
+  daemonizing before the JVM (212) — owner drive proved
+  shell alive 24649s (~6.8h), restarts=0, Wi-Fi
+  disconnected.
+- Touch, voice, performance (213): screen-off touch with
+  phone panel staying OFF, dynamic car-frame to display
+  touch mapping for any screen size, ordered mini-app
+  touch queue, Maps navigation-guidance voice to car,
+  VoIP call voice attempted with fallback (cellular
+  telephony downlink is not capturable, not claimed),
+  mini-app 30fps cap, encoder static repeat, thermal
+  ladder from LIGHT, graphical expandable performance
+  card (bars + sparklines).
+
+Verification: owner tested 213 on phone/car and approved
+merge. 214 itself is a version bump on that code; main CI
+build + release verification still required after merge.
+
+## 0.42.0.213-research — 2026-12-29
+
+Screen-off touch, dynamic touch mapping, Maps voice, performance
+(owner diagnostics 2026-12-29, Build 212: shell alive 24649s,
+inject=false display=503 screen off, CPU 55-101%, thermal 2).
+Touch: inject waits for result, logs display state + physical
+interactive; on DOWN inject=false, refocus mini-app + request
+virtual-display power only (guarded: disabled for session if
+physical panel wakes), retry once — phone screen stays OFF, no
+wake key. Dynamic mapping: car touch frame (declared 1920x972)
+rescaled to actual encoded/display size (1920x960 or any
+negotiated size) before dashboard/mini-app dispatch; mini rect
+rounded not truncated; mini touch events now ordered on one
+queue with MOVE coalescing (thread-per-event reordered scroll).
+Audio ALL: + navigation guidance + sonification usages with
+privileged playback capture (Maps voice to car); voice-
+communication usages attempted for VoIP call voice, automatic
+fallback without them if policy registration denied. Cellular
+telephony downlink is not a capturable player — not claimed.
+Performance: mini-app surface capped 30fps, encoder static
+repeat 2 frame intervals, thermal ladder starts at LIGHT
+(85%/60%/50% bitrate), perf card graphical bars + sparklines,
+expandable/collapsed to save screen space. Phone/car proof
+pending: screen-off Maps touch/scroll, guidance voice, call
+voice, battery/thermal drive. Not yet hardware-verified.
+
+## 0.42.0.212-research — 2026-12-29
+
+Native shell starter: 211 fork-after-JVM daemonize killed binder
+after 0s (owner diagnostics 2026-12-29, Wi-Fi still connected).
+212 daemonizes before JVM like Shizuku: C starter
+(lib aionlink_shell_starter.so, NDK/CMake, extracted via
+extractNativeLibs + legacy jniLibs packaging) forks, setsid,
+forks, redirects stdio to launch log, closes inherited adbd
+fds, ignores SIGHUP, execs app_process ShellServiceMain.
+daemonize211 removed; protect kept. Starter missing falls back
+to plain launch + continuous hold. Survival test: starter212
+Wi-Fi off 120s vs plain-hold. Phone proof pending: shell READY,
+Wi-Fi off/disconnected 2min, Preview/car mini-app + sound,
+wireless OFF, Bank/ABA. Not yet hardware-verified.
+
+## 0.42.0.211-research — 2026-12-29
+
+Shell detach Wi-Fi disconnect: ShellServiceMain self-daemonize
+fork+setsid+fork, stdio log, protect signals/cgroup; launch
+stream closes in 2s (no continuous hold default, hold fallback
+only). Binder reuse protected, execShell via live binder,
+survival variants daemonize/double-fork/setsid-redirect/plain-
+hold with Wi-Fi off/on test. Perf GREEN only shell alive,
+mini-app pkg wired. Phone proof pending Wi-Fi off 2min.
+
+## 0.42.0.210-research — 2026-12-29
+
+Shell alive + performance monitor (209 log: shell died every
+~20s exactly when the 15s hold stream ended, auto-restart loop
+forever, second Resume launch killed by first lock-busy reset,
+binder spam flooded log, stale blocker labels). Launch stream
+now holds CONTINUOUSLY with 10s heartbeat while wireless ON
+(never expires; wireless OFF/Bank still stops shell), ADB lock
+released after open so proof/Stop run beside hold, reset
+forbidden during launch/hold incl. first lock-busy, binder
+duplicates counted/logged once and repeat stops on provider
+confirm, auto-restart cap 3 with backoff (attempts reset only
+after 120s alive), blocker READY/STARTING from live state.
+Performance monitor (Advanced + diagnostics history):
+GREEN/YELLOW/RED, shell alive/restarts/hold heartbeat,
+mini-app + car video fps/bitrate/encode ms, frame drops, CPU,
+memory, temp/thermal, battery drain/10min, 10s history.
+Read-only, no quality change. Emulator verifies logic/UI;
+Samsung shell-alive/heat is phone/car proof.
+
+## 0.42.0.209-research — 2026-12-28
+
+Reactive shell state + Stop + thermal counters (208 log:
+Bank Stop worked, Before connecting stale until kill/reopen,
+Turn on silently blocked by Bank intent, Start/Resume ran
+past 90s with no clear Stop). One flow state read every
+second by Before connecting / dashboard / Phone status /
+Bank button; duplicate wireless rows merged, Turn on =
+explicit Resume with visible status. Single-flight flow,
+clear Stop button, hard 90s deadline incl. background
+proof/fallback/retry, cancel settles before Resume.
+Launch diagnostics capture exit code + ps + stderr log,
+one plain + one fallback, no duplicate retries.
+Thermal: current thermal status applied at car start,
+wake lock re-acquired after 4h expiry, thermal/battery
+counters in diagnostics. No encode quality change.
+Emulator verifies UI/logic; Samsung Bank/Resume/heat is
+phone/car proof.
+
+## 0.42.0.208-research — 2026-12-28
+
+Android Auto media = approved prototype style (split / focus /
+full): sharp thumbnail in its normal place + same thumbnail
+blurred/saturated as card background with dark scrim deepest
+behind text/controls, thumbnail light edge + soft layered
+shadow + top highlight, white title / 82% artist / 68% meta
+with subtle text shadow, symmetric two-row controls
+(prev/play/next, shuffle/like/repeat equal pills), white
+progress on translucent track, art crossfade on song change.
+Full map button on map panel (native pill above Google
+mini-app surface, HTML pill for OSM), Split/back returns to
+split; Google centre-tap focus workaround kept. Real
+MediaSession/ReVanced + local music data only. Emulator
+verifies layout/animation both orientations; Samsung/car
+Google surface, ReVanced art and touch are phone/car proof.
+
+## 0.42.0.207-research — 2026-12-28
+
+Resume order fix (206 manual result: Resume sat in Wi-Fi
+wait with wireless still OFF; wlan + car P2P both up was
+classified P2P_ACTIVE, hiding the connected wlan).
+Resume now turns wireless debugging ON first and verifies
+adb_wifi_enabled=1 before any Wi-Fi wait, logs which
+branch it took, and the Wi-Fi wait is cancellable (Bank
+Stop cancels the wait and writes wireless OFF). Wi-Fi
+classification: connected wlan wins over P2P/hotspot
+presence. Emulator verifies logic/UI only; Samsung
+Resume on car hotspot is phone proof.
+
+## 0.42.0.206-research — 2026-12-28
+
+Resume stuck fix + car-hotspot diagnose (205 log: ADB id
+answered on car hotspot, shell launch/proof then hung,
+Bank Stop disabled while busy, no cancel/countdown).
+Advanced Shell dashboard adds Diagnose car hotspot
+(gateway ping, mDNS ADB search, id probe, plain result),
+visible elapsed/countdown, Bank Stop always enabled as
+cancel. ADB manager reset on Bank Stop and Resume start
+(no stale pre-Bank connection); probe bounded ~25s,
+Start/Resume overall deadline ~90s with honest failure;
+proof/dump no longer queue behind a stuck exec, fallback
+launch not suppressed by stuck exec; shell log lines
+timestamped, cap raised so errors survive diagnostics.
+Emulator verifies logic/UI only; Samsung car-hotspot
+Resume is phone proof.
+
+## 0.42.0.205-research — 2026-12-28
+
+Fresh ADB rediscovery retries (204 log: Wi-Fi connected,
+wireless ON, pairing present, yet Stream closed x3 and
+PORT_NOT_FOUND — retries reused a dead ADB connection).
+Failure now resets the ADB manager so the next attempt does
+fresh mDNS rediscovery + TLS connect; exec/execSync/probe
+retry once on the fresh manager, serialized so concurrent
+calls cannot close each other's streams; stream output
+received before close is kept. Blocker wording corrected:
+Wi-Fi may already be connected, keep wireless ON, tap
+Start / Resume again, Upload diagnostics if repeats.
+Emulator verifies logic only; Samsung Start is phone proof.
+
+## 0.42.0.204-research — 2026-12-28
+
+Shell dashboard (owner flow): Advanced card shows Shell
+RUNNING/STOPPED/STARTING, Wireless ON/OFF, Wi-Fi
+connected/none, Bank ON/OFF, with Start / Resume shell
+(one click, auto), Bank Stop, Upload diagnostics. Start:
+alive = nothing; dead = wait for real Wi-Fi (ask connect
+home/car Wi-Fi, auto-continue when connected, 3 min),
+wireless ON, probe/start, verify RUNNING, retry 3x.
+Bank Stop: bank intent + wireless OFF, shell stops,
+ABA-safe, auto paths cannot flip wireless ON. Resume
+after bank now waits for Wi-Fi automatically instead of
+failing, intent kept while waiting. Alive shell needs no
+Wi-Fi (drive away keeps running, wireless stays ON).
+Emulator verifies status/logic only; Samsung dashboard/
+bank/resume is phone proof.
+
+## 0.42.0.203-research — 2026-12-28
+
+Bank intent + verified Resume (owner workflow: Bank ON =
+wireless OFF for ABA, Resume = wireless ON + shell restart).
+Critical fix: binder-death auto-restart used to turn wireless
+back ON ~5s after Bank ON at home, silently breaking ABA-safe.
+Persisted bank intent set before wireless OFF; death handler,
+ensureReady (Preview/car/checklist) and car connect/disconnect
+never flip wireless ON while intent set — only explicit Resume.
+Resume prechecks grant + real Wi-Fi (intent kept on failure),
+wireless ON, probe id, start, verify RUNNING, whole-cycle
+retry 3x, visible step progress. Restart still needs real
+Wi-Fi once; mini-apps relaunch fresh. Emulator verifies
+state/logic only; Samsung bank/resume is phone proof.
+
+## 0.42.0.202-research — 2026-12-28
+
+Upload diagnostics button with visible status (owner request):
+same anonymized text as Save diagnostics, status uploading ->
+uploaded ✓ time / failed-queued, explicit tap uploads even if
+auto toggle OFF; Muse fetches log from reports server for
+every investigation, no file send needed. Survival finish fix:
+201 test hung forever in unbounded execSync readText (STARTED
+only, no variant result); execSync now bounded (timeout=null,
+logged), survival saves running=<variant> progress before each
+step, done message points to Upload diagnostics. Wireless kept
+ON unchanged. Emulator verifies status/persistence shape only;
+Samsung survival + upload receipt are phone/server proof.
+
+## 0.42.0.201-research — 2026-12-28
+
+Survival results persisted: 200 diagnostics lost PASS/FAIL
+(in-memory shell log capped 30 lines, duplicate binder lines
+evicted them; Wi-Fi lost mid-test). Each variant result now
+saved immediately, diagnostics shows Shell survival results
+(201) with saved time, Advanced shows last result on open,
+incomplete test still recorded. Wireless kept ON unchanged.
+Emulator verifies summary/persistence shape only; Samsung
+survival remains phone proof.
+
+## 0.42.0.200-research — 2026-12-28
+
+Keep wireless ON for now (owner decision): 199 connected once
+then wireless OFF killed shell. Auto wireless-OFF removed from
+ensureReady, car connect/disconnect and checklist; manual Bank
+OFF warns shell will stop. Trade-off: ABA may block while
+wireless ON. Advanced Shell survival test: plain / direct
+setsid+sleep / nohup+sleep / setsid+Java signal-ignore+cgroup,
+each fresh log -> binder -> wireless OFF -> 10s ping ->
+PASS/FAIL logged, wireless restored ON, shell restarted.
+Emulator verifies command/logic only; Samsung survival is
+phone proof, one tap + Save diagnostics.
+
+## 0.42.0.199-research — 2026-12-28
+
+Plain launch primary again (deep check vs official docs:
+197/198 setsid launches added zero lines to launch log —
+process never reached main; old log lines misread as fresh).
+Launch log truncated+timestamped per launch, proof check:
+fresh start line within ~4s or one fallback variant launch;
+pid echo alone no longer counts as launched. Diagnostics dump
+takeLast (newest lines kept), ps grep app_process too, exact
+launch command logged. Provider direct-pull (198) kept, will
+finally be exercised. Emulator verifies command/logic only;
+Samsung proof: Start shell progress -> RUNNING -> Preview.
+
+## 0.42.0.198-research — 2026-12-28
+
+Binder direct-pull fallback (197: shell sent binder broadcast
+x5, receiver silent, action/package/export all matched).
+Shell process now also calls exported ShellBinderProvider
+(content://<pkg>.shellbinder, method binder) with binder in
+extras — direct binder IPC to app process, no broadcast
+delivery. Single onBinderReceived intake for provider +
+broadcast, source logged in diagnostics. Emulator verifies
+provider/intake shape only; Samsung binder arrival is phone
+proof: Start shell RUNNING -> Preview shell-on.
+Start shell button now shows visible background progress
+(elapsed seconds, disabled while starting, RUNNING label).
+
+## 0.42.0.197-research — 2026-12-28
+
+Shell family audit fix (196: shell RUNNING, then binder died when
+wireless turned OFF, auto-restart loop). Detached launch now
+setsid (new session, survives adbd stop) with plain fallback in
+the same command and stderr to the launch log; no pkill on fresh
+start (killed healthy/launching shell); one launch only, retry
+only if exec never launched a process (duplicates' deaths killed
+the healthy binder); binder dedupe — first healthy binder kept,
+stale binder death ignored; receiver permanent for app lifetime;
+no ADB probe/disconnect after wireless OFF; Bank settings written
+only on change; auto-restart backoff 5/15/30s, cap 3, wireless
+recovery on real Wi-Fi; wireless restart guarded while starting.
+Emulator verifies command/logic only; Samsung wireless-off shell
+survival is phone proof: RUNNING -> Preview shell-on -> wireless
++ Wi-Fi OFF -> Preview shell-on again.
+
+## 0.42.0.196-research — 2026-12-28
+
+Binder broadcast now package-targeted, not explicit-component:
+explicit component bypassed the dynamic receiver, so if the
+manifest receiver was blocked the binder never arrived (195:
+plain pid started, binder timeout). Receiver logs every
+broadcast; on timeout diagnostics dump shell process + launch
+log tail. Emulator verifies command/dump shape only; Samsung
+binder arrival is phone proof.
+
+## 0.42.0.195-research — 2026-12-28
+
+Plain shell launch first: nohup/setsid wrapper echoed detached and
+died silently on Samsung (189 diag: plain launch started the shell
+main and sent binder, detached never did; 194 binder never arrived
+after fresh clear-data + pair). Launch is now plain
+CLASSPATH app_process in background, stdout/stderr to
+/data/local/tmp/aionlink-shell.log, pid echoed and logged; exec
+reads its ADB stream to EOF like spike id instead of never reading;
+stale-kill cannot match its own shell cmdline (class name built
+from parts); binder broadcast repeated 0/1.5/3/6/10s with markers
+in the launch log. Emulator can verify command construction and
+stream reading logic only — Samsung binder arrival is phone proof.
+
+## 0.42.0.194-research — 2026-12-28
+
+Remove tcpip pin-arm entirely: arming restarted adbd and killed
+the just-received shell binder (owner log: binder received, pin
+arming, binder died, 50s timeout, setup popup). Detached shell
+stays alive wireless/Wi-Fi off; restart after reboot/death needs
+real Wi-Fi once. Stale saved pin cleared, loopback restart paths
+removed, healthy = status RUNNING + Preview shell on.
+
+## 0.42.0.193-research — 2026-12-27
+
+One truth for shell state: ShellService.isRunning() (live binder
+ping) drives phone status, sound status and Preview. Preview polls
+that truth every second, so banner/loading clear and dashboard
+refreshes when shell arrives late instead of sticking on Shell OFF
+while Start shell says already running.
+
+## 0.42.0.192-research — 2026-12-27
+
+Restore whole shell path to proven 178 exactly (ShellService,
+ShellSpike, ShellPairing byte-identical to main/178; BankMode was
+already identical). Removes 186-191 pin/loopback/pair-once/launch
+changes that broke shell start (diag30-32, diag23/24). Android Auto
+theme and all non-shell work kept unchanged.
+
+## 0.42.0.191-research — 2026-12-27
+
+Restore 178 proven shell order: launch via normal wireless ADB
+first, binder catch, no pin-before-shell (190 tcpip restart broke
+loopback/binder, diag23). Existing pin reused only. Binder
+receiver logs every broadcast. Pair-once retained.
+
+## 0.42.0.190-research — 2026-12-27
+
+Permanent shell: pair once (no pairing notification when key present),
+pin adbd BEFORE shell launch only (never pin-arm a running shell,
+diag30-32 regression), binder broadcast x5 + receiver always on,
+shell reuse wireless/Wi-Fi off, ABA wireless off after shell.
+
+## 0.42.0.189-research — 2026-12-27
+
+Detached shell launch binder fix (diag32): spike connect+id works,
+detached echo prints, binder never arrives, stderr went to
+/dev/null so app_process death was invisible. Launch now logs to
+/data/local/tmp/aionlink-shell.log with ShellServiceMain markers
+(start/binder/broadcast/stack), plain app_process fallback at 12s
+(no nohup/setsid), binder timeout dumps ps + launch log into
+diagnostics, normal exec reads stream to EOF like spike.
+Emulator loopback calls bounded: execLoopback overall timeout
+(45s default, 15s test) + disconnect unblock, dedupe retained,
+so hung adbd auth cannot block completion assert.
+
+## 0.42.0.188-research — 2026-12-27
+
+Shell loopback Stream-closed root fix (diag31): concurrent
+execLoopback calls (pin thread, start, waiter retries) each
+disconnected the shared ADB manager mid-read, so every attempt
+failed IOException:Stream closed and the pin was cleared while
+the port was still listening. All loopback exec now serialized
++ deduped in-flight, stream read tolerant of CLSE-after-output,
+pin cleared only when port truly dead. Emulator ADB shell logic
+test inside GitHub emulator (tolerant reader, dedupe, loopback
+attempt logged; Samsung binder still phone-proven only).
+
+## 0.42.0.187-research — 2026-12-27
+
+Shell pin-arm binder death fix (diag30): loopback exec now reads
+stream to EOF (openStream alone never proved command ran);
+pin thread restarts shell via loopback immediately instead of
+queueing behind 50s single-flight waiter; waiter polls 500ms,
+retries 4s via fresh pin, max 25s; binder receiver stays
+registered. Preview/car shell-on after pin-arm.
+
+## 0.42.0.186-research — 2026-12-27
+
+AA OSM panel offset/black gap root fix: clip-path px were unscaled
+viewport px on map layer (188px vs design 188xscale) — panel too
+far right, map centre in right half. Map layer now sized to panel
+rect in fit() (aaMapRect design coords x scale, landscape+portrait,
+focus animated via rAF refit), fills panel, rounded corners.
+
+## 0.42.0.185-research — 2026-12-27
+
+AA: OSM selected shows inside map panel (clipped), Google tap-focus
+root fix (reportAaFocus/reportHomeTheme missing from JS bridge
+wrapper — native never knew media focused / theme not reported);
+rail no longer eats menu pages (content offset past 176 rail);
+home panels fill vertical (AA fit-height, 12px insets, map rect
+uncapped); local music reloads library when empty + single
+localPlayIndex signature; notification Open button removed,
+Clear all clears AionLink only, never phone notifications.
+Phone page AA geometry explicit by ID (left 200, 12 insets) —
+#phoneScreen left:0 beat .sub-screen rule (emulator subLeft=0).
+
+## 0.42.0.184-research — 2026-12-27
+
+AA fixes (Naomi screenshots): prototype-size consistent rail
+(176 wide, 72 icon box, 20 labels); Google map first tap focuses
+map when media focused (drag replays to Google); media panel
+wider 36/56/30% unsquished; NO OSM background in AA (dark/Google
+only, search pill hidden). Diagnostics family: focus reported to
+native, shell grant bad-pkg fixed (shell context package).
+
+## 0.42.0.183-research — 2026-12-27
+
+Rail label test root cause: stage transform scale made rect
+height 8px vs design font 17px (all labels 'bad'); assert now
+uses design-unit clientHeight + scrollWidth truncation check.
+Long rail labels wrap fully instead of ellipsis truncation.
+
+## 0.42.0.182-research — 2026-12-27
+
+Android Auto rail labels fully visible: rail buttons no longer
+flex-shrink below content height (labels clipped half height);
+label line-height 1.4, icon/label flex-none. Emulator asserts
+every rail label height vs font size + scrollHeight.
+
+## 0.42.0.181-research — 2026-12-27
+
+Android Auto prototype parity: Google Maps mini-app contained
+in map panel only (was full-stage covering media, Naomi
+screenshot), rect animates with tap-focus; prototype solid rail
+with labels, active blue tint + dot; split/media/full/menus/
+settings/animation landscape+portrait. Emulator fake-surface
+covering test + screenshots before delivery.
+
+## 0.42.0.180-research — 2026-12-27
+
+Android Auto theme fix: choosing Home theme applies immediately
+and returns Home (179 only restyled the media pill, hidden under
+Google-home and covered by Settings, so nothing appeared to
+happen); theme logged in diagnostics; CarModeDisplayTest touch
+call updated so emulator screenshot tests compile; loopback
+cleartext allowed (127.0.0.1 only) — emulator showed dashboard
+blocked ERR_CLEARTEXT_NOT_PERMITTED. Emulator
+screenshots landscape/portrait checked before delivery; phone/car
+proof pending. Restored missing notification Open button (#nbOpen)
+whose absence crashed dashboard JS and killed theme/settings
+wiring; banner listeners null-guarded; regression test asserts
+every addEventListener target exists. Map tap-focus handler added
+(prototype: tap map focuses map, media shrinks animated; drag/pan
+does not trigger). Responsive split 65/35, portrait bottom-sheet stack, shuffle/like/repeat panel controls, compact shell banner, animation mid-width test. Full Media second-tap: emulator screenshot showed page open but queue clipped right in portrait and assert raced async JS callback; player card now shrinks, portrait stacks queue below, test waits callback latch. Visual no-clipping
+pass: Preview root padded by system-bar/cutout insets (dashboard +
+shell banner no longer draw under nav bar — landscape repeat/time
+and portrait banner clipped in emulator shots); full Media stacks
+by orientation media query too; emulator right-edge asserts for
+panel/repeat/time and full-Media card/queue/source tabs, landscape
+and portrait.
+
+## 0.42.0.179-research — 2026-12-26
+
+Android Auto home theme (branch feature/android-auto-theme):
+Settings Home theme choice, Night Map default and saved;
+Android Auto splits map/media, tap media focuses with animated
+resize, tap again opens full Media page. Reuses existing rail,
+MediaSession, mini-app, notification, shell and settings bridges;
+shell-fail fallback unchanged. Emulator + phone/car proof pending.
+
 ## 0.42.0.178-research — 2026-12-26
 
 Shell loading: Preview full-screen spinner "Shell connecting…

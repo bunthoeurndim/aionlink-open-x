@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.net.Uri
+import android.content.ContentProvider
+import android.database.Cursor
 
 /** Phase 2: AionLink's own shell-uid service (no Shizuku). */
 object ShellService {
@@ -16,6 +19,62 @@ object ShellService {
 
 
     @Volatile private var starting = false
+    // 209 root: launch sent, binder not yet received. ADB stream
+    // is held open ~15s (sleep in launch command) so the adbd
+    // session cannot close under the just-launched shell child;
+    // reset/disconnect is forbidden in this window.
+    @Volatile var launchSent = false
+    @Volatile var launchedPid = 0
+    // 210: continuous hold + perf counters. 209 log proved shell
+    // dies when the 15s hold stream ends; hold never expires now.
+    @Volatile var holdActive = false
+    @Volatile var holdHeartbeatAt = 0L
+    @Volatile var shellAliveSince = 0L
+    @Volatile var totalRestarts = 0
+    @Volatile var duplicateBinderCount = 0
+    fun shellAliveSec(): Long = if (shellAliveSince > 0 && isRunning()) (System.currentTimeMillis() - shellAliveSince) / 1000 else 0
+    fun holdHeartbeatAgeSec(): Long = if (holdHeartbeatAt > 0) (System.currentTimeMillis() - holdHeartbeatAt) / 1000 else -1
+    @Volatile var flowGen = 0 // 206 cancel token
+    // 209: ONE Start/Resume flow state. Every surface (Before
+    // connecting, dashboard, Phone status, Bank button) reads this;
+    // single-flight, clear Stop, hard 90s deadline incl. background
+    // proof/fallback/retry, cancel settles before Resume re-enables.
+    @Volatile var flowBusy = false
+    @Volatile var flowCancelling = false
+    @Volatile var flowStartedAt = 0L
+    @Volatile var flowDeadline = 0L
+    @Volatile var flowLabel = ""
+    fun flowElapsedSec(): Long = if (flowBusy) (System.currentTimeMillis() - flowStartedAt) / 1000 else 0
+    fun flowAlive(gen: Int): Boolean = gen == flowGen && System.currentTimeMillis() < flowDeadline
+    @Synchronized fun beginFlow(label: String): Int? {
+        if (flowBusy) { log("Shell flow busy (209): $label refused, $flowLabel running ${flowElapsedSec()}s cancelling=$flowCancelling"); return null }
+        val gen = ++flowGen; flowBusy = true; flowCancelling = false; flowLabel = label
+        flowStartedAt = System.currentTimeMillis(); flowDeadline = flowStartedAt + 90_000
+        suppressAutoRestart = false; log("Shell flow begin (209): $label gen=$gen deadline=90s")
+        Thread { Thread.sleep(90_000); if (flowBusy && gen == flowGen) cancelFlow("90s hard limit (209)") }
+            .apply { isDaemon = true }.start()
+        return gen
+    }
+    @Synchronized fun finishFlow(gen: Int) {
+        if (gen == flowGen && flowBusy) { flowBusy = false; flowCancelling = false; log("Shell flow finish (209): $flowLabel elapsed=${flowElapsedSec()}s") }
+    }
+    fun cancelFlow(reason: String) {
+        launchSent = false // explicit Stop/Bank may reset ADB after
+        if (!isRunning()) ShellSpike.stopHold("cancelFlow $reason (210)")
+        val cancelGen = ++flowGen
+        if (flowBusy) flowCancelling = true
+        log("Shell Start/Resume cancelled ($reason, 209) gen=$flowGen busy=$flowBusy starting=$starting")
+        if (flowBusy) Thread {
+            // 209 fix: idle flow settles at once (emulator busy=true);
+            // only a launching/exec flow waits for its threads to land.
+            val end = System.currentTimeMillis() + 60_000
+            while ((starting || ShellSpike.isExecRunning()) && System.currentTimeMillis() < end) Thread.sleep(200)
+            synchronized(this) { if (flowGen == cancelGen) { flowBusy = false; flowCancelling = false } }
+            log("Shell flow cancel settled (209): starting=$starting gen=$cancelGen flowGen=$flowGen")
+        }.apply { isDaemon = true }.start()
+    }
+    /** 209 Stop button: cancel flow only, wireless unchanged. */
+    fun stopFlow() { suppressAutoRestart = true; cancelFlow("Stop button (209)") }
     private val pending = mutableListOf<(String) -> Unit>()
     /** Build 156: Wi-Fi state from ConnectivityManager, not interface
      * presence. Build 155 counted any p2p interface in allNetworks as a
@@ -30,7 +89,7 @@ object ShellService {
     @Volatile var wifiDetail: String = "wifi: not checked yet"
     @Volatile var hotspotDetail: String = "hotspot: never started by AionLink (build 166)"
     private val logLines = mutableListOf<String>()
-    fun log(msg: String) { synchronized(logLines) { logLines.add(msg); while (logLines.size > 30) logLines.removeAt(0) } }
+    fun log(msg: String) { val ts=java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")); synchronized(logLines) { logLines.add("$ts $msg"); while (logLines.size > 120) logLines.removeAt(0) } } // 206 timestamp+cap
     fun logSnapshot(): String = synchronized(logLines) { logLines.joinToString("\n") }
 
     /** Build 160: road-port arm REMOVED. Owner log proved Samsung
@@ -43,73 +102,110 @@ object ShellService {
      * restart wireless debugging on the P2P network, discovery,
      * shell start, late-shell audio switch to car. */
     @Volatile private var suppressAutoRestart = false
+    /** 197: identity of the binder we accepted. Death/duplicate
+     * broadcasts from other shell processes must never clear or
+     * replace a healthy binder (audit: stale death killed healthy). */
+    @Volatile var currentBinder: IBinder? = null
+    @Volatile private var autoRestartAttempts = 0
+    fun autoRestartDelayMs(attempt: Int): Long = when (attempt) { 1 -> 5000L; 2 -> 15000L; else -> 30000L }
+    fun shouldAutoRestart(attemptsSoFar: Int): Boolean = attemptsSoFar < 3
+    fun autoRestartAttemptsPublic(): Int = autoRestartAttempts
+    fun nextAutoRestartAttempt(): Int = ++autoRestartAttempts
+    fun resetAutoRestartAttempts() { autoRestartAttempts = 0 }
     @Volatile var restartingWireless: Boolean = false
     @Volatile var carP2pInterface: String? = null
     @Volatile var lastConnectedWifi: Boolean = false
     fun suppressAutoRestartFlag(): Boolean = suppressAutoRestart
     fun isRunning(): Boolean = service != null && service!!.asBinder().pingBinder()
-    enum class WorkflowPath { SHELL_ON, LOOPBACK_RESTART, WIFI_START, ROAD_DEGRADED }
+    fun isStarting(): Boolean = starting
+    /** 204: one-line shell dashboard status for Advanced. */
+    fun dashboardStatus(context: Context): String {
+        val shell = when { isRunning() -> "RUNNING"; starting -> "STARTING"; else -> "STOPPED" }
+        val wireless = if (BankMode.isOn(context)) "OFF" else "ON"
+        val wifi = if (wifiState(context) == WifiState.CONNECTED) "connected" else "none"
+        val bank = if (BankMode.bankIntent(context)) "ON" else "OFF"
+        val flow = if (flowBusy) " \u00b7 ${if (flowCancelling) "Stopping" else flowLabel} ${flowElapsedSec()}s/90s" else ""
+        return "Shell: $shell \u00b7 Wireless: $wireless \u00b7 Wi-Fi: $wifi \u00b7 Bank: $bank$flow"
+    }
+    /** 204: wait (poll) for real Wi-Fi instead of failing fast.
+     * Resume/Start ask owner to connect home/car Wi-Fi, then the
+     * flow continues automatically. Callbacks on main thread. */
+    fun waitForWifi(context: Context, onStep: (String) -> Unit, timeoutMs: Long = 180_000, gen: Int = flowGen, onDone: (Boolean) -> Unit) {
+        val first = wifiState(context)
+        log("Shell waitForWifi branch (207): state=$first gen=$gen $wifiDetail")
+        if (first == WifiState.CONNECTED) { log("Shell waitForWifi branch (207): already CONNECTED, no wait"); onDone(true); return }
+        onStep("Waiting for Wi-Fi: connect home/car Wi-Fi now \u2014 shell will start automatically when connected. Bank Stop cancels the wait (207)")
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val remain = if (flowBusy) (flowDeadline - System.currentTimeMillis()).coerceAtLeast(0) else timeoutMs
+            val end = System.currentTimeMillis() + minOf(timeoutMs, remain); var ok = false; var cancelled = false
+            while (System.currentTimeMillis() < end) {
+                Thread.sleep(1000)
+                if (gen != flowGen) { cancelled = true; break }
+                if (wifiState(context) == WifiState.CONNECTED) { ok = true; break }
+            }
+            log("Shell waitForWifi branch (207): connected=$ok cancelled=$cancelled gen=$gen flowGen=$flowGen $wifiDetail")
+            main.post { onDone(ok) }
+        }.apply { isDaemon = true }.start()
+    }
+    /** 204: one-click Start/Resume. Alive -> nothing. Bank intent
+     * -> verified Resume (Wi-Fi wait). Dead -> Wi-Fi wait, wireless
+     * ON via ensureReady, verify RUNNING, whole-cycle retry 3x. */
+    fun startOrResume(context: Context, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        if (isRunning() && !flowBusy) { onResult("Shell service: already RUNNING \u2014 nothing to do (204)"); return }
+        val gen = beginFlow("Start/Resume") ?: run {
+            onResult("Start/Resume already working ${flowElapsedSec()}s/90s (209) \u2014 tap Stop to cancel it first."); return }
+        val t0 = flowStartedAt
+        fun result(msg: String) { finishFlow(gen); onResult(msg) }
+        fun alive() = flowAlive(gen)
+        if (BankMode.bankIntent(context)) { resumeFromBankInner(context, gen, t0, onStep, ::result); return }
+        if (!BankMode.wirelessOn(context) && BankMode.canWrite(context)) {
+            onStep("Start: turning wireless debugging ON first\u2026 (209)")
+            BankMode.set(context, false, shellRunning = false)
+            log("Shell start branch (209): wireless-first ok=${BankMode.wirelessOn(context)} ${BankMode.lastSetDetail}")
+        }
+        waitForWifi(context, onStep, gen = gen) { ok ->
+            if (!alive()) { result("Start stopped (cancelled while waiting for Wi-Fi, 207). Bank Stop = ABA-safe."); return@waitForWifi }
+            if (!ok) { result("Start shell: no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Start / Resume shell again. Upload diagnostics if it repeats."); return@waitForWifi }
+            fun attempt(n: Int) {
+                if (!alive()) { result("Start stopped (cancelled or 90s limit, 206). Tap Start / Resume to retry, or Upload diagnostics."); return }
+                onStep("Start $n/3: wireless ON, probing + starting shell\u2026 (up to ~90s total, Bank Stop cancels, 206)")
+                ShellSpike.resetManager("Start attempt $n (206)")
+                ensureReady(context, "dashboard204") { msg ->
+                    if (!alive() && !isRunning()) result("Start stopped (cancelled or 90s limit, 206). Upload diagnostics if it repeats.")
+                    else if (isRunning()) result("Shell RUNNING, wireless ON \u2014 drive away, Wi-Fi disconnect keeps shell alive (204)")
+                    else if (n < 3) { onStep("Start $n/3 failed, retrying\u2026"); attempt(n + 1) }
+                    else result("Start shell failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
+                }
+            }
+            attempt(1)
+        }
+    }
+    enum class WorkflowPath { SHELL_ON, WIFI_START, ROAD_DEGRADED }
     /** Build170 owner workflow matrix: shell-on always wins; pinned
      * loopback next; real Wi-Fi start next; else connect degraded.
      * Entry (preview/car/auto/manual), wireless and Bank never hold. */
-    fun workflowPath(shellOn:Boolean, wifiConnected:Boolean, pinned:Boolean): WorkflowPath = when {
+    fun workflowPath(shellOn:Boolean, wifiConnected:Boolean): WorkflowPath = when {
         shellOn -> WorkflowPath.SHELL_ON
-        pinned -> WorkflowPath.LOOPBACK_RESTART
         wifiConnected -> WorkflowPath.WIFI_START
         else -> WorkflowPath.ROAD_DEGRADED
     }
 
-    /** Build 169 tcpip pin: binder dies on Wi-Fi disconnect AND
-     * wireless-off (owner logs 168), so pin adbd TCP once per boot
-     * while shell alive on real Wi-Fi; watchdog restarts shell via
-     * 127.0.0.1:port with no Wi-Fi/mDNS. Security: unencrypted ADB
-     * listener on all interfaces until reboot; authorized key still
-     * required. Random high port, never 5555. */
-    @Volatile var pinDetail: String = "tcpip pin: not armed this boot"
-    fun pinPortValid(port: Int): Boolean = port in 20000..45000
-    fun pinUsable(savedPort: Int, savedBoot: Int, boot: Int): Boolean =
-        pinPortValid(savedPort) && savedBoot == boot && boot >= 0
-    private fun bootCount(context: Context): Int = try {
-        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
-    } catch (_: Exception) { -1 }
+    /** Build 194: tcpip pin-arm REMOVED entirely. Owner log proved
+     * arming restarted adbd and killed the just-received binder
+     * (binder received -> pin arming -> binder died -> 50s timeout),
+     * so shell never stayed up. Detached shell process stays alive
+     * wireless/Wi-Fi off; restart only after reboot/death needs
+     * real Wi-Fi once. Stale saved pin cleared, never used. */
+    @Volatile var pinDetail: String = "tcpip pin: removed (build 194)"
     fun pinnedPort(context: Context): Int {
         val p = context.getSharedPreferences("shellpin", Context.MODE_PRIVATE)
-        val port = p.getInt("port", 0); val boot = p.getInt("boot", -2)
-        if (pinUsable(port, boot, bootCount(context))) return port
-        // Build175: stale pin (old boot / invalid) must not be trusted
-        // or shown as pinnedPort while pinDetail says not armed.
-        if (port != 0) { p.edit().clear().apply(); pinDetail = "tcpip pin: stale pin cleared (port=$port boot=$boot)"
-            log("Shell $pinDetail") }
+        if (p.getInt("port", 0) != 0) { p.edit().clear().apply(); log("Shell tcpip pin: stale pin cleared, pin-arm removed (194)") }
         return 0
     }
     fun clearPin(context: Context, why: String) {
         context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit().clear().apply()
-        pinDetail = "tcpip pin: cleared ($why)"; log("Shell $pinDetail")
-    }
-    @Volatile private var pinning = false
-    fun pinTcpip(context: Context) {
-        if (pinning || pinnedPort(context) != 0) { log("Shell tcpip pin skipped: $pinDetail"); return }
-        pinning = true
-        Thread {
-            try {
-                val port = 20000 + java.security.SecureRandom().nextInt(25001)
-                log("Shell tcpip pin: arming 127.0.0.1:$port (adbd restart may drop binder; watchdog restarts via loopback)")
-                val reply = ShellSpike.tcpipPin(context, port)
-                var listening = false
-                for (i in 1..15) { Thread.sleep(1000)
-                    listening = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800); true } }
-                                catch (_: Exception) { false }
-                    if (listening) break }
-                if (listening) {
-                    context.getSharedPreferences("shellpin", Context.MODE_PRIVATE).edit()
-                        .putInt("port", port).putInt("boot", bootCount(context)).apply()
-                    pinDetail = "tcpip pin: armed 127.0.0.1:$port this boot (open ADB listener until reboot, key required)"
-                    log("Shell $pinDetail reply=$reply")
-                    if (!isRunning()) start(context) { log("Shell watchdog after pin: $it") }
-                } else { pinDetail = "tcpip pin: FAILED port $port not listening reply=$reply"; log("Shell $pinDetail") }
-            } catch (e: Exception) { pinDetail = "tcpip pin: FAILED ${e.javaClass.simpleName}: ${e.message}"; log("Shell $pinDetail") }
-            finally { pinning = false }
-        }.apply { isDaemon = true; name = "shell-tcpip-pin" }.start()
+        pinDetail = "tcpip pin: removed (build 194)"; log("Shell $pinDetail ($why)")
     }
 
     /** Fast exact blocker when no infrastructure Wi-Fi can carry adbd:
@@ -121,9 +217,13 @@ object ShellService {
         state == WifiState.OFF || state == WifiState.ON_NO_CONNECTION || state == WifiState.P2P_ACTIVE
 
     fun classifyWifi(wifiEnabled: Boolean, connectedWifi: Boolean, p2pWithIp: Boolean, apUp: Boolean): WifiState = when {
+        // 207: wlan CONNECTED wins over car P2P/hotspot presence.
+        // Owner manual 206 check: wlan (car hotspot) + P2P both up
+        // classified P2P_ACTIVE, so Resume waited for Wi-Fi it
+        // already had. ADB needs the wlan STA; P2P is separate.
+        connectedWifi -> WifiState.CONNECTED
         apUp -> WifiState.HOTSPOT_ACTIVE
         p2pWithIp -> WifiState.P2P_ACTIVE
-        connectedWifi -> WifiState.CONNECTED
         wifiEnabled -> WifiState.ON_NO_CONNECTION
         else -> WifiState.OFF
     }
@@ -248,7 +348,7 @@ object ShellService {
     fun restartWirelessDebugging(context: Context, why: String, onDone: () -> Unit = {}) {
         val r = context.contentResolver
         toggleWirelessDebugging(
-            alreadyRunning = isRunning(),
+            alreadyRunning = isRunning() || starting,
             readEnabled = { android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0) },
             writeEnabled = { v -> android.provider.Settings.Global.putInt(r, "adb_wifi_enabled", v) },
             logMsg = { msg ->
@@ -267,7 +367,7 @@ object ShellService {
      * P2P). Manual hotspot AP / connected Wi-Fi may still carry a
      * shell start; no network = fast blocker in start(). */
     fun ensureWifi(context: Context, onReady: () -> Unit) {
-        if (isRunning()) { log("Shell wifi skipped: shell running, protected"); onReady(); return }
+        if (isRunning() || starting) { log("Shell wifi skipped: shell running/starting, protected"); onReady(); return }
         val state = wifiState(context)
         log("Shell wifi check: $wifiDetail")
         hotspotDetail = "hotspot: never started by AionLink (build 166)"
@@ -299,6 +399,11 @@ object ShellService {
     }
 
     fun blocker(context: Context): Blocker {
+        // 210 stale-blocker clear: live binder = READY, busy flow =
+        // STARTING; after cancel settles neither sticks (209 log:
+        // BINDER_TIMEOUT while RUNNING, STARTING after cancel).
+        if (isRunning()) return Blocker.READY
+        if (starting || flowBusy) return Blocker.STARTING
         val r = context.contentResolver
         return classifyBlocker(
             android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0) != 0,
@@ -308,12 +413,22 @@ object ShellService {
             service != null && service!!.asBinder().pingBinder())
     }
 
+    /** 209 thermal/battery counters (owner: phone hot minutes
+     * into car mini-app). Read-only, no quality change. */
+    fun thermalDetail(context: Context): String {
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        val thermal = try { pm?.currentThermalStatus ?: -1 } catch (_: Exception) { -1 }
+        val batt = try { context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) } catch (_: Exception) { null }
+        val level = batt?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val temp10 = batt?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        return "thermalStatus=$thermal battery=$level% battTemp=${if (temp10 > 0) temp10 / 10.0 else -1}C flowBusy=$flowBusy flowElapsed=${flowElapsedSec()}s"
+    }
     fun diagnoseDetail(context: Context): String {
         val r = context.contentResolver
         return "devOptions=${android.provider.Settings.Global.getInt(r, "development_settings_enabled", 0)}" +
             " adb_wifi_enabled=${android.provider.Settings.Global.getInt(r, "adb_wifi_enabled", 0)}" +
             " pairingKey=${ShellSpike.keyState(context)} authFailed=${ShellSpike.authFailed}" +
-            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)} $pinDetail pinnedPort=${pinnedPort(context)}"
+            " ${ShellSpike.lastExecDetail} blocker=${blocker(context)} $pinDetail pinnedPort=${pinnedPort(context)} ${thermalDetail(context)}"
     }
 
     fun blockerText(b: Blocker): String = when (b) {
@@ -321,7 +436,7 @@ object ShellService {
         Blocker.DEV_OPTIONS_OFF -> "Blocker: Developer options are OFF. Turn them ON, then Wireless debugging ON."
         Blocker.WIRELESS_OFF -> "Blocker: Wireless debugging is OFF (adb_wifi_enabled=0). Open Developer options and turn Wireless debugging ON — if Bank mode is ON, turn Bank OFF instead."
         Blocker.UNPAIRED -> "Blocker: shell is NOT PAIRED (pairing key missing or adbd rejected it). Pairing flow opened: in Wireless debugging tap 'Pair device with pairing code', then come back to AionLink and enter the 6-digit code in the Pair dialog (notification optional)."
-        Blocker.PORT_NOT_FOUND -> "Blocker: adbd port not found — no real Wi-Fi connection (Android does not advertise wireless debugging over local hotspot or car Wi-Fi Direct alone, proven 156–164). Connect to a real Wi-Fi network or hotspot AP once to start the shell; it stays alive on the road Bank mode keeps it alive."
+        Blocker.PORT_NOT_FOUND -> "Blocker: ADB connection not found or closed (205). Wi-Fi may already be connected — keep Wireless debugging ON and tap Start / Resume again; fresh rediscovery runs automatically. If no Wi-Fi is connected, connect home/car Wi-Fi first (car Wi-Fi Direct/hotspot alone cannot start shell). If it repeats, Upload diagnostics."
         Blocker.BINDER_TIMEOUT -> "Blocker: adbd connected but shell binder never arrived. Tap Start shell again; if it repeats, Save diagnostics."
         Blocker.STARTING -> "Shell still starting — wait a few seconds, then Save diagnostics if it does not finish."
     }
@@ -344,14 +459,17 @@ object ShellService {
      * Start shell button: Bank mode, Developer options, Wireless
      * debugging, hotspot/Wi-Fi sequence, binder wait, pairing hint. */
     fun ensureReady(context: Context, source: String, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        if (flowBusy && source != "resume" && source != "dashboard204") {
+            onResult("Shell ${flowLabel} already working ${flowElapsedSec()}s/90s (209) — tap Stop in Advanced to cancel ($source)"); return }
         // Build 151 (owner rule): WAIT until everything is ready before
         // car connect / Preview. Bank ON turns OFF first, then wireless
         // debugging, then shell binder (pairing) — only then proceed.
+        if (BankMode.bankIntent(context) && source != "resume") {
+            log("Shell ensureReady ($source): bank intent ON (203), wireless stays OFF, degraded")
+            onResult("Bank mode ON — wireless OFF, shell stopped, ABA-safe. Tap Resume (wireless ON + restart shell) on home Wi-Fi when done banking. ($source)"); return }
         if (isRunning()) {
-            if (!BankMode.isOn(context)) { BankMode.set(context, true, shellRunning = true); log("Shell ensureReady ($source): shell running, wireless debugging turned OFF (ABA-safe)") }
+            log("Shell ensureReady ($source): shell running, wireless kept ON (200: wireless OFF kills shell, survival unproven)")
             log("Shell ensureReady ($source): already running, protected (no restart)"); onStep("Ready: shell running"); onResult("Shell service: already running ($source)"); return }
-        if (pinnedPort(context) != 0) { onStep("Shell watchdog: restarting via pinned loopback port…")
-            start(context) { onResult("$it ($source)") }; return }
         if (BankMode.isOn(context)) {
             // Shell dead here (running returned above): wireless ON to start it.
             onStep("Waiting: turning Bank mode OFF (wireless debugging on to start shell)…")
@@ -373,8 +491,8 @@ object ShellService {
         setupProblem(context)?.let { onResult(it + "\n\n" + blockerText(blocker(context))); return }
         onStep("Waiting: shell starting (pairing / binder)…")
         start(context) { msg ->
-            if (service != null) onStep("Ready: shell + sound route")
-            if (service == null) {
+            if (isRunning()) onStep("Ready: shell + sound route")
+            if (!isRunning()) {
                 val b = blocker(context)
                 log("Shell diagnose after start ($source): ${diagnoseDetail(context)}")
                 // Auto re-pair flow when pairing is the blocker — phone
@@ -386,17 +504,83 @@ object ShellService {
         }
     }
 
+    /** 203: verified Resume from Bank mode. Prechecks keep bank
+     * intent on failure (wireless stays OFF, ABA-safe); explicit
+     * Resume clears intent only when wireless is turned ON.
+     * Whole-cycle retry 3x; visible steps; verify RUNNING. */
+    fun resumeFromBank(context: Context, onStep: (String) -> Unit = {}, onResult: (String) -> Unit) {
+        if (isRunning() && !flowBusy) { BankMode.setBankIntent(context, false)
+            onResult("Shell service: already RUNNING — bank intent cleared"); return }
+        val gen = beginFlow("Resume") ?: run {
+            onResult("Resume already working ${flowElapsedSec()}s/90s (209) \u2014 tap Stop to cancel it first."); return }
+        resumeFromBankInner(context, gen, flowStartedAt, onStep) { msg -> finishFlow(gen); onResult(msg) }
+    }
+    private fun resumeFromBankInner(context: Context, gen: Int, t0: Long, onStep: (String) -> Unit, onResult: (String) -> Unit) {
+        if (!BankMode.canWrite(context)) {
+            onResult("Resume needs the settings grant first: start shell once on home Wi-Fi (it grants it), or Settings > Developer options > Wireless debugging ON, then Start shell. Bank mode stays ON."); return }
+        fun alive() = flowAlive(gen)
+        // 207 wireless ON FIRST + verify, before any Wi-Fi wait.
+        // 206 manual result: Resume sat in the Wi-Fi wait with
+        // wireless still OFF (wlan+P2P misclassified, see
+        // classifyWifi); turning wireless ON manually first was
+        // the workaround. Explicit Resume = owner wants wireless
+        // ON, so do it first, verify adb_wifi_enabled=1, log the
+        // branch, only then wait for Wi-Fi (cancellable).
+        onStep("Resume: turning wireless debugging ON first\u2026 (207)")
+        ShellSpike.resetManager("Resume wireless-first (207: no stale pre-Bank ADB)")
+        val wirelessOk = BankMode.set(context, false, shellRunning = false) && BankMode.wirelessOn(context)
+        log("Shell resume branch (207): wireless-first ok=$wirelessOk detail=${BankMode.lastSetDetail} state=${wifiState(context)} $wifiDetail")
+        if (!wirelessOk) {
+            onResult("Resume failed: could not turn wireless ON (${BankMode.lastSetDetail}). Bank mode stays ON, wireless OFF. Upload diagnostics."); return }
+        BankMode.setBankIntent(context, false)
+        if (wifiState(context) != WifiState.CONNECTED) {
+            log("Shell resume branch (207): wireless ON verified, waiting for Wi-Fi (Bank Stop cancels)")
+            waitForWifi(context, onStep, gen = gen) { ok ->
+                if (gen != flowGen) onResult("Resume stopped (cancelled while waiting for Wi-Fi, 207). Bank Stop = ABA-safe.")
+                else if (ok) { log("Shell resume branch (207): Wi-Fi connected after wait, continuing Resume"); resumeAttempts(context, gen, t0, onStep, onResult) } // 209: same 90s deadline, no reset after Wi-Fi wait
+                else onResult("Resume: wireless ON but no Wi-Fi connected after waiting \u2014 connect home/car Wi-Fi, then tap Resume again. Bank Stop for ABA-safe.")
+            }; return }
+        log("Shell resume branch (207): wireless ON verified + Wi-Fi CONNECTED, no wait")
+        resumeAttempts(context, gen, t0, onStep, onResult)
+    }
+
+    /** 207: Resume attempts after wireless-first verify. */
+    private fun resumeAttempts(context: Context, gen: Int, t0: Long, onStep: (String) -> Unit, onResult: (String) -> Unit) {
+        fun alive() = gen == flowGen && System.currentTimeMillis() - t0 < 90_000
+        fun attempt(n: Int) {
+            if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 207). Bank Stop = ABA-safe; tap Resume on Wi-Fi to retry."); return }
+            onStep("Resume $n/3: wireless ON verified, probing + starting shell\u2026 (up to ~90s total, Bank Stop cancels, 207)")
+            ShellSpike.resetManager("Resume attempt $n (207: no stale pre-Bank ADB)")
+            if (!BankMode.wirelessOn(context) && !BankMode.set(context, false, shellRunning = false)) {
+                onResult("Resume failed: wireless turned OFF again (${BankMode.lastSetDetail}). Upload diagnostics."); return }
+            onStep("Resume $n/3: probing shell (id)…")
+            ShellSpike.connectAndProbe(context) { probe ->
+                log("Shell resume probe $n/3: $probe")
+                if (!alive()) { onResult("Resume stopped (cancelled or 90s limit, 207)."); return@connectAndProbe }
+                onStep("Resume $n/3: starting shell…")
+                ensureReady(context, "resume") { msg ->
+                    if (!alive() && !isRunning()) onResult("Resume stopped (cancelled or 90s limit, 207). Upload diagnostics if it repeats.")
+                    else if (isRunning()) onResult("Resume OK: shell RUNNING, wireless ON ($msg)")
+                    else if (n < 3) { onStep("Resume $n/3 failed, retrying…"); attempt(n + 1) }
+                    else onResult("Resume failed after 3 tries, wireless left ON: $msg Upload diagnostics.")
+                }
+            }
+        }
+        attempt(1)
+    }
+
     /** Build 177: ensure shell AND auto-verify with connect+id
      * internally (owner had to click Shell spike manually in Preview).
      * If ensure fails but a route exists, probe id then retry once. */
     fun ensureReadyAndVerify(context: Context, source: String, onResult: (String) -> Unit) {
         ensureReady(context, source) { msg ->
             if (isRunning()) {
-                ShellSpike.connectAndProbe(context) { probe ->
-                    log("Shell auto-verify ($source): $probe")
-                    onResult("$msg; auto-verify ${if (probe.contains("uid=")) "id OK" else probe} ($source)")
-                }
-            } else if (pinnedPort(context) != 0 || wifiState(context) == WifiState.CONNECTED) {
+                // 197: never probe ADB after wireless OFF (ABA-safe):
+                // probe/disconnect can kill the plain-launched shell.
+                // Live binder ping in ensureReady is the verify.
+                log("Shell auto-verify ($source): skipped, shell running (no ADB probe after wireless off, 197)")
+                onResult("$msg; auto-verify binder OK ($source)")
+            } else if (wifiState(context) == WifiState.CONNECTED) {
                 log("Shell auto-verify ($source): ensure failed, probing id then retry")
                 ShellSpike.connectAndProbe(context) { probe ->
                     log("Shell auto-verify probe ($source): $probe")
@@ -406,18 +590,81 @@ object ShellService {
         }
     }
 
-    /** Build 170 owner workflow: shell must survive wireless+Wi-Fi
-     * OFF. Root cause 169: app_process was child of adbd shell stream;
-     * adbd death (wireless/Wi-Fi off) killed it. Detach with nohup+
-     * setsid+redirect so shell process outlives adbd entirely. */
+    /** Build 195: plain launch FIRST. 189 diagnostics proved plain
+     * `CLASSPATH=... app_process ... &` started ShellServiceMain and
+     * sent binder, while nohup/setsid wrapper echoed detached and
+     * died silently on Samsung (stderr to /dev/null). Plain launch,
+     * stderr/stdout to launch log, echo pid. Class name built from
+     * parts so no literal target string sits in the shell cmdline. */
+    const val SHELL_LOG = "/data/local/tmp/aionlink-shell.log"
+    /** 196: timeout evidence — process alive? launch log tail? */
+    fun dumpCommand(): String =
+        "echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---exit---; cat /data/local/tmp/aionlink-shell.exit 2>/dev/null; echo; echo ---log---; tail -40 $SHELL_LOG"
+    /** 199: fresh launch log per launch (truncate+timestamp) so
+     * stale lines can never masquerade as fresh evidence again
+     * (197/198 dumps were byte-identical old log). */
+    fun launchLogResetCommand(): String =
+        "echo \"=== launch \$(date) ===\" > $SHELL_LOG; rm -f /data/local/tmp/aionlink-shell.exit"
+    /** 199 fallback variant if plain launch shows no start line
+     * in fresh log within ~4s: sh -c exec form. */
+    fun fallbackShellCommand(sourceDir: String, pkg: String): String =
+        "C=org.aionlink.open.ShellService; C=\${C}Main; " +
+        "sh -c \"CLASSPATH=$sourceDir app_process /system/bin \$C $pkg; echo exit:\$? >/data/local/tmp/aionlink-shell.exit\" " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo fallback:\$!; echo holding-stream-continuous; while true; do echo hold-heartbeat; sleep 10; done"
+    fun proofCommand(): String = "tail -40 $SHELL_LOG; echo ---ps---; ps -A | grep -iE 'shellservice|app_process'; echo ---exit---; cat /data/local/tmp/aionlink-shell.exit 2>/dev/null"
+    fun plainShellCommand(sourceDir: String, pkg: String): String =
+        "C=org.aionlink.open.ShellService; C=\${C}Main; " +
+        "(CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg protect; echo exit:\$? >/data/local/tmp/aionlink-shell.exit) " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!"
+    /** Build 212: native starter daemonizes BEFORE the JVM (fork,
+     * setsid, fork, stdio to log, close inherited fds, exec
+     * app_process). 211 forked after ART start; binder died after 0s.
+     * Starter is libaionlink_shell_starter.so extracted to
+     * nativeLibraryDir; missing starter falls back to plain launch. */
+    fun starterPath(context: Context): String? {
+        val dir = context.applicationInfo.nativeLibraryDir ?: return null
+        val f = java.io.File(dir, "libaionlink_shell_starter.so")
+        return if (f.exists()) f.absolutePath else null
+    }
+    fun starterShellCommand(starter: String, sourceDir: String, pkg: String): String =
+        "$starter $sourceDir $pkg; echo starter-stream-closes; sleep 2; echo starter-stream-closed"
+    /** 197: truly detached launch. Plain `&` child stayed in the
+     * adbd session: wireless OFF killed it (196 diag RUNNING ->
+     * binder died). setsid = new session, survives adbd stop;
+     * if the applet is missing on Samsung toybox, fall back plain
+     * in the same command and log stderr (195 wrapper died silent
+     * because stderr went to /dev/null and no fallback existed). */
     fun detachedShellCommand(sourceDir: String, pkg: String): String =
-        "nohup setsid sh -c 'CLASSPATH=$sourceDir app_process /system/bin " +
-        "org.aionlink.open.ShellServiceMain $pkg' >/dev/null 2>&1 < /dev/null & echo detached"
-    /** Build175 fresh start: kill stale ShellServiceMain from older
-     * APK (its binder broadcast goes nowhere / old code) before
-     * launching ours. Bracket trick so pkill does not match itself. */
+        "C=org.aionlink.open.ShellService; C=\${C}Main; " +
+        "if command -v setsid >/dev/null 2>&1; then " +
+        "setsid sh -c \"CLASSPATH=$sourceDir exec app_process /system/bin \$C $pkg\" " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo setsid:\$!; else " +
+        "CLASSPATH=$sourceDir app_process /system/bin \"\$C\" $pkg " +
+        ">>$SHELL_LOG 2>&1 < /dev/null & echo plain:\$!; fi"
+    /** 197: NO pkill on fresh start. Audit: pkill killed a healthy
+     * or still-launching shell when ping was transiently false.
+     * A stale process only broadcasts in its first 10s; binder
+     * dedupe keeps the first healthy binder, so no kill needed. */
+    /** 199: plain launch primary again. Deep check vs official
+     * docs: 197/198 setsid launches added ZERO lines to launch
+     * log — process never reached main; setsid wrapper dies
+     * silently on this Samsung (known since 195, reintroduced
+     * 197). Wireless-off survival solved separately AFTER
+     * binder works. Provider direct-pull (198) kept. */
+    /** Test overload: plain launch form, no pkill. */
     fun freshShellCommand(sourceDir: String, pkg: String): String =
-        "pkill -f '[S]hellServiceMain' 2>/dev/null; sleep 1; " + detachedShellCommand(sourceDir, pkg)
+        plainShellCommand(sourceDir, pkg)
+    fun freshShellCommand(context: Context): String {
+        val sourceDir = context.applicationInfo.sourceDir
+        val pkg = context.packageName
+        val starter = starterPath(context)
+        // 212: starter daemon is orphaned to init; stream closes in
+        // ~2s and Wi-Fi/wireless loss must not kill the shell. Plain
+        // fallback keeps 210 hold behaviour only if starter missing.
+        return if (starter != null) starterShellCommand(starter, sourceDir, pkg)
+        else plainShellCommand(sourceDir, pkg) +
+            "; echo holding-stream-continuous; while true; do echo hold-heartbeat; sleep 10; done"
+    }
     @Volatile private var dynamicReceiver: ShellBinderReceiver? = null
     /** Re-register binder callback dynamically: manifest receiver can
      * be missed after app update / stopped-package state. */
@@ -432,25 +679,30 @@ object ShellService {
         } catch (e: Exception) { dynamicReceiver = null
             log("Shell binder receiver register FAILED ${e.javaClass.simpleName}: ${e.message}") }
     }
+    /** 197: receiver is PERMANENT for app lifetime. Unregistering
+     * after start/timeout/soundTest meant a late binder relied on
+     * the manifest receiver only and could be missed. */
     fun unregisterBinderReceiver(context: Context) {
-        dynamicReceiver?.let { try { context.applicationContext.unregisterReceiver(it) } catch (_: Exception) {} }
-        dynamicReceiver = null
+        log("Shell binder receiver kept registered (permanent, 197)")
+        registerBinderReceiver(context)
     }
-    fun start(context: Context, onResult: (String) -> Unit) {
-        suppressAutoRestart = false
+    fun start(context: Context, onResult: (String) -> Unit) = start(context, false, onResult)
+    fun start(context: Context, autoRestart: Boolean, onResult: (String) -> Unit) {
+        if (!autoRestart) { suppressAutoRestart = false; autoRestartAttempts = 0 }
         if (isRunning()) { log("Shell start: already running, protected (no restart)"); onResult("Shell service: already running"); return }
-        val pinned = pinnedPort(context)
-        if (pinned == 0 && service == null) setupProblem(context)?.let {
+        pinnedPort(context) // clears stale pin, never arms (194)
+        if (service == null) setupProblem(context)?.let {
             status = "Shell service: setup needed"; onResult(it); return
         }
         val ws = wifiState(context)
-        if (pinned == 0 && noNetworkBlocker(ws) && !lastConnectedWifi) {
+        if (noNetworkBlocker(ws) && !lastConnectedWifi) {
             val msg = "Shell service: cannot start ($ws) — Android wireless debugging requires a real Wi-Fi connection once; shell stays alive on the road"
             status = msg; log("Shell start skipped: $wifiDetail"); onResult(msg); return
         }
         // Build 147: single-flight. Connect retries used to launch
         // 4 concurrent starts (binder timeout x4 in diagnostics),
         // each fighting the car Wi-Fi Direct with its hotspot.
+        if (flowCancelling) { onResult("Shell service: stopping (209) — wait a moment, then tap Start / Resume"); return }
         synchronized(pending) {
             if (starting) { pending.add(onResult); return }
             starting = true
@@ -461,46 +713,179 @@ object ShellService {
         } }
     }
     private fun startInner(context: Context, onResult: (String) -> Unit) {
-        if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null
+        if (service != null && service!!.asBinder().pingBinder()) { releaseHotspot(); onResult("Shell service: already running"); return }; service = null; currentBinder = null
         status = "Shell service: starting via embedded shell..."
         registerBinderReceiver(context)
-        val cmd = freshShellCommand(context.applicationInfo.sourceDir, context.packageName)
-        val pinned = pinnedPort(context)
-        log("Shell start detached (survives wireless/Wi-Fi off) pinned=$pinned")
-        if (pinned != 0) Thread { val ok = ShellSpike.execLoopback(context, pinned, cmd)
-            log("Shell watchdog exec via loopback=$pinned ok=$ok")
-            if (!ok) { clearPin(context, "loopback exec failed"); ShellSpike.exec(context, cmd) }
-        }.apply { isDaemon = true }.start()
-        else ShellSpike.exec(context, cmd)
-        Thread {
-            // Build 158: hotspot path needs hotspot start + wireless
-            // restart + mDNS re-advertise + discovery retries; 20s
-            // was too short. Wait up to ~50s, re-exec each round.
-            for (i in 1..25) {
-                if (service != null) break
-                Thread.sleep(2000)
-                if (service == null && i % 5 == 0) {
-                    if (ShellSpike.isExecRunning()) {
-                        log("Shell exec retry skipped: previous discovery still running")
-                    } else if (pinned != 0) {
-                        // Retry detached only: never pkill a shell that
-                        // may be starting / healthy, binder just slow.
-                        Thread { ShellSpike.execLoopback(context, pinned, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName)) }.apply { isDaemon = true }.start()
-                    } else ShellSpike.exec(context, detachedShellCommand(context.applicationInfo.sourceDir, context.packageName))
-                }
+        val cmd = freshShellCommand(context)
+        pinnedPort(context)
+        log("Shell start launch (212 native starter=${starterPath(context)} fallback=plain-hold, fresh log, proof check) cmd=$cmd")
+        // 199: pid echo is NOT proof (setsid echoed pid, process
+        // never ran). Proof = fresh start line in truncated log
+        // or binder. No proof in ~4s -> one fallback variant.
+        val pidEchoed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val proof = java.util.concurrent.atomic.AtomicBoolean(false)
+        val fellBack = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun launch(c: String, tag: String) {
+            if (flowCancelling || (flowBusy && System.currentTimeMillis() > flowDeadline)) {
+                log("Shell launch $tag skipped (209: cancelled/deadline)"); return }
+            launchSent = true
+            // 210: streaming hold — pid/heartbeat lines arrive live,
+            // ADB lock released after open so proof/stop can run.
+            ShellSpike.execHold(context, c) { line ->
+                val pid = Regex("(?:plain|fallback|starter):(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (pid > 0) { pidEchoed.set(true); launchedPid = pid
+                    log("Shell launch exec tag=$tag pid=$pid holding-stream-continuous (210)") }
             }
-            val msg = if (service != null) "Shell service: RUNNING (own shell, no Shizuku)"
+        }
+        ShellSpike.exec(context, launchLogResetCommand()) { ok, _ ->
+            log("Shell launch log reset ok=$ok (199 fresh log)")
+            launch(cmd, "plain")
+        }
+        Thread {
+            for (i in 1..50) { // 209: 1s cancel checks, 50s binder wait
+                if (service != null) { proof.set(true); break }
+                if (flowCancelling || (flowBusy && System.currentTimeMillis() > flowDeadline)) {
+                    log("Shell startInner stop (209: cancelled/90s deadline) i=$i"); break }
+                Thread.sleep(1000)
+                if (service == null && (i == 4 || i == 17) && !proof.get()) {
+                    val tail = ShellSpike.execSyncNoQueue(context, proofCommand(), 6_000) // 209 bounded proof
+                    if (tail != null && tail.contains("ShellServiceMain start")) {
+                        proof.set(true); log("Shell launch proof: fresh start line in log (199)")
+                    } else if (tail == null) {
+                        log("Shell launch proof exec null (209: no fallback without evidence)")
+                    } else if (i < 17) {
+                        // Stream still held; proof exec may be skipped.
+                        log("Shell launch proof pending hold-stream i=$i (209: one launch only)")
+                    } else if (tail.contains("exit:") || (launchedPid > 0 && !tail.contains(launchedPid.toString()))) {
+                        // 209: fallback ONLY on pid-dead proof.
+                        log("Shell launch pid $launchedPid dead proof (209) tail=${tail.takeLast(300)} — fallback once")
+                        ShellSpike.stopHold("pid-dead fallback (210)"); launchSent = false
+                        if (fellBack.compareAndSet(false, true))
+                            launch(fallbackShellCommand(context.applicationInfo.sourceDir, context.packageName), "fallback")
+                    } else {
+                        log("Shell launch pid $launchedPid alive, no binder yet (209: no duplicate launch) tail=${tail.takeLast(300)}")
+                    }
+                }
+                // 209: no plain-retry duplicates; one plain + one
+                // fallback only, clean retry is next Start tap.
+            }
+            if (!isRunning() && !flowCancelling) {
+                val dump = ShellSpike.execSyncNoQueue(context, dumpCommand(), 6_000)
+                log("Shell launch dump: ${dump?.takeLast(3000) ?: "execSync null"}")
+            }
+            val msg = if (isRunning()) "Shell service: RUNNING (own shell, no Shizuku)"
                       else "Shell service: binder not received in 50s — ${diagnoseDetail(context)}"
-            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
+            launchSent = false
+            if (!isRunning()) ShellSpike.stopHold("start failed, no binder (210)")
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
+    }
+
+
+    /** 200 survival variants. 199: plain shell RUNNING, wireless
+     * OFF killed binder. Test each launch form honestly: fresh log,
+     * binder, wireless OFF, wait 10s, ping, PASS/FAIL, wireless ON. */
+    fun survivalCommand(variant: String, sourceDir: String, pkg: String, starter: String? = null): String {
+        val base = "C=org.aionlink.open.ShellService; C=${'$'}{C}Main; "
+        return when (variant) {
+            "starter212" -> if (starter != null) starterShellCommand(starter, sourceDir, pkg) else plainShellCommand(sourceDir, pkg) + "; sleep 2"
+            "double-fork" -> base + "((CLASSPATH=$sourceDir app_process /system/bin \"${'$'}C\" $pkg protect >>$SHELL_LOG 2>&1 < /dev/null &) &); echo doublefork; sleep 2"
+            "setsid-redirect" -> base + "setsid sh -c \"CLASSPATH=$sourceDir exec app_process /system/bin ${'$'}C $pkg protect\" >>$SHELL_LOG 2>&1 < /dev/null & echo setsid:\$!; sleep 2"
+            "plain-hold" -> plainShellCommand(sourceDir, pkg) + "; echo holding-stream-continuous; sleep 20"
+            "setsid-sleep" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo setsid:${'$'}!; sleep 2"
+            "nohup-sleep" -> base + "CLASSPATH=$sourceDir nohup app_process /system/bin \"${'$'}C\" $pkg </dev/null >>$SHELL_LOG 2>&1 & echo nohup:${'$'}!; sleep 2"
+            "setsid-protect" -> base + "CLASSPATH=$sourceDir setsid app_process /system/bin \"${'$'}C\" $pkg protect </dev/null >>$SHELL_LOG 2>&1 & echo protect:${'$'}!; sleep 2"
+            else -> plainShellCommand(sourceDir, pkg)
+        }
+    }
+    val survivalVariants = listOf("starter212", "plain-hold")
+    @Volatile var survivalRunning = false
+    /** 201: survival results persisted. 200 diag lost PASS/FAIL:
+     * in-memory log capped 30 lines, duplicate binder lines evicted
+     * them, and Wi-Fi loss mid-test left no record. Save each
+     * variant result immediately (commit), diagnostics + Advanced
+     * show last saved result even after app restart/incomplete. */
+    fun survivalSummary(results: List<String>): String =
+        "Shell survival results (202): " + if (results.isEmpty()) "none yet" else results.joinToString(" ")
+    fun saveSurvival(context: Context, detail: String) {
+        context.getSharedPreferences("shellsurvival", Context.MODE_PRIVATE).edit()
+            .putString("detail", detail).putLong("at", System.currentTimeMillis()).commit()
+    }
+    fun survivalPersisted(context: Context): String {
+        val p = context.getSharedPreferences("shellsurvival", Context.MODE_PRIVATE)
+        val d = p.getString("detail", null) ?: return "Shell survival results (202): not run yet"
+        val at = p.getLong("at", 0)
+        return d + if (at > 0) " [saved " + java.time.Instant.ofEpochMilli(at) + "]" else ""
+    }
+    fun survivalTest(context: Context, onResult: (String) -> Unit) {
+        if (survivalRunning) { onResult("Shell survival test already running"); return }
+        if (!BankMode.canWrite(context)) { onResult("Shell survival test: start shell once first (needs settings write grant)"); return }
+        setupProblem(context)?.let { onResult("Shell survival test: $it"); return }
+        survivalRunning = true
+        Thread {
+            val results = mutableListOf<String>()
+            try {
+                suppressAutoRestart = true
+                log("Shell survival test START (200) variants=$survivalVariants")
+                saveSurvival(context, survivalSummary(listOf("STARTED")) + " variants=$survivalVariants")
+                for (variant in survivalVariants) {
+                    // 202: save progress BEFORE each step so a hang
+                    // shows exactly where; execSync now bounded.
+                    saveSurvival(context, survivalSummary(results) + " running=$variant")
+                    // Stop any previous shell, wireless ON for launch.
+                    BankMode.set(context, false, shellRunning = false)
+                    Thread.sleep(2500)
+                    ShellSpike.execSync(context, "pkill -f '[S]hellServiceMain'; echo killed", 12_000)
+                    service = null; currentBinder = null
+                    Thread.sleep(1000)
+                    registerBinderReceiver(context)
+                    ShellSpike.execSync(context, launchLogResetCommand(), 12_000)
+                    val cmd = survivalCommand(variant, context.applicationInfo.sourceDir, context.packageName, starterPath(context))
+                    log("Shell survival [$variant] launch cmd=$cmd")
+                    val out = ShellSpike.execSync(context, cmd, 15_000)
+                    log("Shell survival [$variant] exec out=${out?.take(120)}")
+                    var binder = false
+                    for (i in 1..30) { if (isRunning()) { binder = true; break }; Thread.sleep(500) }
+                    if (!binder) {
+                        val tail = ShellSpike.execSync(context, proofCommand(), 12_000)
+                        log("Shell survival [$variant] FAIL no binder freshLog=${tail?.takeLast(400)}")
+                        results += "$variant=FAIL(no-binder)"
+                        saveSurvival(context, survivalSummary(results) + " (incomplete, last=$variant no binder)")
+                        continue
+                    }
+                    log("Shell survival [$variant] binder OK, wifi OFF via shell exec (211)")
+                    saveSurvival(context, survivalSummary(results) + " running=$variant binder-ok wifi-off")
+                    try{ service?.execShell("svc wifi disable") }catch(e:Exception){ log("wifi disable exec FAILED $e") }
+                    Thread.sleep(if (variant == "starter212") 120000 else 15000)
+                    val alive = isRunning()
+                    log("Shell survival [$variant] ${if (alive) "PASS" else "FAIL"} binderAliveAfterWifiOff=$alive variant=$variant")
+                    results += "$variant=${if (alive) "PASS" else "FAIL(died)"}"
+                    saveSurvival(context, survivalSummary(results) + " (incomplete)")
+                    try{ service?.execShell("svc wifi enable") }catch(e:Exception){ log("wifi enable exec FAILED $e") }; Thread.sleep(4000); BankMode.set(context, false, shellRunning = alive)
+                    Thread.sleep(3000)
+                }
+            } catch (e: Exception) {
+                log("Shell survival test FAILED ${e.javaClass.simpleName}: ${e.message}")
+                results += "error=${e.javaClass.simpleName}"
+            } finally {
+                BankMode.set(context, false, shellRunning = isRunning())
+                suppressAutoRestart = false
+                survivalRunning = false
+                val msg = "Shell survival test done (202): ${results.joinToString(" ")} — wireless left ON, Upload diagnostics"
+                saveSurvival(context, survivalSummary(results) + " done")
+                log(msg); status = msg; onResult(msg)
+                if (!isRunning()) start(context) { log("Shell survival test restore start: $it") }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     fun stop(context: Context) {
         suppressAutoRestart = true
         log("Shell stop: explicit stop only — Bank mode never stops the shell (build 166)")
         try { service?.stop() } catch (_: Exception) { }
-        ShellSpike.exec(context, "pkill -f ShellServiceMain")
-        service = null; status = "Shell service: stopped"
+        ShellSpike.stopHold("explicit shell stop (210)")
+        ShellSpike.exec(context, "pkill -f '[S]hellServiceMain'")
+        service = null; currentBinder = null; shellAliveSince = 0; status = "Shell service: stopped"
     }
 
     fun soundTest(context: Context, onResult: (String) -> Unit) {
@@ -521,38 +906,138 @@ object ShellService {
                     "Shell sound OK: $total PCM bytes in 3s (own shell service)"
                 }
             } catch (e: Exception) { "Shell sound FAILED: ${e.javaClass.simpleName}: ${e.message}" }
-            status = msg; log("Shell start result: $msg"); unregisterBinderReceiver(context); releaseHotspot(); onResult(msg)
+            status = msg; log("Shell start result: $msg"); releaseHotspot(); onResult(msg)
         }.start()
+    }
+
+    /** 198: single binder intake for broadcast AND provider
+     * direct-pull. Broadcast sent x5 but receiver silent on
+     * Samsung (197 diag); provider call is binder IPC direct
+     * to app process, no broadcast delivery involved. */
+    fun onBinderReceived(context: Context, binder: IBinder?, source: String) {
+        if (binder == null) return
+        // 210 binder spam stop: duplicates counted, logged once.
+        // 209 log: intake/duplicate every 1-2s flooded 120-line log.
+        val cur = ShellService.currentBinder
+        if (cur != null && cur.pingBinder()) {
+            if (++duplicateBinderCount == 1)
+                log("Shell binder duplicate ignored (healthy binder kept, 197; further duplicates counted only, 210)")
+            return
+        }
+        launchSent = false; duplicateBinderCount = 0
+        log("Shell binder intake source=$source pkg=${context.packageName} binder=true (198)")
+        ShellService.currentBinder = binder
+        ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
+        val app = context.applicationContext
+        try { binder.linkToDeath({
+            // 197: only the CURRENT binder's death counts. A stale
+            // process dying must not clear the healthy binder.
+            if (ShellService.currentBinder !== binder) {
+                ShellService.log("Shell stale binder died, healthy binder kept (197)"); return@linkToDeath
+            }
+            val aliveSec = ShellService.shellAliveSec()
+            ShellService.service = null; ShellService.currentBinder = null; ShellService.shellAliveSince = 0
+            // 210 restart cap: attempts reset ONLY after 120s alive.
+            // 209 reset on every binder -> infinite 20s restart loop.
+            if (aliveSec > 120) ShellService.resetAutoRestartAttempts()
+            ShellService.status = "Shell service: died, restart needed"
+            if (BankMode.bankIntent(app)) {
+                ShellService.log("Shell binder died, bank intent ON (203): no auto-restart, wireless stays OFF until Resume")
+            } else if (ShellService.suppressAutoRestartFlag()) {
+                ShellService.log("Shell binder died after explicit stop, no auto-restart")
+            } else if (!ShellService.shouldAutoRestart(ShellService.autoRestartAttemptsPublic())) {
+                ShellService.log("Shell binder died, auto-restart cap reached (197) — Start shell manually on Wi-Fi")
+            } else {
+                val attempt = ShellService.nextAutoRestartAttempt()
+                val delay = ShellService.autoRestartDelayMs(attempt)
+                ShellService.totalRestarts++; ShellService.log("Shell binder died after ${aliveSec}s, auto-restart $attempt/3 in ${delay}ms (210 cap/backoff, total=${ShellService.totalRestarts})")
+                Thread {
+                    Thread.sleep(delay)
+                    if (ShellService.isRunning() || BankMode.bankIntent(app)) return@Thread
+                    // Wireless recovery: turn wireless back ON to
+                    // restart (only when real Wi-Fi can carry adbd).
+                    if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED)
+                        BankMode.onCarConnected(app, shellRunning = false)
+                    ShellService.start(app, autoRestart = true) { ShellService.log("Shell auto-restart result: $it") }
+                }.apply { isDaemon = true }.start()
+            }
+        }, 0) } catch (_: Exception) {}
+        ShellService.status = "Shell service: binder received"
+        Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
+        ShellService.shellAliveSince = System.currentTimeMillis()
+        ShellService.status = "Shell service: RUNNING (own shell, no Shizuku)"
+        ShellService.log("Shell binder received: running shell protected")
+        ShellService.log("Shell binder healthy check: running=${ShellService.isRunning()} (no pin-arm, 194)")
+        Thread { Thread.sleep(20_000); ShellService.log("Shell starter212 proof +20s stream-closed binderAlive=${ShellService.isRunning()} aliveSec=${ShellService.shellAliveSec()} wifi=${ShellService.wifiState(app)}") }.apply{isDaemon=true}.start()
+    
     }
 }
 
 class ShellBinderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val binder = intent.getBundleExtra("bundle")?.getBinder("binder") ?: return
-        ShellService.service = IShizukuAudioService.Stub.asInterface(binder)
-        val app = context.applicationContext
-        try { binder.linkToDeath({
-            ShellService.service = null; ShellService.status = "Shell service: died, restart needed"
-            // Spontaneous binder death: restart via current
-            // network (real Wi-Fi / car P2P). Bank stop suppresses.
-            if (!ShellService.suppressAutoRestartFlag()) {
-                ShellService.log("Shell binder died, auto-restart via current network")
-                ShellService.start(app) { ShellService.log("Shell auto-restart result: $it") }
-            } else ShellService.log("Shell binder died after Bank stop, no auto-restart")
-        }, 0) } catch (_: Exception) {}
-        ShellService.status = "Shell service: binder received"
-        Thread { try { val r=ShellService.service?.prepareBankMode(app.packageName); ShellService.log("Shell grant WRITE_SECURE_SETTINGS via shell: $r canWrite=${BankMode.canWrite(app)}") } catch(e:Exception){ ShellService.log("Shell grant failed ${e.javaClass.simpleName}: ${e.message}") } }.apply{isDaemon=true}.start()
-        ShellService.log("Shell binder received: running shell protected")
-        if (ShellService.wifiState(app) == ShellService.WifiState.CONNECTED) ShellService.pinTcpip(app)
-        else ShellService.log("Shell tcpip pin deferred: no real Wi-Fi (pin once per boot on Wi-Fi)")
+        if (!ShellService.isRunning()) ShellService.log("Shell binder broadcast received action=${intent.action} pkg=${context.packageName} (198)")
+        ShellService.onBinderReceived(context, intent.getBundleExtra("bundle")?.getBinder("binder"), "broadcast")
     }
+}
+
+/** 198 direct-pull fallback: shell process calls this provider
+ * with binder in extras; exported so shell uid can reach it. */
+class ShellBinderProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val ctx = context ?: return null
+        if (!ShellService.isRunning()) ShellService.log("Shell binder provider call method=$method arg=$arg (198)")
+        if (method == "binder") {
+            ShellService.onBinderReceived(ctx, extras?.getBundle("bundle")?.getBinder("binder") ?: extras?.getBinder("binder"), "provider")
+            return Bundle().apply { putBoolean("ok", ShellService.isRunning()) }
+        }
+        return null
+    }
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, v: android.content.ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?): Int = 0
+    override fun update(uri: Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?): Int = 0
 }
 
 /** Entry point run by app_process as shell uid. */
 object ShellServiceMain {
+    /** 200 setsid-protect variant: ignore hangup/term/pipe and try
+     * moving own pid out of adbd cgroup (Shizuku starter moves,
+     * Java-only). Every attempt logged; Samsung may refuse. */
+    private fun protectSelf() {
+        for (sig in listOf("HUP", "TERM", "PIPE")) {
+            try {
+                val cls = Class.forName("sun.misc.Signal")
+                val handler = Class.forName("sun.misc.SignalHandler")
+                val ign = handler.getField("SIG_IGN").get(null)
+                cls.getMethod("handle", cls, handler).invoke(null, cls.getConstructor(String::class.java).newInstance(sig), ign)
+                println("ShellServiceMain protect signal SIG$sig ignored"); System.out.flush()
+            } catch (e: Exception) { println("ShellServiceMain protect signal SIG$sig FAILED: $e"); System.out.flush() }
+        }
+        val pid = android.os.Process.myPid()
+        for (root in listOf("/acct", "/dev/cg2_bpf", "/sys/fs/cgroup", "/dev/memcg/apps")) {
+            try {
+                java.io.File("$root/cgroup.procs").appendText("$pid\n")
+                println("ShellServiceMain protect cgroup $root OK pid=$pid"); System.out.flush()
+            } catch (e: Exception) { println("ShellServiceMain protect cgroup $root FAILED: $e"); System.out.flush() }
+        }
+    }
+
+
     @JvmStatic fun main(args: Array<String>) {
+        // 209: log BEFORE Looper, catch Throwable — a death here
+        // used to leave zero evidence (pid echoed, ps empty).
+        val pkg = args.firstOrNull() ?: "?"
+        println("ShellServiceMain start pid=${android.os.Process.myPid()} args=$pkg protect=${args.contains("protect")}"); System.out.flush()
+        try { mainInner(args, pkg) } catch (t: Throwable) {
+            System.err.println("ShellServiceMain FATAL pid=${android.os.Process.myPid()}: $t"); t.printStackTrace(); System.err.flush()
+            try { java.io.File("/data/local/tmp/aionlink-shell.exit").writeText("exit:fatal $t\n") } catch (_: Throwable) {}
+        }
+    }
+    private fun mainInner(args: Array<String>, pkg: String) {
         Looper.prepareMainLooper()
-        val pkg = args.firstOrNull() ?: return
+        if (args.contains("protect")) protectSelf()
         try {
             val at = Class.forName("android.app.ActivityThread")
             val systemContext = at.getMethod("systemMain").invoke(null)
@@ -560,12 +1045,28 @@ object ShellServiceMain {
             val binder: IBinder = ShizukuAudioService(systemContext)
             val bundle = Bundle().apply { putBinder("binder", binder) }
             val intent = Intent(ShellService.ACTION_BINDER)
-                .setClassName(pkg, "org.aionlink.open.ShellBinderReceiver")
+                .setPackage(pkg) // 196: explicit component bypassed dynamic receiver; package broadcast reaches both
                 .putExtra("bundle", bundle)
                 .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            systemContext.sendBroadcast(intent)
-            Thread.sleep(1500); systemContext.sendBroadcast(intent)
-        } catch (e: Exception) { System.err.println("binder send failed: $e") }
+            println("ShellServiceMain binder created, sending broadcast to $pkg"); System.out.flush()
+            // Repeat: receiver may register a moment after launch.
+            // 210: stop repeating once provider confirms binder
+            // received (209: 5x broadcast+provider = spam/heat).
+            for (delay in longArrayOf(0, 1500, 3000, 6000, 10000)) {
+                if (delay > 0) Thread.sleep(1500)
+                var delivered = false
+                try {
+                    val uri = Uri.parse("content://$pkg.shellbinder")
+                    val res = systemContext.contentResolver.call(uri, "binder", pkg, Bundle().apply { putBundle("bundle", bundle) })
+                    delivered = res?.getBoolean("ok") == true
+                    println("ShellServiceMain provider call delay=$delay ok=$delivered"); System.out.flush()
+                } catch (e: Exception) { println("ShellServiceMain provider call FAILED delay=$delay: $e"); System.out.flush() }
+                if (delivered) break
+                systemContext.sendBroadcast(intent)
+                println("ShellServiceMain broadcast sent delay=$delay"); System.out.flush()
+            }
+        } catch (t: Throwable) { System.err.println("binder send failed: $t"); t.printStackTrace(); System.err.flush() }
+        println("ShellServiceMain entering Looper pid=${android.os.Process.myPid()}"); System.out.flush()
         Looper.loop()
     }
 }

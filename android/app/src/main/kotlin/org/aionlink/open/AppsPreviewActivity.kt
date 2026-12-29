@@ -54,6 +54,7 @@ class AppsPreviewActivity : ComponentActivity() {
      * GNav is up. Google's own page has no back button, and its sign-in
      * page had none either. Tapping it tells the page to go Home. */
     private var gnavBackButton: TextView? = null
+    private var aaMapButton: TextView? = null
     /** Build 81: mini-app test surface — a virtual display at car size
      * shown full-screen in the preview, with a real app launched on it. */
     private var miniAppSurface: SurfaceView? = null
@@ -112,6 +113,18 @@ class AppsPreviewActivity : ComponentActivity() {
                 } else { shellBanner?.visibility = View.VISIBLE; shellBanner?.text = "Shell OFF — dashboard works, mini-apps/sound limited. Start shell on Wi-Fi." }
             }
         }
+        // Build 193 one truth: poll live binder; late shell clears
+        // banner/loading and refreshes dashboard once.
+        var wasOn = shellOn
+        val poll = object : Runnable { override fun run() {
+            if (isFinishing || isDestroyed) return
+            val on = ShellService.isRunning()
+            if (on) { shellLoading?.visibility = View.GONE; shellBanner?.visibility = View.GONE
+                if (!wasOn && miniAppSurface?.visibility != View.VISIBLE) { MiniAppLog.add("preview shell arrived (poll): refreshing dashboard"); webView?.reload() } }
+            wasOn = on
+            android.os.Handler(mainLooper).postDelayed(this, 1000)
+        } }
+        android.os.Handler(mainLooper).postDelayed(poll, 1000)
     }
 
     private fun initPreview() {
@@ -131,6 +144,10 @@ class AppsPreviewActivity : ComponentActivity() {
                     youTubeView?.exitFullscreen()
                     return
                 }
+                if (DashboardBridge.aaFullMap) {
+                    webView?.evaluateJavascript("window.__aaSplitMap&&window.__aaSplitMap()", null)
+                    return
+                }
                 if (youTubeOverlay?.isVisible == true || gnavOverlay?.isVisible == true) {
                     webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
                     return
@@ -147,6 +164,19 @@ class AppsPreviewActivity : ComponentActivity() {
         val root = FrameLayout(this).apply {
             setBackgroundColor(0xFF0B0F14.toInt())
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        // Edge-to-edge (targetSdk 35): without insets the WebView and
+        // shell banner draw UNDER the system nav bar — right edge in
+        // landscape (media panel repeat/time clipped), bottom in
+        // portrait (banner over nav buttons), emulator 180 shots.
+        // Pad root by system bars + cutout so every child (dashboard,
+        // banner, loading) sits inside the visible area.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
         // Native YouTube screen (branch feature/native-youtube): embedded in the
         // dashboard's fitted stage by [youTubeOverlay] from the rect the page passes
@@ -251,6 +281,24 @@ class AppsPreviewActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
         webView = web
+        DashboardBridge.aaMapTapListener = { runOnUiThread { web.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
+            runOnUiThread {
+                val btn = aaMapButton ?: return@runOnUiThread
+                btn.text = label
+                btn.visibility = if (visible) View.VISIBLE else View.GONE
+                if (visible) {
+                    val density = resources.displayMetrics.density
+                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                    btn.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
+                    btn.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
+                    btn.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
+                    btn.bringToFront()
+                }
+            }
+        }
         root.addView(web)
         root.addView(gnavWebView)
         val mini = MiniAppSurfaceView(this) { status ->
@@ -276,6 +324,13 @@ class AppsPreviewActivity : ComponentActivity() {
             }
         }.also { root.addView(it) }
         root.addView(ytView)
+        aaMapButton = TextView(this).apply {
+            text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(26), dp(14), dp(26), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
+            visibility = View.GONE; isClickable = true
+            setOnClickListener { webView?.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
+        }.also { root.addView(it) }
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"
             textSize = 22f
@@ -390,7 +445,7 @@ class AppsPreviewActivity : ComponentActivity() {
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setBackgroundColor(0xCC8A5A00.toInt())
-            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(12); leftMargin = dp(72); rightMargin = dp(16) }
             visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
         }.also { root.addView(it) }
         shellLoading = LinearLayout(this).apply {
