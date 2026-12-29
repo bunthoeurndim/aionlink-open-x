@@ -6,7 +6,7 @@ class Build217Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun previewHideNoGone(){
     val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
-    val close=mini.substringAfter("fun close()").substringBefore("fun destroy()")
+    val close=mini.substringAfterLast("fun close()").substringBefore("fun destroy()")
     assertFalse(close.contains("visibility = GONE")); assertTrue(close.contains("INVISIBLE"))
     val stage=read("src/main/kotlin/org/aionlink/open/StageOverlay.kt")
     val hide=stage.substringAfter("fun hideKeepAlive()").substringBefore("fun release()")
