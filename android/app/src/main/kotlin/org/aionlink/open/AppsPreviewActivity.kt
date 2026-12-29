@@ -258,16 +258,20 @@ class AppsPreviewActivity : ComponentActivity() {
                                 if (status.isBlank()) miniAppStatus?.visibility = View.GONE
                                 else { miniAppStatus?.text = status; miniAppStatus?.visibility = View.VISIBLE }
                             }
-                        }.also { root.addView(it) }
+                        }.also {
+                            // 215 z-order: below the pills, as on the car.
+                            val pillIndex = gnavBackButton?.let { b -> root.indexOfChild(b) } ?: -1
+                            if (pillIndex >= 0) root.addView(it, pillIndex) else root.addView(it)
+                        }
                     }
-                    val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true) }
+                    val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true, clickableOnShow = false) } // 215
                     miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
                     overlay.show(x, y, w, h, scale, stageX, stageY)
                     view.open(pkg, w.toInt(), h.toInt())
                 }
             },
             onHideMiniApp = { runOnUiThread { miniOverlays.values.forEach { it.hideKeepAlive() } } },
-        onCloseMiniApp = { pkg -> runOnUiThread { miniViews.remove(pkg)?.destroy(); miniOverlays.remove(pkg)?.let { it.hideKeepAlive() } } },
+        onCloseMiniApp = { pkg -> runOnUiThread { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
             onRequestLocalMusicPermission = {
@@ -308,7 +312,7 @@ class AppsPreviewActivity : ComponentActivity() {
             }
         }
         miniView = mini
-        miniOverlay = StageOverlay(mini)
+        miniOverlay = StageOverlay(mini, clickableOnShow = false) // 215
         root.addView(mini)
         gnavBackButton = TextView(this).apply {
             text = "‹ Back"

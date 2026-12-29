@@ -172,6 +172,33 @@ class SessionControlServerTest {
         assertEquals(mapOf(1 to 2L, 2 to 1L, 3 to -1L, 4 to 3L), fields(CarAppMessages.appResumed(2, -1)))
     }
 
+    @Test fun decodeInvokeNamesTheEchoState215() {
+        // Build 215: the invoke reply's asserted state is decoded and
+        // named for diagnostics; a PAUSED echo (invocation=2) is the
+        // case SessionControlServer overrides with RESUMED unless the
+        // car explicitly backgrounded us.
+        val paused = UCarFrameWriter.varintField(1, 2) + UCarFrameWriter.varintField(3, 2) +
+            UCarFrameWriter.varintField(4, 1)
+        val decoded = CarAppMessages.decodeInvoke(paused)!!
+        assertEquals(2L, decoded.id)
+        assertEquals(2L, decoded.echoState)
+        assertEquals("PAUSED", CarAppMessages.stateName(decoded.echoState))
+        assertFalse(decoded.echoShow)
+        // The override body asserts RESUMED + show for the same id/mode.
+        assertEquals(mapOf(1 to 2L, 2 to 1L, 3 to 1L, 4 to 3L),
+            fieldsOf(CarAppMessages.appResumed(decoded.id, decoded.displayMode)))
+        val resumed = CarAppMessages.decodeInvoke(
+            UCarFrameWriter.varintField(1, 2) + UCarFrameWriter.varintField(3, 3))!!
+        assertEquals("RESUMED", CarAppMessages.stateName(resumed.echoState))
+        assertNull(CarAppMessages.decodeInvoke(UCarFrameWriter.varintField(3, 9)))
+    }
+
+    private fun fieldsOf(body: ByteArray): Map<Int, Long> {
+        val out = mutableMapOf<Int, Long>()
+        ProtoScan.walk(body, onVarint = { field, value -> out[field] = value })
+        return out
+    }
+
     @Test fun passiveChannelDoesNotAnswerAppRequests() {
         val key = ByteArray(16) { 6 }
         SessionControlServer(InetAddress.getLoopbackAddress(), key, port = 0, active = false) { }.use { server ->

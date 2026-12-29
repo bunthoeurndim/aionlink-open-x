@@ -123,6 +123,10 @@ class CarModeDisplay(
     val relayedFrames: Long get() = relay?.framesDrawn ?: 0
     fun isExternalContent(): Boolean = externalContent
 
+    /** 215 overlay-audit view-tree dump (main thread); null in
+     *  Lite/Mirror where no AionLink dashboard view exists. */
+    fun overlayAudit(): String? = dashboard?.overlayAudit()
+
     /** External content only: drop the placeholder once the other app's activity is on the display. Main thread. */
     fun removePlaceholder() {
         if (externalContent) { presentation?.dismiss(); presentation = null }
@@ -475,7 +479,7 @@ class CarDashboardView(
     private val miniView = MiniAppSurfaceView(context) { status ->
         if (status.isNotBlank()) onAppsNote(status)
     }
-    private val miniOverlay = StageOverlay(miniView)
+    private val miniOverlay = StageOverlay(miniView, clickableOnShow = false) // 215
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
     private val miniOverlays = mutableMapOf<String, StageOverlay>()
     /** Build 67: the last rect the page passed for YouTube, and whether it
@@ -553,18 +557,25 @@ class CarDashboardView(
         onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
             main.post {
                 val view = miniViews.getOrPut(pkg) {
-                    MiniAppSurfaceView(context) { }.also { addView(it) }
+                    // 215 z-order: mini surfaces sit BELOW the pills
+                    // (gnavBack/home/aaMapButton). Appending + bringToFront
+                    // put them above every pill, visually and for touch,
+                    // and fought aaMapButton.bringToFront nondeterministically.
+                    MiniAppSurfaceView(context) { }.also {
+                        val pillIndex = indexOfChild(gnavBackButton)
+                        if (pillIndex >= 0) addView(it, pillIndex) else addView(it)
+                    }
                 }
-                val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true) }
+                val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true, clickableOnShow = false) } // 215
                 miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
-                view.bringToFront()
+                // 215: no bringToFront — pills stay above the mini surface.
                 view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
         onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
-        onCloseMiniApp = { pkg -> main.post { miniViews.remove(pkg)?.destroy(); miniOverlays.remove(pkg)?.let { it.hideKeepAlive() } } },
+        onCloseMiniApp = { pkg -> main.post { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215: destroy() also removeView
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
             // hiding the presentation must happen on main. The page
@@ -682,6 +693,33 @@ class CarDashboardView(
         }
     }
 
+    /** 215: touch latch target only when the mini surface is READY
+     *  (host displayId>0). A not-ready surface must not latch the
+     *  gesture; the dashboard page receives it instead. */
+    fun visibleMiniView(): MiniAppSurfaceView? =
+        miniViews.entries.firstOrNull {
+            miniOverlays[it.key]?.isVisible == true && it.value.isReady
+        }?.value
+
+    /** 215 overlay-audit: every child with z index, visibility, alpha,
+     *  clickable and rect, plus mini host state. Main thread only. */
+    fun overlayAudit(): String {
+        val lines = mutableListOf<String>()
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val vis = when (child.visibility) {
+                View.VISIBLE -> "VISIBLE"; View.INVISIBLE -> "INVISIBLE"; else -> "GONE"
+            }
+            lines += "z=$i ${child.javaClass.simpleName} vis=$vis alpha=${child.alpha} " +
+                "clickable=${child.isClickable} rect=${child.left},${child.top} ${child.width}x${child.height}"
+        }
+        miniViews.forEach { (pkg, view) ->
+            lines += "mini[$pkg] overlayVisible=${miniOverlays[pkg]?.isVisible} ${view.auditState}"
+        }
+        lines += "legacyMini ${miniView.auditState}"
+        return lines.joinToString("\n")
+    }
+
     /**
      * Back from a native view (GNav's "‹ Back" pill, the car's back key):
      * tell the PAGE to go Home (railTap), so the page hides the native
@@ -690,9 +728,6 @@ class CarDashboardView(
      * open, and its next fit() re-send would pop the view back up. True
      * when a native view was open.
      */
-    fun visibleMiniView(): MiniAppSurfaceView? =
-        miniViews.entries.firstOrNull { miniOverlays[it.key]?.isVisible == true }?.value
-
     fun handleBackKey(): Boolean {
         // Build 67: back exits fullscreen first (official-app behaviour) —
         // only a second back leaves the screen for Home.
@@ -803,7 +838,12 @@ class CarDashboardView(
         LocalMusicPlayer.setCarDashboardActive(false)
         youTubeOverlay.release()
         gnavOverlay.release()
+        // 215: destroy() removeViews each mini surface; clear the maps
+        // so no dead SurfaceView or overlay bookkeeping survives.
         miniViews.values.forEach { it.destroy() }
+        miniViews.clear()
+        miniOverlays.values.forEach { it.release() }
+        miniOverlays.clear()
         miniView.destroy()
         miniOverlay.release()
         gnavBackButton.visibility = View.GONE

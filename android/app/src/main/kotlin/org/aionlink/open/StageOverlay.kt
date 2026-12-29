@@ -60,6 +60,10 @@ class StageOverlay(
     /** Build 92: lay out at fitted size, no view scale (mini-app surfaces:
      *  an oversize scaled SurfaceView ate touches and showed black). */
     private val fitted: Boolean = false,
+    /** Build 215: mini-app surfaces pass false — the view itself owns
+     *  clickable, enabled only once its host display is ready. A
+     *  fit() re-show must not re-arm a not-ready transparent surface. */
+    private val clickableOnShow: Boolean = true,
 ) {
     /**
      * One placement: the rect in the dashboard's DESIGN coordinates (dp), the fit
@@ -109,25 +113,39 @@ class StageOverlay(
         lastPlacement = placement
         view.alpha = 1f
         view.translationX = 0f
-        view.isClickable = true
+        if (clickableOnShow) view.isClickable = true
         view.isEnabled = true
-        if (!wasVisible) {
-            view.visibility = View.VISIBLE
-            onShow()
-        }
+        view.visibility = View.VISIBLE
+        if (!wasVisible) onShow()
     }
 
     fun hide() {
-        if (!isVisible) return
+        // 215: never trust bookkeeping over actual view state. A view
+        // made VISIBLE outside show() (open() order differs by host)
+        // must still hide; onHide fires only on a real transition.
+        val wasVisible = isVisible
         lastPlacement = null
         view.visibility = View.GONE
-        onHide()
+        view.isClickable = false
+        view.isEnabled = false
+        view.alpha = 0f
+        if (wasVisible) onHide()
     }
 
     /** Hide without destroying the surface (mini-app keep-alive). */
     fun hideKeepAlive() {
-        if (!isVisible) return
+        // 215: always apply to the view (no early-return trust), and
+        // visibility=GONE on top of parking: a SurfaceView's
+        // SurfaceFlinger layer does not follow alpha/translation, and
+        // any relayout before the next show() could resurrect the
+        // parked surface at a stale rect. GONE risk: it may destroy
+        // the surface (surfaceDestroyed) — MiniAppSurfaceView keeps
+        // its host across that and re-shows on the new surface; if
+        // device test shows keep-alive broken, drop the GONE line
+        // and keep parking only (see PATCH.md fallback).
+        val wasVisible = isVisible
         lastPlacement = null
+        view.visibility = View.GONE
         // Build 93: alpha alone left the surface on top eating touches
         // and showing black; park it fully off-screen instead.
         view.alpha = 0f
@@ -140,9 +158,15 @@ class StageOverlay(
         }
         view.isClickable = false
         view.isEnabled = false
-        onHide()
+        if (wasVisible) onHide()
     }
 
-    /** Drop the bookkeeping without touching the view (the host owns removal). */
-    fun release() { lastPlacement = null }
+    /** Drop the bookkeeping and disarm the view (the host owns removal). */
+    fun release() {
+        lastPlacement = null
+        view.visibility = View.GONE
+        view.isClickable = false
+        view.isEnabled = false
+        view.alpha = 0f
+    }
 }

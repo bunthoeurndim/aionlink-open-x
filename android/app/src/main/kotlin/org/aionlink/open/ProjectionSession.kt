@@ -95,11 +95,28 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     @Volatile private var slowWrites = 0
     private var touchWarned = false
     private var launcherOpened = false
+    // Build 215 overlay handshake state (see OverlayHandshake): retries
+    // are driven by invoke_app/foreground, RESUMED only, PAUSED only
+    // as last resort. Timestamps are elapsedRealtime for the
+    // overlay-state transition summary in diagnostics.
+    @Volatile private var sessionStartElapsed = 0L
+    @Volatile private var sessionStartEpochMs = 0L
+    @Volatile private var handshakeGeneration = 0
+    @Volatile private var handshakeTriggerAt = 0L
+    @Volatile private var handshakeTriggerReason = "none"
+    @Volatile private var uibcAtTrigger = 0
+    @Volatile private var firstUibcAt = 0L
+    @Volatile private var invokeAt = 0L
+    @Volatile private var foregroundAt = 0L
+    @Volatile private var auditDoneForInvoke = 0
     val active get() = controlServer != null || source != null
 
     /** Called on the AUTH thread before AuthConfirm, so all listeners exist when the receiver connects. */
     fun onAuthenticated(local: Inet4Address, sessionKey: ByteArray) {
         stop(null)
+        sessionStartElapsed = SystemClock.elapsedRealtime()
+        sessionStartEpochMs = System.currentTimeMillis()
+        firstUibcAt = 0L; invokeAt = 0L; foregroundAt = 0L; auditDoneForInvoke = 0
         // Build 166: shell running -> wireless stays OFF (ABA-safe);
         // shell dead -> wireless ON to start it.
         if (ShellService.restartingWireless) {
@@ -140,10 +157,20 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                     // Samsung lb/g.G: disconnect → notifyDisplayError(23); foreground → resumeDisplay.
                     SessionControlServer.METHOD_DISCONNECT -> main.post { try { source?.triggerPause() } catch (_: Exception) { }; stop(CAR_REQUESTED_DISCONNECT) }
                     SessionControlServer.METHOD_CAR_TO_FOREGROUND -> { encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
-                        // Blue overlay: car foreground but touch layer inactive. Re-send RESUMED handshake.
-                        val resent = controlServer?.resendResumed("foreground") == true
-                        event("Touch handshake: foreground; resumedResent=$resent uibc=${mutableTouch.value.stage} events=${mutableTouch.value.events} frame=${mutableTouch.value.frameWidth}x${mutableTouch.value.frameHeight}")
-                        main.post { openLauncherOnce() } }
+                        // 215: dark-blue overlay = car foreground but touch
+                        // layer inactive. State-driven RESUMED retries
+                        // (bounded backoff, stop on first UIBC), never
+                        // PAUSED-first: the old cycle could pause a layer
+                        // that was already active.
+                        foregroundAt = SystemClock.elapsedRealtime()
+                        event("Touch handshake: foreground uibc=${mutableTouch.value.stage} events=${mutableTouch.value.events} frame=${mutableTouch.value.frameWidth}x${mutableTouch.value.frameHeight}")
+                        main.post { startHandshake("foreground"); openLauncherOnce() } }
+                    SessionControlServer.METHOD_INVOKE_APP -> {
+                        invokeAt = SystemClock.elapsedRealtime()
+                        // The invoke reply itself is sent by
+                        // SessionControlServer before this callback;
+                        // retries here cover a reply the car ignored.
+                        main.post { startHandshake("invoke_app") } }
                     // The car sends its own keys (steering wheel next/previous is the suspect) as CONTROL
                     // custom_key_event, not as UIBC keys; the payload is logged in SessionControlServer.
                     SessionControlServer.METHOD_CUSTOM_KEY_EVENT -> mutableTouch.value = mutableTouch.value.copy(customKeys = mutableTouch.value.customKeys + 1)
@@ -184,6 +211,16 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     private fun onUibc(input: UibcEvent) {
+        if (firstUibcAt == 0L) {
+            firstUibcAt = SystemClock.elapsedRealtime()
+            // First touch proves the car touch layer is alive: stop
+            // any RESUMED retries and record the transition summary.
+            main.post {
+                handshakeGeneration++
+                event("overlay-state first-UIBC ${overlaySummary()}")
+                overlayAudit("first-touch")
+            }
+        }
         val counted = if (input is UibcEvent.Touch && input.width > 0)
             mutableTouch.value.copy(events = mutableTouch.value.events + 1, frameWidth = input.width, frameHeight = input.height)
             else mutableTouch.value.copy(events = mutableTouch.value.events + 1)
@@ -536,32 +573,114 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             event("Video started to the receiver: $label; M4=${play.mode.width}x${play.mode.height}p${play.mode.fps}; " +
                 "car screen=${play.carDisplay?.let { "${it.width}x${it.height}@${it.fps}" } ?: "not reported"}; audio=$audioState; touch=${play.uibc}")
             if (!carMode) savings.onStreamStarted { streamer.accessUnits }
-            // Build 154 blue overlay: first entry touch fails, manual exit/enter
-            // fixes it. Auto-cycle PAUSED->RESUMED (simulate exit/enter) bounded,
-            // until UIBC events arrive; each cycle logged.
-            val eventsAtStart = mutableTouch.value.events
-            fun touchCycle(cycle: Int) {
-                if (!active) return
-                val t = mutableTouch.value
-                if (t.events > eventsAtStart) {
-                    event("Touch handshake: OK cycle=$cycle events=${t.events} frame=${t.frameWidth}x${t.frameHeight}"); return
-                }
-                if (cycle > 5) {
-                    event("Touch handshake: still no UIBC events after 5 cycles uibc=${t.stage} rawBytes=${t.rawBytes} decryptFailures=${t.decryptFailures} frame=${t.frameWidth}x${t.frameHeight}")
-                    return
-                }
-                val paused = controlServer?.sendPaused("touch-cycle-$cycle") == true
-                event("Touch cycle $cycle/5: PAUSED sent=$paused reason=${controlServer?.lastSendFailure} events=${t.events} uibc=${t.stage}")
-                main.postDelayed({
-                    if (!active) return@postDelayed
-                    val resent = controlServer?.resendResumed("touch-cycle-$cycle") == true
-                    encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
-                    event("Touch cycle $cycle/5: RESUMED sent=$resent reason=${controlServer?.lastSendFailure} events=${mutableTouch.value.events}")
-                    main.postDelayed({ touchCycle(cycle + 1) }, 4500)
-                }, 700)
-            }
-            main.postDelayed({ touchCycle(1) }, 4000)
+            // 215: no video-clock PAUSED-first cycles (they wasted
+            // themselves before invoke_app arrived and could pause an
+            // already-active layer). Handshake retries start on
+            // invoke_app/foreground; if invoke already happened before
+            // video, restart them now that both are present.
+            overlayAudit("connect-video-start")
+            val invokes = controlServer?.invokeCount ?: 0
+            if (invokes > 0 && firstUibcAt == 0L) main.post { startHandshake("video-start-after-invoke") }
+            else event("Touch handshake: waiting for invoke_app/foreground (invokes=$invokes events=${mutableTouch.value.events})")
         } catch (error: Exception) { stopStream("START_${error.javaClass.simpleName}") }
+    }
+
+    /**
+     * Build 215: state-driven RESUMED handshake. Immediate RESUMED on
+     * the trigger, then bounded retries (1s/2s/4s/8s) only while no
+     * UIBC event has arrived since the trigger; PAUSED->RESUMED once
+     * as last resort only if retries exhaust AND no UIBC ever arrived
+     * this session. Main thread only. Decision logic is pure
+     * ([OverlayHandshake]) and unit-tested.
+     */
+    private fun startHandshake(reason: String) {
+        if (!active) return
+        val server = controlServer
+        if (server == null || server.invokeCount == 0) {
+            // RESUMED cannot be sent before invoke (no app id); the
+            // invoke trigger will start the retries when it lands.
+            event("Touch handshake: $reason before invoke_app; waiting for invoke (events=${mutableTouch.value.events})")
+            return
+        }
+        val generation = ++handshakeGeneration
+        handshakeTriggerAt = SystemClock.elapsedRealtime()
+        handshakeTriggerReason = reason
+        uibcAtTrigger = mutableTouch.value.events
+        fun attempt(n: Int) {
+            if (!active || generation != handshakeGeneration) return
+            val events = mutableTouch.value.events
+            when (OverlayHandshake.action(n, events > uibcAtTrigger, firstUibcAt != 0L)) {
+                OverlayHandshake.Action.STOP_UIBC_SEEN ->
+                    event("Touch handshake: OK ($reason attempt=$n events=$events) ${overlaySummary()}")
+                OverlayHandshake.Action.SEND_RESUMED -> {
+                    val queued = server.resendResumed("$reason-$n")
+                    encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                    event("Touch handshake: RESUMED queued=$queued ($reason attempt=$n invokes=${server.invokeCount} events=$events; sent/ACK lines follow)")
+                    main.postDelayed({ attempt(n + 1) }, OverlayHandshake.delayBeforeAttemptMs(n + 1))
+                }
+                OverlayHandshake.Action.LAST_RESORT_PAUSED_THEN_RESUMED -> {
+                    // Only here, after every RESUMED retry and with no
+                    // UIBC ever: simulate the manual exit/enter once.
+                    val paused = server.sendPaused("$reason-last-resort")
+                    event("Touch handshake: last resort PAUSED queued=$paused ($reason; RESUMED retries exhausted, no UIBC ever) ${overlaySummary()}")
+                    main.postDelayed({
+                        if (!active || generation != handshakeGeneration) return@postDelayed
+                        val resent = server.resendResumed("$reason-last-resort")
+                        encoder?.requestKeyframe(); carDisplay?.requestKeyframe()
+                        event("Touch handshake: last resort RESUMED queued=$resent ($reason events=${mutableTouch.value.events})")
+                        overlayAudit("last-resort")
+                    }, 700)
+                }
+                OverlayHandshake.Action.GIVE_UP -> {
+                    event("Touch handshake: RESUMED retries exhausted ($reason events=$events; UIBC worked before, PAUSED not sent) ${overlaySummary()}")
+                    overlayAudit("retries-exhausted")
+                }
+            }
+        }
+        attempt(0)
+        // Overlay-suspect audit: no UIBC 10s after invoke.
+        if (reason == "invoke_app" && auditDoneForInvoke != server.invokeCount) {
+            auditDoneForInvoke = server.invokeCount
+            main.postDelayed({
+                if (active && mutableTouch.value.events <= uibcAtTrigger)
+                    overlayAudit("no-UIBC-10s-after-invoke")
+            }, OverlayHandshake.AUDIT_AFTER_INVOKE_MS)
+        }
+    }
+
+    /** 215 overlay-state transition timestamps, relative to auth. */
+    private fun overlaySummary(): String {
+        fun rel(at: Long) = if (at == 0L) "never" else "+${at - sessionStartElapsed}ms"
+        val server = controlServer
+        fun relEpoch(atMs: Long) =
+            if (atMs == 0L) "never" else "+${atMs - sessionStartEpochMs}ms"
+        return "invoke=${rel(invokeAt)} foreground=${rel(foregroundAt)} " +
+            "trigger=$handshakeTriggerReason@${rel(handshakeTriggerAt)} " +
+            "appStateSent=${server?.lastAppStateSentLabel}@${relEpoch(server?.lastAppStateSentAtMs ?: 0L)} " +
+            "appStateAck=${server?.lastAppStateAckLabel}@${relEpoch(server?.lastAppStateAckAtMs ?: 0L)} " +
+            "firstUIBC=${rel(firstUibcAt)} events=${mutableTouch.value.events} " +
+            "uibc=${mutableTouch.value.stage} rawBytes=${mutableTouch.value.rawBytes} " +
+            "decryptFailures=${mutableTouch.value.decryptFailures}"
+    }
+
+    /**
+     * Build 215 overlay-audit: one dump that distinguishes the car-side
+     * ICCOA layer (all modes, UIBC events=0) from the Dashboard
+     * mini-surface (map rect only, UIBC incrementing). Called on
+     * connect, first touch, and no-UIBC-10s-after-invoke.
+     */
+    private fun overlayAudit(reason: String) {
+        main.post {
+            val mode = when {
+                carDisplay == null -> "Mirror/no-dashboard"
+                carDisplay?.isExternalContent() == true -> "Lite"
+                else -> "Dashboard"
+            }
+            event("overlay-audit ($reason) mode=$mode ${overlaySummary()}")
+            val dump = carDisplay?.overlayAudit()
+            if (dump == null) event("overlay-audit ($reason): no AionLink dashboard view tree in this mode; any overlay is car-side")
+            else dump.lineSequence().forEach { event("overlay-audit ($reason) $it") }
+        }
     }
 
     /** The socket belongs to WfdSource; after the first write failure the stream stops and later packets are dropped. */
@@ -688,6 +807,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     }
 
     fun stop(reason: String?) {
+        handshakeGeneration++ // 215: cancel pending handshake retries
         // Build 113: only a real car session ending may flip Bank
         // mode back ON. stop() is also called with no session at
         // all (app switch/background, user Stop while idle, failed

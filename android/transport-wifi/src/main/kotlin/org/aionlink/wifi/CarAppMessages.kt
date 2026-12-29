@@ -47,7 +47,16 @@ object CarAppMessages {
      * VideoPlayerV2 compares timestamp with the stream's presentation time, so it stays 0, as in UCarAdapter's normal
      * cast stand-in. Sent only in answer: the AION closed the session 84 ms after an unrequested one (diagnostic 27).
      */
-    fun appState(invokeApp: ByteArray): ByteArray? {
+    /** Build 215: decoded InvokeApp, so diagnostics can name the state
+     *  the reply asserts instead of logging bare field numbers. The
+     *  echo semantics were unverified until now: [echoState] is what
+     *  [appState] would assert back to the car. */
+    data class Invoke(
+        val id: Long, val invocation: Long, val displayMode: Long,
+        val echoState: Long, val echoShow: Boolean,
+    )
+
+    fun decodeInvoke(invokeApp: ByteArray): Invoke? {
         var id = 0L; var invocation = INVOKE_START; var displayMode = 0L
         try {
             ProtoScan.walk(invokeApp, onVarint = { field, value ->
@@ -58,7 +67,22 @@ object CarAppMessages {
         // Invocation and state enums share START..RESUME; UPDATE only changes the display mode of a visible app.
         val state = if (invocation == INVOKE_UPDATE) STATE_RESUMED else invocation
         val show = invocation == INVOKE_START || invocation == INVOKE_RESUME || invocation == INVOKE_UPDATE
-        return message { number(1, id); number(2, if (show) 1 else 0); number(3, displayMode); number(4, state) }
+        return Invoke(id, invocation, displayMode, state, show)
+    }
+
+    /** App-state enum name for diagnostics (215): 0 STARTED, 1 STOPPED,
+     *  2 PAUSED, 3 RESUMED, 4 UPDATE. */
+    fun stateName(state: Long): String = when (state) {
+        0L -> "STARTED"; 1L -> "STOPPED"; 2L -> "PAUSED"; 3L -> "RESUMED"; 4L -> "UPDATE"
+        else -> "UNKNOWN($state)"
+    }
+
+    fun appState(invokeApp: ByteArray): ByteArray? {
+        val invoke = decodeInvoke(invokeApp) ?: return null
+        return message {
+            number(1, invoke.id); number(2, if (invoke.echoShow) 1 else 0)
+            number(3, invoke.displayMode); number(4, invoke.echoState)
+        }
     }
 
     /** RESUMED + isNeedShow for a previously invoked app (foreground return / touch handshake retry). */

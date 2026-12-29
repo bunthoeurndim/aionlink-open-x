@@ -21,6 +21,6 @@ class ShellFlow209Test {
   val car=File("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt").readText()
   assertTrue(car.contains("applyThermal(power.currentThermalStatus)"))
   val gradle=File("build.gradle.kts").readText()
-  assertTrue(gradle.contains("versionCode = 214")); assertTrue(gradle.contains("0.42.0.214-research"))
+  assertTrue(gradle.contains("versionCode = 215")); assertTrue(gradle.contains("0.42.0.215-research"))
  }
 }

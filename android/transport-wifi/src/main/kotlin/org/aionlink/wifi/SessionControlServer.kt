@@ -88,6 +88,32 @@ class SessionControlServer(
     @Volatile var invokeCount = 0; private set
     /** Build 164: why the last PAUSED/RESUMED resend failed (was silent false). */
     @Volatile var lastSendFailure: String = "none"; private set
+    /** Build 215 overlay diagnostics: transition timestamps (epoch ms,
+     *  0 = never) and ACK tracking for app_state_changed. sent=true
+     *  used to mean only "queued on a thread"; now the sent log fires
+     *  after the write completes and the car's ACK (category ACK,
+     *  sequence echoing our SEND_SYNC) is correlated by sequence. */
+    @Volatile var lastInvokeAtMs = 0L; private set
+    @Volatile var lastForegroundAtMs = 0L; private set
+    @Volatile var lastAppStateSentLabel = "none"; private set
+    @Volatile var lastAppStateSentAtMs = 0L; private set
+    @Volatile var lastAppStateAckLabel = "none"; private set
+    @Volatile var lastAppStateAckAtMs = 0L; private set
+    /** Last foreground/background notice: true=foreground, false=background,
+     *  null=neither seen yet. Guards the 215 PAUSED-echo override: a car
+     *  that explicitly backgrounded us gets its PAUSED echo honoured. */
+    @Volatile private var carForeground: Boolean? = null
+    private val pendingAppStateAcks =
+        java.util.concurrent.ConcurrentHashMap<Long, Pair<String, Long>>()
+
+    private fun trackAppStateAck(sequence: Long, label: String) {
+        pendingAppStateAcks[sequence] = label to System.currentTimeMillis()
+        lastAppStateSentLabel = label
+        lastAppStateSentAtMs = System.currentTimeMillis()
+        // Bound the map: an un-ACKed entry is diagnostics, not state.
+        if (pendingAppStateAcks.size > 16)
+            pendingAppStateAcks.keys.minOrNull()?.let { pendingAppStateAcks.remove(it) }
+    }
 
     private fun publish(next: String? = null) {
         if (next != null) stage = next
@@ -144,6 +170,20 @@ class SessionControlServer(
             val control = parsed.category == UCarFrameWriter.CATEGORY_CONTROL
             if (control && parsed.method == METHOD_GET_CONFIG_RESPONSE && plain != null) carConfig = CarConfigSummary.of(plain)
             if (control && parsed.method == METHOD_HEARTBEAT) heartbeatsIn.incrementAndGet()
+            if (control && parsed.method == METHOD_CAR_TO_FOREGROUND) {
+                carForeground = true; lastForegroundAtMs = System.currentTimeMillis()
+            }
+            if (control && parsed.method == METHOD_CAR_TO_BACKGROUND) carForeground = false
+            if (parsed.category == UCarFrameWriter.CATEGORY_ACK) {
+                // 215: correlate the car's ACK with our app_state_changed
+                // SEND_SYNC by sequence; latency proves the car handler
+                // took the message (sent alone never did).
+                pendingAppStateAcks.remove(parsed.sequence)?.let { (label, sentAt) ->
+                    lastAppStateAckLabel = label
+                    lastAppStateAckAtMs = System.currentTimeMillis()
+                    onEvent("app_state ACK seq=${parsed.sequence} label=$label latencyMs=${lastAppStateAckAtMs - sentAt}")
+                }
+            }
             if (control && parsed.method == METHOD_CUSTOM_KEY_EVENT && plain != null) {
                 // Only the small protobuf field values are logged, never the raw payload; the count
                 // reaches the diagnostics export so a wheel press can be matched to its key code.
@@ -176,13 +216,35 @@ class SessionControlServer(
             // UCarAdapter.startApp pauses the cast unless STARTED or RESUMED arrives within 3 s. The car's parser only
             // accepts SEND_SYNC here and acknowledges it, so a later ACK shows that its handler took the message.
             method == METHOD_INVOKE_APP -> { invokeCount++
+                lastInvokeAtMs = System.currentTimeMillis()
                 ProtoScan.walk(plain, onVarint = { f, v -> when (f) { 1 -> lastInvokeId = v; 4 -> lastDisplayMode = v } })
-                CarAppMessages.appState(plain)?.let {
-                val fields = mutableListOf<String>()
-                ProtoScan.walk(it, onVarint = { field, value -> fields += "$field=$value" })
-                send(output, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC), METHOD_APP_STATE_CHANGED, it)
-                onSent("app_state_changed; type=3; fields=$fields")
-            } }
+                val invoke = CarAppMessages.decodeInvoke(plain)
+                if (invoke == null) {
+                    onEvent("invoke_app #$invokeCount: undecodable/unknown invocation; no app_state reply")
+                } else {
+                    // 215: log the decoded state the echo would assert.
+                    // If the echo asserts PAUSED while the car has not
+                    // explicitly backgrounded us, reply RESUMED instead:
+                    // echoing PAUSED at first entry is a suspect for the
+                    // dark-blue overlay (touch layer never activates;
+                    // manual exit/enter fixed it). A backgrounded car
+                    // still gets its PAUSED echo honoured.
+                    val overridePaused = invoke.echoState == 2L && carForeground != false
+                    val body = if (overridePaused) CarAppMessages.appResumed(invoke.id, invoke.displayMode)
+                        else CarAppMessages.appState(plain)!!
+                    val replyState = if (overridePaused) 3L else invoke.echoState
+                    val label = "invoke-reply-${CarAppMessages.stateName(replyState)}"
+                    onEvent("invoke_app #$invokeCount id=${invoke.id} invocation=${CarAppMessages.stateName(invoke.invocation)} " +
+                        "displayMode=${invoke.displayMode} echo=${CarAppMessages.stateName(invoke.echoState)} " +
+                        "reply=${CarAppMessages.stateName(replyState)}${if (overridePaused) " (PAUSED echo overridden: car not backgrounded)" else ""} " +
+                        "foreground=$carForeground")
+                    val fields = mutableListOf<String>()
+                    ProtoScan.walk(body, onVarint = { field, value -> fields += "$field=$value" })
+                    val seq = send(output, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC), METHOD_APP_STATE_CHANGED, body)
+                    trackAppStateAck(seq, label)
+                    onSent("app_state_changed $label; type=3; seq=$seq; fields=$fields")
+                }
+            }
         }
     }
 
@@ -205,10 +267,14 @@ class SessionControlServer(
         val label = if (resumed) "RESUMED resend" else "PAUSED cycle"
         Thread({
             try {
-                send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
+                // 215: this log fires only after the socket write
+                // completes; the Boolean return means "queued", and
+                // the ACK line (trackAppStateAck) proves acceptance.
+                val seq = send(out, UCarFrameWriter.flags(1, UCarFrameWriter.FORMAT_PB3, UCarFrameWriter.TYPE_SEND_SYNC),
                     METHOD_APP_STATE_CHANGED, body)
+                trackAppStateAck(seq, "$label ($reason)")
                 lastSendFailure = "none"
-                onSent("app_state_changed $label ($reason); id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
+                onSent("app_state_changed $label ($reason); seq=$seq id=$id displayMode=$lastDisplayMode invokes=$invokeCount")
             } catch (e: Exception) {
                 lastSendFailure = "${e.javaClass.simpleName}: ${e.message}"
                 onEvent("app_state_changed $label FAILED ($reason): $lastSendFailure")
@@ -235,12 +301,14 @@ class SessionControlServer(
     }
 
     /** A response passes the request's sequence, as UCarMessage.updateSeqId does; other frames take the next one. */
-    private fun send(output: OutputStream, flags: Int, method: Int, plain: ByteArray, responseTo: Long? = null) {
+    /** Returns the frame sequence used (215: ACK correlation). */
+    private fun send(output: OutputStream, flags: Int, method: Int, plain: ByteArray, responseTo: Long? = null): Long {
         val body = if (plain.isEmpty()) plain else ExperimentalAuthCrypto.sessionSeal(key, plain)
         val seq = responseTo ?: sequence.getAndIncrement().let { if (it > 0x7fffffffL) { sequence.set(2); 1L } else it }
         val frame = UCarFrameWriter.frame(flags, UCarFrameWriter.CATEGORY_CONTROL, method, body, seq, System.currentTimeMillis() / 1000)
         synchronized(output) { output.write(frame); output.flush() }
         plain.fill(0)
+        return seq
     }
 
     override fun close() {

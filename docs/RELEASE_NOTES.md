@@ -51,9 +51,10 @@ do not leave an outdated "not verified" in a published note.>
 | Build | run_id | tag | title |
 |---|---|---|---|
 | 214 | TBD after main merge build | v0.42.0.214-research | 0.42.0.214-research |
+| 215 | TBD after main push build | v0.42.0.215-research | 0.42.0.215-research |
 
 106 and 107 were published 2026-12-20/21 (verified on the
-Releases page). 214 pending main merge + build as of 2026-12-29 (branch feature/android-auto-theme kept, not deleted). Earlier: none pending as of 2026-12-21: 106-113 and 115 published with notes (114 build failed on Maven Central HTTP 429, no artifact, its scroll fix is included in 115 — no 114 release) and
+Releases page). 214 merged to main 2026-12-29 (1c4f022); its release row stays until verified published. 215 overlay patch prepared 2026-12-29, not pushed yet; push to main auto-builds, then publish tag v0.42.0.215-research from the successful run. Earlier: none pending as of 2026-12-21: 106-113 and 115 published with notes (114 build failed on Maven Central HTTP 429, no artifact, its scroll fix is included in 115 — no 114 release) and
 ready to publish as-is. Note the workflow reads `CHANGELOG.md` from
 current `main`.
 

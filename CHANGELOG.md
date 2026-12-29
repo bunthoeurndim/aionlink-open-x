@@ -1,5 +1,49 @@
 # Changes
 
+## 0.42.0.215-research — 2026-12-29
+
+Dark-blue transparent overlay, touch dead, image normal,
+random, in ALL modes (Dashboard/Lite/Mirror) — attack both
+layers, proof pending on phone/car (static patch, not yet
+hardware-verified; do not claim fixed until owner drive).
+
+Car-side ICCOA touch layer (primary; Lite/Mirror have no
+AionLink view, so this layer is the car's): handshake retries
+are now state-driven — RESUMED immediately on invoke_app and
+notify_car_to_foreground, bounded retries 1s/2s/4s/8s only
+while no UIBC event since the trigger, stop on first UIBC.
+The build-154 video-clock PAUSED-first cycles are removed
+(they wasted themselves before invoke arrived and could pause
+an already-active layer); PAUSED->RESUMED remains once, only
+as last resort after RESUMED retries exhaust with no UIBC
+ever. Invoke reply now logs its decoded state; a PAUSED echo
+is overridden with RESUMED unless the car explicitly
+backgrounded us. app_state_changed ACKs are tracked by
+sequence with latency, and sent logging fires after the write
+completes (queued != delivered != accepted).
+
+Dashboard mini-app surface (secondary): not clickable and
+touch returns false until host displayId>0 and ready, with an
+opaque "Opening app…" placeholder in the rect instead of a
+transparent touch-swallowing layer; car touch latches to the
+mini surface only when ready. hideKeepAlive/close now set
+visibility=GONE plus parking, with no early-return trust in
+bookkeeping; close/release removeView dead surfaces. Mini
+surfaces are inserted below the pills (no bringToFront
+fight); StageOverlay.hide() also disarms clickable/alpha.
+
+Diagnostics: overlay-state transition timestamps
+(invoke/foreground/RESUMED/ACK/first-UIBC) and an
+overlay-audit dump (view tree z/visibility/alpha/clickable/
+rect + mini host + handshake state) on connect, first touch,
+and no-UIBC-10s-after-invoke — one drive should now show
+which layer blocked.
+
+Verification: static patch only, no Gradle run in the patch
+environment; CI build + owner phone/car test required.
+SurfaceView GONE keep-alive risk is called out in the patch
+notes with a parking-only fallback if return-to-Maps breaks.
+
 ## 0.42.0.214-research — 2026-12-29
 
 Merge to main: Android Auto theme branch (Builds 179-213)

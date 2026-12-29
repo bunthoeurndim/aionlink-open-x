@@ -188,23 +188,55 @@ class MiniAppSurfaceView(
     private var hostH = -1
     private var downTime = 0L
     private var wanted = false
+    /** 215: true while hidden-but-kept-alive (hideKeepAlive/close set
+     *  GONE, which destroys the surface; the host must survive that
+     *  and re-show on the next surface instead of dying). */
+    private var keepHost = false
+    private var placeholderText = "Opening app…"
     private var pkg = MiniApp.GOOGLE_MAPS
+
+    /** 215: touch-ready only with a real host display (see
+     *  [miniSurfaceReady]). Until then: not clickable, touch returns
+     *  false, opaque placeholder in the rect — never a transparent
+     *  touch-swallowing layer over the dashboard. */
+    val isReady: Boolean get() = miniSurfaceReady(displayId, wanted)
+    val auditState: String
+        get() = "mini pkg=$pkg wanted=$wanted display=$displayId ready=$isReady " +
+            "host=${host != null} keepHost=$keepHost vis=$visibility clickable=$isClickable alpha=$alpha"
     private var aaBuffer: MutableList<android.view.MotionEvent>? = null
     private var aaDownX = 0f; private var aaDownY = 0f
 
     init {
         visibility = GONE
+        isClickable = false
+        // 215 opaque loading placeholder (drawn in onDraw until ready).
+        setWillNotDraw(false)
+        setBackgroundColor(0xFF101418.toInt())
         holder.addCallback(object : android.view.SurfaceHolder.Callback {
             override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                if (wanted) startHost(holder.surface)
+                // 215: after a GONE hide the surface is recreated; an
+                // existing host must re-show on it, not be skipped.
+                if (wanted) {
+                    val h = host
+                    if (h == null) startHost(holder.surface) else h.reshow(holder.surface)
+                }
             }
             override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = stopHost()
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                // 215: keep-alive hide (GONE) destroys the surface but
+                // must not kill the host/display; destroy() clears
+                // keepHost first, so a real teardown still stops it.
+                if (!keepHost) stopHost()
+                else MiniAppLog.add("surface destroyed, host kept for return pkg=$pkg display=$displayId")
+            }
         })
         setOnTouchListener { view, event ->
-            if (!wanted) return@setOnTouchListener false
+            // 215: not ready = not ours. Return false so the dashboard
+            // page (rail, pills, chrome) keeps receiving the gesture;
+            // the old `return true` swallowed every touch in the rect
+            // while Maps/shell was still starting.
+            if (!isReady) return@setOnTouchListener false
             val id = displayId
-            if (id < 0) return@setOnTouchListener true
             // 184: Google surface eats map tap; when media focused, first
             // tap focuses map (drag replays to Google untouched).
             if (pkg == MiniApp.GOOGLE_MAPS && DashboardBridge.aaMediaFocused) {
@@ -251,6 +283,22 @@ class MiniAppSurfaceView(
         }
     }
 
+    /** 215: opaque placeholder inside the rect until the host display
+     *  is ready, so the not-ready state is visible instead of a
+     *  transparent layer over the dashboard. Best-effort on a
+     *  SurfaceView (the surface hole may still show through on some
+     *  devices); the hard fix is touch gating above. */
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (!wanted || isReady) return
+        val paint = android.graphics.Paint().apply { color = 0xFF101418.toInt() }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        paint.color = 0xFFB8C4CE.toInt()
+        paint.textSize = 42f
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        canvas.drawText(placeholderText, width / 2f, height / 2f, paint)
+    }
+
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
         MiniAppLog.add("open $pkg ${w}x$h host=${host != null} display=$displayId")
@@ -260,11 +308,16 @@ class MiniAppSurfaceView(
         displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
         holder.setFixedSize(displayW, displayH)
         wanted = true
+        keepHost = true
+        placeholderText = "Opening app…"
         visibility = VISIBLE
         alpha = 1f
         translationX = 0f
-        isClickable = true
+        // 215: clickable only once ready (host result re-arms it);
+        // a re-open of an already-ready host stays clickable.
+        isClickable = isReady
         isEnabled = true
+        invalidate()
         MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let {
             // 213: cap mini-app rendering at car rate (Maps rendered
@@ -275,9 +328,14 @@ class MiniAppSurfaceView(
         }
     }
 
-    /** Hide but keep the app alive for instant return (build 90). */
+    /** Hide but keep the app alive for instant return (build 90).
+     *  215: GONE + parking (see StageOverlay.hideKeepAlive for the
+     *  SurfaceView-layer reason and the fallback if GONE breaks
+     *  keep-alive on device). */
     fun close() {
         wanted = false
+        keepHost = true
+        visibility = GONE
         alpha = 0f
         translationX = -20000f
         layoutParams = android.widget.FrameLayout.LayoutParams(1, 1).apply {
@@ -289,8 +347,14 @@ class MiniAppSurfaceView(
 
     fun destroy() {
         wanted = false
+        keepHost = false
         visibility = GONE
+        isClickable = false
+        isEnabled = false
         stopHost()
+        // 215: dead SurfaceViews must not accumulate in the parent
+        // (z-order/audit noise, stale rect risk on relayout).
+        (parent as? android.view.ViewGroup)?.removeView(this)
     }
 
     private fun startHost(surface: android.view.Surface) {
@@ -299,8 +363,20 @@ class MiniAppSurfaceView(
         hostW = displayW; hostH = displayH
         val h = MiniAppHost(context, surface, pkg, displayW, displayH, keepAlive) { id, error ->
             MiniAppLog.add("host result id=$id error=$error")
-            if (error != null || id < 0) onStatus(error ?: "App could not open")
-            else { displayId = id; onStatus("") }
+            if (error != null || id <= 0) {
+                // 215: stay non-clickable with the opaque placeholder
+                // (error text inside the rect), never transparent-dead.
+                if (id >= 0) displayId = id
+                isClickable = false
+                placeholderText = error ?: "App could not open"
+                invalidate()
+                onStatus(error ?: "App could not open")
+            } else {
+                displayId = id
+                isClickable = wanted
+                invalidate()
+                onStatus("")
+            }
         }
         host = h
         h.start()
