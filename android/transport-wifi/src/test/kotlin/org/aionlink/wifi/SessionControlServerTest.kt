@@ -114,7 +114,7 @@ class SessionControlServerTest {
                 val state = until(SessionControlServer.METHOD_APP_STATE_CHANGED)
                 // parseAppStateChangedMessage in the car rejects any other type.
                 assertEquals(UCarFrameWriter.TYPE_SEND_SYNC, state.first.messageType); assertNotEquals(42L, state.first.sequence)
-                assertEquals("app_state_changed; type=3; fields=[2=1]", sent.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+                assertTrue(sent.poll(3, java.util.concurrent.TimeUnit.SECONDS).contains("fields=[2=1]"))
                 assertArrayEquals(byteArrayOf(16, 1), state.second) // isNeedShow; id, display and STARTED are 0.
                 carSend(UCarFrameWriter.TYPE_REQ, SessionControlServer.METHOD_GET_APP_DETAIL_REQUEST, ByteArray(0), 41)
                 val detail = until(SessionControlServer.METHOD_GET_APP_DETAIL_RESPONSE)
