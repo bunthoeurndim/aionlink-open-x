@@ -1,5 +1,14 @@
 # Changes
 
+## 0.42.0.217-research — 2026-12-29
+
+Preview fix: 215 mini-app GONE hide destroyed the surface,
+Maps host/display churned (510->521) with code -12 launch
+refusals. Hide/close now INVISIBLE + 1x1 off-screen parking
+only, host kept alive. Non-clickable gating, opaque
+placeholder, z-order and RESUMED-first overlay handshake
+unchanged. Phone/car proof pending.
+
 ## 0.42.0.216-research — 2026-12-29
 
 Steering-wheel keys via ICCOA CONTROL method 12

@@ -145,7 +145,9 @@ class StageOverlay(
         // and keep parking only (see PATCH.md fallback).
         val wasVisible = isVisible
         lastPlacement = null
-        view.visibility = View.GONE
+        // 217: NO GONE (215 destroyed surface, host churn/code -12
+        // in Preview). INVISIBLE + parking below keeps host alive.
+        view.visibility = View.INVISIBLE
         // Build 93: alpha alone left the surface on top eating touches
         // and showing black; park it fully off-screen instead.
         view.alpha = 0f

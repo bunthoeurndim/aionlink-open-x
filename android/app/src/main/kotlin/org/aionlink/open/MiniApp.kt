@@ -318,7 +318,7 @@ class MiniAppSurfaceView(
         isClickable = isReady
         isEnabled = true
         invalidate()
-        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = GONE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
+        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = INVISIBLE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
         holder.surface?.takeIf { it.isValid }?.let {
             // 213: cap mini-app rendering at car rate (Maps rendered
             // 40fps+ into a 30fps encoder: GPU/CPU/battery waste).
@@ -329,13 +329,14 @@ class MiniAppSurfaceView(
     }
 
     /** Hide but keep the app alive for instant return (build 90).
-     *  215: GONE + parking (see StageOverlay.hideKeepAlive for the
-     *  SurfaceView-layer reason and the fallback if GONE breaks
-     *  keep-alive on device). */
+     *  217: parking only, NO GONE. 215 GONE destroyed the surface,
+     *  host/display churned (510->521, code -12) and Preview broke.
+     *  INVISIBLE + 1x1 off-screen + non-clickable keeps host alive;
+     *  overlay gating/placeholder/handshake unchanged. */
     fun close() {
         wanted = false
         keepHost = true
-        visibility = GONE
+        visibility = INVISIBLE
         alpha = 0f
         translationX = -20000f
         layoutParams = android.widget.FrameLayout.LayoutParams(1, 1).apply {

@@ -52,6 +52,7 @@ do not leave an outdated "not verified" in a published note.>
 |---|---|---|---|
 | 214 | TBD after main merge build | v0.42.0.214-research | 0.42.0.214-research |
 | 216 | TBD after main push build | v0.42.0.216-research | 0.42.0.216-research |
+| 217 | TBD after main push build | v0.42.0.217-research | 0.42.0.217-research |
 | 215 | TBD after main push build | v0.42.0.215-research | 0.42.0.215-research |
 
 106 and 107 were published 2026-12-20/21 (verified on the
