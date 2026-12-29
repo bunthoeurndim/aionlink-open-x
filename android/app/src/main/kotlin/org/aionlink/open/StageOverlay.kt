@@ -93,30 +93,51 @@ class StageOverlay(
      */
     fun show(x: Double, y: Double, w: Double, h: Double, scale: Double, stageX: Double, stageY: Double) {
         val placement = Placement(x, y, w, h, scale, stageX, stageY)
-        val wasVisible = isVisible
-        if (wasVisible && lastPlacement?.sameAs(placement) == true) return
         val density = view.resources.displayMetrics.density
         val s = scale.toFloat().takeIf { it > 0f && it.isFinite() } ?: 1f
         val (mLeft, mTop) = stageOverlayMargins(x, y, scale, stageX, stageY, density)
         val layoutScale = if (fitted) s else 1f
-        view.layoutParams = FrameLayout.LayoutParams(
-            (w * layoutScale * density).toInt().coerceAtLeast(1),
-            (h * layoutScale * density).toInt().coerceAtLeast(1),
-        ).apply {
+        val wantW = (w * layoutScale * density).toInt().coerceAtLeast(1)
+        val wantH = (h * layoutScale * density).toInt().coerceAtLeast(1)
+        val wantScale = if (fitted) 1f else s
+        // 218: idempotent ONLY if the actual view still matches the
+        // shown state. 217 trusted lastPlacement alone: a view hidden
+        // outside this overlay (MiniApp close()/blocked path:
+        // INVISIBLE/GONE, alpha 0, 1x1 parked at -20000) kept its
+        // placement, so a same-rect re-show early-returned and never
+        // restored visibility/alpha/rect -- host alive (display id,
+        // touch inject ok) but surface destroyed/invisible, Preview
+        // mini-app never appeared. Validate reality, not bookkeeping.
+        val lp = view.layoutParams as? FrameLayout.LayoutParams
+        val alreadyShown = isVisible && lastPlacement?.sameAs(placement) == true &&
+            view.visibility == View.VISIBLE && view.alpha == 1f &&
+            view.translationX == 0f && view.translationY == 0f &&
+            view.scaleX == wantScale && view.scaleY == wantScale &&
+            view.isEnabled && (!clickableOnShow || view.isClickable) &&
+            lp != null && lp.width == wantW && lp.height == wantH &&
+            lp.leftMargin == mLeft && lp.topMargin == mTop
+        if (alreadyShown) return
+        val wasShown = isVisible && view.visibility == View.VISIBLE
+        view.layoutParams = FrameLayout.LayoutParams(wantW, wantH).apply {
             leftMargin = mLeft
             topMargin = mTop
         }
         view.pivotX = 0f
         view.pivotY = 0f
-        view.scaleX = if (fitted) 1f else s
-        view.scaleY = if (fitted) 1f else s
+        view.scaleX = wantScale
+        view.scaleY = wantScale
         lastPlacement = placement
+        // 218: force the full shown state, every non-idempotent show.
+        // clickableOnShow=false (mini surfaces) still leaves clickable
+        // to the view: MiniAppSurfaceView.open() arms it only when
+        // its host display is ready (215 gating unchanged).
         view.alpha = 1f
         view.translationX = 0f
+        view.translationY = 0f
         if (clickableOnShow) view.isClickable = true
         view.isEnabled = true
         view.visibility = View.VISIBLE
-        if (!wasVisible) onShow()
+        if (!wasShown) onShow()
     }
 
     fun hide() {

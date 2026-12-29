@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.218-research — 2026-12-29
+
+Preview mini-app not launching: host display alive (id 537,
+error null, touch inject ok) but surface destroyed/invisible —
+the hide state (INVISIBLE/GONE, alpha 0, 1x1 parked off-screen)
+was not restored on re-open. StageOverlay.show() now validates
+the actual view (visibility/alpha/translation/scale/rect)
+before its same-placement early return, and
+MiniAppSurfaceView.open() force-restores VISIBLE, alpha 1 and
+the last shown rect itself. Hide now also close()s the view
+(wanted=false) in Preview and car, so clickable arms only when
+the host result makes it ready again — no stale-ready. Parking,
+touch gating, placeholder, z-order and the RESUMED-first
+overlay handshake unchanged. Open/close/surface/host-result
+now log visibility/alpha/rect. Static patch, phone/car proof
+pending; not hardware-verified yet.
+
 ## 0.42.0.217-research — 2026-12-29
 
 Preview fix: 215 mini-app GONE hide destroyed the surface,

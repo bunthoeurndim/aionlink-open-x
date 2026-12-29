@@ -265,12 +265,15 @@ class AppsPreviewActivity : ComponentActivity() {
                         }
                     }
                     val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true, clickableOnShow = false) } // 215
-                    miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
+                    // 218: hide = overlay parking AND view.close()
+                    // (wanted=false), so a hidden mini is never
+                    // stale-ready/clickable on return.
+                    miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                     overlay.show(x, y, w, h, scale, stageX, stageY)
                     view.open(pkg, w.toInt(), h.toInt())
                 }
             },
-            onHideMiniApp = { runOnUiThread { miniOverlays.values.forEach { it.hideKeepAlive() } } },
+            onHideMiniApp = { runOnUiThread { miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> runOnUiThread { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
@@ -545,6 +548,8 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         miniAppPkg = pkg
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // 218: force shown state on the legacy fullscreen surface too.
+        miniAppSurface?.alpha = 1f
         miniAppSurface?.visibility = View.VISIBLE
         miniAppBack?.visibility = View.VISIBLE
         return true

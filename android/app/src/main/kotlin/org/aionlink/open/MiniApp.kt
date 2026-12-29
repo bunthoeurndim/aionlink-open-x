@@ -202,7 +202,28 @@ class MiniAppSurfaceView(
     val isReady: Boolean get() = miniSurfaceReady(displayId, wanted)
     val auditState: String
         get() = "mini pkg=$pkg wanted=$wanted display=$displayId ready=$isReady " +
-            "host=${host != null} keepHost=$keepHost vis=$visibility clickable=$isClickable alpha=$alpha"
+            "host=${host != null} keepHost=$keepHost " +
+            "vis=${when (visibility) { VISIBLE -> \"VISIBLE\"; INVISIBLE -> \"INVISIBLE\"; else -> \"GONE\" }} clickable=$isClickable " +
+            "enabled=$isEnabled alpha=$alpha rect=$left,$top ${width}x$height " +
+            "layout=${layoutParams?.width}x${layoutParams?.height}" +
+            "@${(layoutParams as? android.widget.FrameLayout.LayoutParams)?.leftMargin}," +
+            "${(layoutParams as? android.widget.FrameLayout.LayoutParams)?.topMargin} " +
+            "trans=$translationX,$translationY surfaceValid=${holder.surface?.isValid}"
+    /** 218: last non-parked layout, so open() can restore the exact
+     *  rect itself instead of trusting that StageOverlay.show() ran
+     *  (and did not early-return) before it. */
+    private var lastShownLayout: android.widget.FrameLayout.LayoutParams? = null
+    private fun isParked(lp: android.view.ViewGroup.LayoutParams?): Boolean {
+        val f = lp as? android.widget.FrameLayout.LayoutParams ?: return lp == null
+        return f.width <= 1 || f.height <= 1 || f.leftMargin <= -10000 || f.topMargin <= -10000
+    }
+    private fun captureShownLayout() {
+        val lp = layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        if (!isParked(lp)) lastShownLayout =
+            android.widget.FrameLayout.LayoutParams(lp.width, lp.height).apply {
+                leftMargin = lp.leftMargin; topMargin = lp.topMargin
+            }
+    }
     private var aaBuffer: MutableList<android.view.MotionEvent>? = null
     private var aaDownX = 0f; private var aaDownY = 0f
 
@@ -214,6 +235,7 @@ class MiniAppSurfaceView(
         setBackgroundColor(0xFF101418.toInt())
         holder.addCallback(object : android.view.SurfaceHolder.Callback {
             override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                MiniAppLog.add("surface created $auditState")
                 // 215: after a GONE hide the surface is recreated; an
                 // existing host must re-show on it, not be skipped.
                 if (wanted) {
@@ -227,7 +249,7 @@ class MiniAppSurfaceView(
                 // must not kill the host/display; destroy() clears
                 // keepHost first, so a real teardown still stops it.
                 if (!keepHost) stopHost()
-                else MiniAppLog.add("surface destroyed, host kept for return pkg=$pkg display=$displayId")
+                else MiniAppLog.add("surface destroyed, host kept for return $auditState")
             }
         })
         setOnTouchListener { view, event ->
@@ -301,7 +323,7 @@ class MiniAppSurfaceView(
 
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
-        MiniAppLog.add("open $pkg ${w}x$h host=${host != null} display=$displayId")
+        MiniAppLog.add("open $pkg ${w}x$h before: $auditState")
         // Build 103: size change must recreate display (crush/black box).
         if (host != null && (pkg != this.pkg || w != hostW || h != hostH)) stopHost()
         this.pkg = pkg
@@ -310,15 +332,39 @@ class MiniAppSurfaceView(
         wanted = true
         keepHost = true
         placeholderText = "Opening app…"
+        // 218: force-restore the shown state HERE, not only in
+        // StageOverlay.show(). 217 open() set VISIBLE/alpha but left
+        // a parked 1x1 @-20000 layoutParams in place whenever show()
+        // had early-returned (same placement) or close() had parked
+        // the view directly -- host/display alive, surface
+        // invisible/destroyed, nothing on screen. Capture the rect
+        // show() just applied; if still parked, restore the last
+        // shown rect (fallback: design size at origin; the next
+        // overlay show() re-validates and corrects it exactly).
+        captureShownLayout()
+        if (isParked(layoutParams)) {
+            layoutParams = lastShownLayout?.let {
+                android.widget.FrameLayout.LayoutParams(it.width, it.height).apply {
+                    leftMargin = it.leftMargin; topMargin = it.topMargin
+                }
+            } ?: android.widget.FrameLayout.LayoutParams(displayW, displayH)
+        }
         visibility = VISIBLE
         alpha = 1f
         translationX = 0f
-        // 215: clickable only once ready (host result re-arms it);
-        // a re-open of an already-ready host stays clickable.
+        translationY = 0f
+        // 215/218: clickable only once ready (host result re-arms
+        // it). A re-open after close() is NOT ready (wanted was
+        // false) until the reshow result returns -- no stale-ready.
         isClickable = isReady
         isEnabled = true
         invalidate()
-        MiniApp.blockedReason(context)?.let { MiniAppLog.add("blocked: $it"); visibility = INVISIBLE; alpha = 0f; isClickable = false; wanted = false; onStatus(it); return }
+        MiniAppLog.add("open $pkg restored: $auditState")
+        MiniApp.blockedReason(context)?.let {
+            wanted = false
+            visibility = INVISIBLE; alpha = 0f; isClickable = false; isEnabled = false
+            MiniAppLog.add("blocked: $it state: $auditState"); onStatus(it); return
+        }
         holder.surface?.takeIf { it.isValid }?.let {
             // 213: cap mini-app rendering at car rate (Maps rendered
             // 40fps+ into a 30fps encoder: GPU/CPU/battery waste).
@@ -334,24 +380,33 @@ class MiniAppSurfaceView(
      *  INVISIBLE + 1x1 off-screen + non-clickable keeps host alive;
      *  overlay gating/placeholder/handshake unchanged. */
     fun close() {
+        // 218: repeated hide sends are a no-op (no log flood).
+        if (!wanted && visibility == INVISIBLE && isParked(layoutParams)) return
+        // 218: remember the real rect before parking so open() can
+        // restore it exactly; log the parked state for diagnostics.
+        captureShownLayout()
         wanted = false
         keepHost = true
         visibility = INVISIBLE
         alpha = 0f
         translationX = -20000f
+        translationY = 0f
         layoutParams = android.widget.FrameLayout.LayoutParams(1, 1).apply {
             leftMargin = -20000; topMargin = -20000
         }
         isClickable = false
         isEnabled = false
+        MiniAppLog.add("close parked: $auditState")
     }
 
     fun destroy() {
         wanted = false
         keepHost = false
         visibility = GONE
+        alpha = 0f
         isClickable = false
         isEnabled = false
+        MiniAppLog.add("destroy: $auditState")
         stopHost()
         // 215: dead SurfaceViews must not accumulate in the parent
         // (z-order/audit noise, stale rect risk on relayout).
@@ -363,7 +418,7 @@ class MiniAppSurfaceView(
         onStatus("Opening app…")
         hostW = displayW; hostH = displayH
         val h = MiniAppHost(context, surface, pkg, displayW, displayH, keepAlive) { id, error ->
-            MiniAppLog.add("host result id=$id error=$error")
+            MiniAppLog.add("host result id=$id error=$error state: $auditState")
             if (error != null || id <= 0) {
                 // 215: stay non-clickable with the opaque placeholder
                 // (error text inside the rect), never transparent-dead.
@@ -374,8 +429,11 @@ class MiniAppSurfaceView(
                 onStatus(error ?: "App could not open")
             } else {
                 displayId = id
-                isClickable = wanted
+                // 218: clickable only when actually ready (wanted and
+                // a real host display), never on wanted alone.
+                isClickable = isReady
                 invalidate()
+                MiniAppLog.add("host ready: $auditState")
                 onStatus("")
             }
         }

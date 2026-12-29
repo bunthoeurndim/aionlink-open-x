@@ -567,14 +567,16 @@ class CarDashboardView(
                     }
                 }
                 val overlay = miniOverlays.getOrPut(pkg) { StageOverlay(view, fitted = true, clickableOnShow = false) } // 215
-                miniOverlays.forEach { (p, o) -> if (p != pkg) o.hideKeepAlive() }
+                // 218: hide = overlay parking AND view.close()
+                // (wanted=false); no stale-ready/clickable on return.
+                miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
                 // 215: no bringToFront — pills stay above the mini surface.
                 view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
-        onHideMiniApp = { main.post { miniOverlays.values.forEach { it.hideKeepAlive() } } },
+        onHideMiniApp = { main.post { miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> main.post { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215: destroy() also removeView
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
