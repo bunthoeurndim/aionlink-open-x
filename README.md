@@ -106,8 +106,12 @@ owner report. The detail with hashes and dates is in
 | Own panel with the screen off | 🟡 Implemented | Encoding measured 10 min on the phone |
 | Wired USB/AOA connection | 🧪 Experimental | No authentication with the AION |
 | Dashboard Night Map + Google Maps home | 🟡 In car testing | Builds 88–99; strip below map, rail touch fixed build 99 |
-| Mini-apps (Maps/ReVanced/picked apps) | 🟡 In car testing | Needs Shizuku; picker, logos, pin/drag, close, locked-phone keep-awake (build 99) |
-| Shizuku sound to car | 🟡 Fix in build 100 | Start bug fixed build 100; car test pending |
+| Mini-apps (Maps/ReVanced/picked apps) | ✅ Works | Own embedded shell (no Shizuku needed); screen-off touch + dynamic touch mapping owner-tested build 213, merged to main build 214 |
+| Android Auto home theme | ✅ Works | Split map/media, tap-to-focus, full-map; owner-tested build 213, merged build 214 |
+| Own shell survival | ✅ Works | Native starter daemonizes before JVM (212); owner drive shell alive ~6.8h, Wi-Fi disconnected, restarts=0 |
+| Bank mode / ABA | ✅ Works | Bank ON = wireless debugging OFF, shell intent persisted; only explicit Resume restarts shell on real Wi-Fi |
+| Performance monitor | ✅ Works | Graphical expandable card (bars/sparklines), thermal ladder, mini-app 30fps cap (213/214) |
+| Shizuku sound to car | 🟡 Legacy fallback | Own shell is primary; Maps guidance voice to car in 213, cellular call voice not capturable |
 
 No compatibility with other vehicles or phones is claimed. Published versions
 are research builds (`-research`).

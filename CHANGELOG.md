@@ -1,5 +1,48 @@
 # Changes
 
+## 0.42.0.214-research — 2026-12-29
+
+Merge to main: Android Auto theme branch (Builds 179-213)
+merged as Build 214, owner-tested on phone/car in 213
+("seem everything is fine", 2026-12-29). Same code as 213
+plus version bump and performance label; no reinstall
+needed if already on 213, install 214 to be on main.
+
+What landed since main Build 178:
+
+- Android Auto home theme (179-186, 208): split map/media,
+  tap-to-focus animated panels, full-map/split, prototype
+  rail with labels, Google Maps contained in map panel,
+  OSM panel geometry, media card blurred-art background,
+  symmetric controls, emulator screenshot tests in CI.
+- Own shell hardening (187-207): pin/loopback routes tried
+  and removed after they killed the binder; plain launch,
+  binder broadcast + provider direct-pull, one truth for
+  shell state, persisted Bank intent (Bank ON = wireless
+  OFF for ABA, only explicit Resume turns wireless back
+  ON), shell dashboard Start/Resume/Bank Stop with visible
+  progress, fresh ADB rediscovery, cancellable Resume,
+  reactive state + Stop + 90s deadline.
+- Shell survival + performance (209-212): continuous hold,
+  auto-restart cap/backoff, performance monitor
+  GREEN/YELLOW/RED with history, then native starter
+  daemonizing before the JVM (212) — owner drive proved
+  shell alive 24649s (~6.8h), restarts=0, Wi-Fi
+  disconnected.
+- Touch, voice, performance (213): screen-off touch with
+  phone panel staying OFF, dynamic car-frame to display
+  touch mapping for any screen size, ordered mini-app
+  touch queue, Maps navigation-guidance voice to car,
+  VoIP call voice attempted with fallback (cellular
+  telephony downlink is not capturable, not claimed),
+  mini-app 30fps cap, encoder static repeat, thermal
+  ladder from LIGHT, graphical expandable performance
+  card (bars + sparklines).
+
+Verification: owner tested 213 on phone/car and approved
+merge. 214 itself is a version bump on that code; main CI
+build + release verification still required after merge.
+
 ## 0.42.0.213-research — 2026-12-29
 
 Screen-off touch, dynamic touch mapping, Maps voice, performance
