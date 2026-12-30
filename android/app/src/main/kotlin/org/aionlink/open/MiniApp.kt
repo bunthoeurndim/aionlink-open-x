@@ -355,6 +355,11 @@ class MiniAppSurfaceView(
     /** 220: raise without touching SurfaceView z-order (see open).
      *  Internal so the emulator test exercises the exact ready path. */
     internal fun raiseAboveDashboard() {
+        // 220fix: opaque placeholder background must not cover the
+        // live surface once ready (emulator pixel was exactly the
+        // 0xFF101418 background). Transparent when raised/ready;
+        // open() restores the dark placeholder while loading.
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         elevation = 4f
         bringToFront()
         invalidate()
@@ -375,6 +380,7 @@ class MiniAppSurfaceView(
         wanted = true
         keepHost = true
         placeholderText = "Opening app…"
+        setBackgroundColor(0xFF101418.toInt())
         // 218: force-restore the shown state HERE, not only in
         // StageOverlay.show(). 217 open() set VISIBLE/alpha but left
         // a parked 1x1 @-20000 layoutParams in place whenever show()

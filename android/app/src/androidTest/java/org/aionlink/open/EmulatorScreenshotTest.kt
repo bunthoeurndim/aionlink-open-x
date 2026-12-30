@@ -125,10 +125,12 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.dumpCommand().contains("aionlink-shell.exit"))
         android.util.Log.i("AionLink209", "flow stop thermal ok " + ShellService.thermalDetail(ctx201))
         // 211 detach command (stream closes, daemon survives) + perf + blocker truth
-        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("detach211-stream-closed"))
-        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("daemonize"))
+        // 220fix: 211 detach strings removed in 212 native starter;
+        // plain overload is the fallback, starter cmd is primary.
+        assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
+        assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (211)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (220)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -224,13 +226,21 @@ class EmulatorScreenshotTest {
             override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
             override fun stop() {}
             override fun lastError() = ""
+            @Volatile var drawing = false
             override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean): String {
-                if (s != null && s.isValid) try {
-                    val c = s.lockCanvas(null); c.drawColor(0xFFFF00FF.toInt()); s.unlockCanvasAndPost(c)
-                } catch (_: Exception) {}
+                // 220fix: a real virtual display produces frames
+                // continuously; one frame is lost on surface
+                // resize/raise relayout (pixel was placeholder bg).
+                // Redraw magenta until released, like Maps would.
+                if (s != null && !drawing) { drawing = true
+                    Thread { while (drawing) { try {
+                        if (s.isValid) { val c = s.lockCanvas(null)
+                            c.drawColor(0xFFFF00FF.toInt()); s.unlockCanvasAndPost(c) }
+                    } catch (_: Exception) {}
+                    Thread.sleep(100) } }.start() }
                 return "548"
             }
-            override fun releaseMiniAppDisplay() {}
+            override fun releaseMiniAppDisplay() { drawing = false }
             override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
             override fun prepareBankMode(p: String?) = "ok"
             override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
@@ -258,11 +268,33 @@ class EmulatorScreenshotTest {
                 assertTrue("220 surface survived ready: $log",
                     !log.substringAfterLast("host ready raised").contains("surface destroyed"))
                 scenario.onActivity { assertTrue("220 visible+ready", mini.visibility == android.view.View.VISIBLE && mini.isReady) }
-                val bmp = instr.uiAutomation.takeScreenshot()
-                val px = bmp.getPixel(400, 400)
-                assertTrue("220 non-black magenta pixel=" + Integer.toHexString(px),
-                    android.graphics.Color.red(px) > 180 && android.graphics.Color.blue(px) > 180 &&
-                    android.graphics.Color.green(px) < 90)
+                // 220fix: poll screenshots and scan the mini rect
+                // (actual screen location, not assumed 400,400);
+                // require a solid magenta area, not one pixel.
+                var magenta = 0; var centre = 0
+                val loc = IntArray(2)
+                scenario.onActivity { mini.getLocationOnScreen(loc) }
+                for (i in 1..20) {
+                    val bmp = instr.uiAutomation.takeScreenshot()
+                    magenta = 0
+                    var y = loc[1] + 50
+                    while (y < loc[1] + 550 && y < bmp.height) {
+                        var x = loc[0] + 50
+                        while (x < loc[0] + 550 && x < bmp.width) {
+                            val px = bmp.getPixel(x, y)
+                            if (android.graphics.Color.red(px) > 180 &&
+                                android.graphics.Color.blue(px) > 180 &&
+                                android.graphics.Color.green(px) < 90) magenta++
+                            x += 10 }
+                        y += 10 }
+                    centre = bmp.getPixel(
+                        (loc[0] + 300).coerceIn(0, bmp.width - 1),
+                        (loc[1] + 300).coerceIn(0, bmp.height - 1))
+                    if (magenta > 500) break
+                    Thread.sleep(500) }
+                assertTrue("220 non-black magenta area=$magenta centre=" +
+                    Integer.toHexString(centre) + " loc=" + loc[0] + "," + loc[1],
+                    magenta > 500)
                 shotFast("preview-mini220")
                 // close/reopen cycle (car view uses same view class)
                 scenario.onActivity { mini.close() }; Thread.sleep(600)
