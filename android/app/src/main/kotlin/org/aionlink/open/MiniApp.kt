@@ -352,6 +352,15 @@ class MiniAppSurfaceView(
         canvas.drawText(placeholderText, width / 2f, height / 2f, paint)
     }
 
+    /** 220: raise without touching SurfaceView z-order (see open).
+     *  Internal so the emulator test exercises the exact ready path. */
+    internal fun raiseAboveDashboard() {
+        elevation = 4f
+        bringToFront()
+        invalidate()
+        (parent as? android.view.ViewGroup)?.invalidate()
+    }
+
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
         MiniAppLog.add("open $pkg ${w}x$h before: $auditState")
@@ -393,12 +402,11 @@ class MiniAppSurfaceView(
         isClickable = isReady
         isEnabled = true
         invalidate()
-        // 219: re-raise above the WebView on every open (media
-        // overlay + elevation; pills at elevation 12 stay on top).
-        setZOrderMediaOverlay(true)
-        elevation = 4f
-        bringToFront()
-        (parent as? android.view.ViewGroup)?.invalidate()
+        // 220: NEVER setZOrderMediaOverlay after init: changing
+        // SurfaceView z-order after surface creation destroys the
+        // surface (219 log: host ready raised, then surface
+        // destroyed wanted=true vis=0, black). Init-only.
+        raiseAboveDashboard()
         MiniAppLog.add("open $pkg restored: $auditState")
         MiniApp.blockedReason(context)?.let {
             wanted = false
@@ -477,11 +485,7 @@ class MiniAppSurfaceView(
                 // 218: clickable only when actually ready (wanted and
                 // a real host display), never on wanted alone.
                 isClickable = isReady
-                setZOrderMediaOverlay(true)
-                elevation = 4f
-                bringToFront()
-                invalidate()
-                (parent as? android.view.ViewGroup)?.invalidate()
+                raiseAboveDashboard()
                 MiniAppLog.add("host ready raised: $auditState")
                 onStatus("")
             }

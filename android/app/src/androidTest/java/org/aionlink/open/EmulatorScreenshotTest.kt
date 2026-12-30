@@ -213,6 +213,67 @@ class EmulatorScreenshotTest {
             BankMode.setBankIntent(ctx, false)
         }
     }
+
+    // 220: Preview mini-app surface must survive host-ready raise and
+    // composite non-black. Fake shell draws magenta into the surface
+    // (emulator has no Maps/shell virtual display); real
+    // MiniAppSurfaceView.open -> host result -> raiseAboveDashboard.
+    @Test fun previewMiniSurface220() {
+        val ctx = instr.targetContext
+        val fake = object : IShizukuAudioService.Stub() {
+            override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
+            override fun stop() {}
+            override fun lastError() = ""
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean): String {
+                if (s != null && s.isValid) try {
+                    val c = s.lockCanvas(null); c.drawColor(0xFFFF00FF.toInt()); s.unlockCanvasAndPost(c)
+                } catch (_: Exception) {}
+                return "548"
+            }
+            override fun releaseMiniAppDisplay() {}
+            override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
+            override fun prepareBankMode(p: String?) = "ok"
+            override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
+            override fun execShell(cmd: String?) = "exec:$cmd"
+        }
+        val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
+        ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
+        try {
+            ActivityScenario.launch<Activity>(Intent(ctx, AppsPreviewActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
+                lateinit var mini: MiniAppSurfaceView
+                scenario.onActivity { act ->
+                    mini = MiniAppSurfaceView(act, keepAlive = false)
+                    val decor = act.window.decorView as android.view.ViewGroup
+                    decor.addView(mini, android.widget.FrameLayout.LayoutParams(600, 600).apply {
+                        leftMargin = 100; topMargin = 100 })
+                    mini.open(ctx.packageName, 600, 600)
+                }
+                var ready = false
+                for (i in 1..40) { Thread.sleep(250)
+                    if (MiniAppLog.snapshot().contains("host ready raised")) { ready = true; break } }
+                assertTrue("220 host ready: " + MiniAppLog.snapshot(), ready)
+                Thread.sleep(1500) // 219 destroyed the surface right here
+                val log = MiniAppLog.snapshot()
+                assertTrue("220 surface survived ready: $log",
+                    !log.substringAfterLast("host ready raised").contains("surface destroyed"))
+                scenario.onActivity { assertTrue("220 visible+ready", mini.visibility == android.view.View.VISIBLE && mini.isReady) }
+                val bmp = instr.uiAutomation.takeScreenshot()
+                val px = bmp.getPixel(400, 400)
+                assertTrue("220 non-black magenta pixel=" + Integer.toHexString(px),
+                    android.graphics.Color.red(px) > 180 && android.graphics.Color.blue(px) > 180 &&
+                    android.graphics.Color.green(px) < 90)
+                shotFast("preview-mini220")
+                // close/reopen cycle (car view uses same view class)
+                scenario.onActivity { mini.close() }; Thread.sleep(600)
+                scenario.onActivity { mini.open(ctx.packageName, 600, 600) }
+                Thread.sleep(1500)
+                assertTrue("220 reopen ready: " + MiniAppLog.snapshot(), mini.isReady)
+            }
+        } finally {
+            ShellService.service = prevService; ShellService.currentBinder = prevBinder
+        }
+    }
     @Test fun mainMenus() = captureBoth(MainActivity::class.java, "main")
     @Test fun previewDashboardMedia() = captureBoth(AppsPreviewActivity::class.java, "preview")
 

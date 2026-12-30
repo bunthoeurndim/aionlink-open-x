@@ -1,5 +1,27 @@
 # Changes
 
+## 0.42.0.220-research — 2026-12-30
+
+Preview mini-app still black on 219: diagnostics show host
+ready raised (zIndex 12/13, elevation 4, mediaOverlay, ready,
+surfaceValid) immediately followed by surface destroyed with
+wanted=true, vis=0. Root cause: 219 re-called
+setZOrderMediaOverlay(true) in open() and on host-ready;
+changing SurfaceView z-order after surface creation destroys
+the surface. It is now set once in init (before attach) only;
+open/host-ready raise via elevation + bringToFront
+(raiseAboveDashboard), pills stay above at elevation 12 in
+Preview and car (same MiniAppSurfaceView). New emulator test
+previewMiniSurface220 (existing EmulatorScreenshotTest class,
+run by emulator-screenshots workflow on android/** pushes):
+fake shell service draws magenta into the real surface in
+AppsPreviewActivity, asserts host ready, no surface destroyed
+after ready, visible+ready, magenta non-black screenshot pixel,
+close/reopen ready. Emulator cannot prove shell trusted
+virtual display/Maps frame production (no shell/Maps there);
+it proves surface lifecycle + compositing. Static patch,
+emulator/phone/car proof pending; not hardware-verified yet.
+
 ## 0.42.0.219-research — 2026-12-30
 
 Preview mini-app black rect (218 owner test: vis=0 VISIBLE,
