@@ -112,6 +112,25 @@ class DashboardBridge(
         @Volatile var aaMapTapListener: (() -> Unit)? = null
         @Volatile var aaFullMap: Boolean = false
         @Volatile var aaMapButtonListener: ((String, Boolean, Double, Double, Double, Double, Double, Double, Double) -> Unit)? = null
+        /** 221: native chrome (root bg, Back/Home/status pills, loading)
+         *  follows the dashboard's effective theme. Hosts register here;
+         *  reportDisplayMode notifies. A set, not one slot: Preview and
+         *  car can both be alive. */
+        val displayThemeListeners: MutableSet<(Boolean) -> Unit> =
+            java.util.Collections.synchronizedSet(mutableSetOf())
+        /** Phone night mode. applicationContext config tracks the system;
+         *  a car Presentation context's uiMode need not. */
+        fun systemDark(context: Context): Boolean =
+            (context.applicationContext.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        /** Effective light from native prefs (153) + phone system. */
+        fun effectiveLight(context: Context): Boolean {
+            val mode = context.applicationContext
+                .getSharedPreferences("dashboard", Context.MODE_PRIVATE)
+                .getString("displayMode", "") ?: ""
+            return mode == "light" || (mode == "system" && !systemDark(context))
+        }
     }
 
     private val appContext = context.applicationContext
@@ -417,6 +436,11 @@ class DashboardBridge(
         appContext.getSharedPreferences("dashboard", android.content.Context.MODE_PRIVATE)
             .edit().putString("displayMode", ok).apply()
     }
+
+    /** 221: System display mode follows the phone, not the WebView's
+     *  prefers-color-scheme (unreliable on the car Presentation). */
+    @JavascriptInterface
+    fun getSystemDark(): Boolean = systemDark(appContext)
 
     @JavascriptInterface
     fun appInstalled(pkg: String): Boolean =
@@ -965,6 +989,10 @@ class DashboardBridge(
     @JavascriptInterface
     fun reportDisplayMode(mode: String) {
         displayModeDiagnostics = mode.take(40)
+        // 221: "light (effective light)" -> restyle native chrome live.
+        val light = mode.contains("effective light")
+        synchronized(displayThemeListeners) { displayThemeListeners.toList() }
+            .forEach { runCatching { it(light) } }
     }
     @JavascriptInterface
     fun reportAaFocus(mode: String) { aaMediaFocused = mode == "media"; aaFullMap = mode == "full" }

@@ -66,6 +66,8 @@ class AppsPreviewActivity : ComponentActivity() {
     /** Build 87: Maps mini-app embedded in the stage (replaces GNav). */
     private var miniView: MiniAppSurfaceView? = null
     private var miniOverlay: StageOverlay? = null
+    private var rootView: FrameLayout? = null
+    private var themeListener: ((Boolean) -> Unit)? = null
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
     private val miniOverlays = mutableMapOf<String, StageOverlay>()
 
@@ -162,7 +164,7 @@ class AppsPreviewActivity : ComponentActivity() {
         // Build 52: no native top bar — the WebView fills the whole screen and the
         // dashboard page's own rail ✕ button (visible only in the preview) exits.
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF0B0F14.toInt())
+            setBackgroundColor(if (DashboardBridge.effectiveLight(this@AppsPreviewActivity)) 0xFFF1F1F3.toInt() else 0xFF0B0F14.toInt())
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         // Edge-to-edge (targetSdk 35): without insets the WebView and
@@ -225,7 +227,7 @@ class AppsPreviewActivity : ComponentActivity() {
                         "window.__voiceResult && __voiceResult(${q(text)}, ${q(error)})", null)
                 }
             },
-            onExitPreview = { finish() },
+            onExitPreview = { MiniAppLog.add("preview exitPreview (rail)"); finish() },
             onOpenBrowser = { url ->
                 webView?.let { web -> bridge?.let { b -> AppsWebView.enterBrowserMode(web, b, url) } }
                 homeOverlay?.visibility = View.VISIBLE
@@ -289,20 +291,38 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         webView = web
         DashboardBridge.aaMapTapListener = { runOnUiThread { web.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        var lastAaPillKey = "" // 221 dedupe (see listener)
         DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
             runOnUiThread {
                 val btn = aaMapButton ?: return@runOnUiThread
+                // 221: the page re-reports this pill on every media
+                // render (~1x/s). Mutating layoutParams/padding and
+                // bringToFront() on every report requestLayout()ed
+                // the root -- parent of the live mini SurfaceView --
+                // once a second (573 zIndex 12<->11 fight, surface
+                // destroyed vis=0 after ready). Apply only on a real
+                // change; bring to front only on hidden->visible
+                // (mini no longer bringToFronts above the pill, 221).
+                val density = resources.displayMetrics.density
+                val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                val wantLeft = mLeft.coerceAtLeast(0); val wantTop = mTop.coerceAtLeast(0)
+                val wantText = (22 * scale).toFloat().coerceAtLeast(11f)
+                val padX = (26 * scale * density).toInt(); val padY = (14 * scale * density).toInt()
+                // Key on reported values, not view getters (textSize
+                // getter is px, setter is sp -- never equal).
+                val key = "$label|$visible|$wantLeft|$wantTop|$wantText|$padX|$padY"
+                if (key == lastAaPillKey) return@runOnUiThread
+                lastAaPillKey = key
+                val wasVisible = btn.visibility == View.VISIBLE
                 btn.text = label
                 btn.visibility = if (visible) View.VISIBLE else View.GONE
                 if (visible) {
-                    val density = resources.displayMetrics.density
-                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
                     btn.layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
-                    btn.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
-                    btn.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
-                    btn.bringToFront()
+                    ).apply { leftMargin = wantLeft; topMargin = wantTop }
+                    btn.textSize = wantText
+                    btn.setPadding(padX, padY, padX, padY)
+                    if (!wasVisible) btn.bringToFront()
                 }
             }
         }
@@ -470,7 +490,13 @@ class AppsPreviewActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
         }.also { root.addView(it) }
+        rootView = root
         setContentView(root)
+        // 221: native chrome follows dashboard effective theme, live.
+        val listener: (Boolean) -> Unit = { light -> runOnUiThread { applyNativeTheme(light) } }
+        themeListener = listener
+        DashboardBridge.displayThemeListeners.add(listener)
+        applyNativeTheme(DashboardBridge.effectiveLight(this))
         // Build 87: no phone status icons over the preview.
         androidx.core.view.WindowCompat.getInsetsController(window, root)
             .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
@@ -575,7 +601,13 @@ class AppsPreviewActivity : ComponentActivity() {
         YouTubeSession.onAppForegrounded()
     }
 
-    override fun onPause() { bridge?.stop(); webView?.onPause(); super.onPause() }
+    // 221: lifecycle in the mini log -- window teardown (finish/
+    // background) destroys the mini surface vis=0 exactly like the
+    // 573 failure; next diagnostics must tell them apart.
+    override fun onPause() {
+        MiniAppLog.add("preview onPause finishing=$isFinishing")
+        bridge?.stop(); webView?.onPause(); super.onPause()
+    }
 
     override fun onStop() {
         // Build 64: minimizing / switching away / screen off stops YouTube
@@ -588,7 +620,40 @@ class AppsPreviewActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** 221: root/WebView bg + Back/Home/status pills + loading follow
+     *  the dashboard effective theme (were hardcoded dark: light mode
+     *  had dark letterbox and dark pills around a light dashboard). */
+    private fun applyNativeTheme(light: Boolean) {
+        val bg = if (light) 0xFFF1F1F3.toInt() else 0xFF0B0F14.toInt()
+        rootView?.setBackgroundColor(bg)
+        webView?.setBackgroundColor(bg)
+        val pillBg = if (light) 0xE6FFFFFF.toInt() else 0xCC17181C.toInt()
+        val pillFg = if (light) 0xFF17191A.toInt() else Color.WHITE
+        listOf(gnavBackButton, homeOverlay, miniAppStatus, miniAppBack).forEach { pill ->
+            pill?.setTextColor(pillFg)
+            (pill?.background as? GradientDrawable)?.setColor(pillBg)
+        }
+        shellLoading?.setBackgroundColor(if (light) 0xF2F1F1F3.toInt() else 0xF20B0F14.toInt())
+        shellLoading?.let { box ->
+            for (i in 0 until box.childCount) (box.getChildAt(i) as? TextView)?.setTextColor(pillFg)
+        }
+        shellBanner?.setBackgroundColor(if (light) 0xFFFFF3D6.toInt() else 0xCC8A5A00.toInt())
+        shellBanner?.setTextColor(if (light) 0xFF6B4A00.toInt() else Color.WHITE)
+    }
+
+    /** 221: phone dark/light toggle while Preview is open (uiMode in
+     *  configChanges, so no recreate/reload): re-resolve System. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        webView?.evaluateJavascript(
+            "window.NightMapTest&&NightMapTest.setDisplayMode(NightMapTest.displayMode())", null)
+        applyNativeTheme(DashboardBridge.effectiveLight(this))
+    }
+
     override fun onDestroy() {
+        MiniAppLog.add("preview onDestroy finishing=$isFinishing")
+        themeListener?.let { DashboardBridge.displayThemeListeners.remove(it) }
+        themeListener = null
         miniAppHost?.close(); miniAppHost = null
         miniViews.values.forEach { it.destroy() }
         miniView?.destroy()

@@ -346,6 +346,68 @@ class EmulatorScreenshotTest {
         }
     }
 
+    // 221: Light in AA (auto) theme must actually be light. Before:
+    // body.aa-theme hardcoded #101112 rail/body/media card, so Light
+    // only restyled sub-screens. Assert computed colours + screenshot
+    // pixels (rail strip + media-card side), then restore dark.
+    @Test fun lightMode221() {
+        val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<Activity>(intent).use { scenario ->
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            var state = ""
+            for (i in 1..20) {
+                device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
+                state = js(scenario, "(function(){if(!window.NightMapTest)return 'loading';" +
+                    "NightMapTest.setHomeTheme('auto');NightMapTest.setDisplayMode('light');" +
+                    "return document.documentElement.getAttribute('data-theme')+'|'+document.body.className+" +
+                    "'|'+NightMapTest.effectiveTheme()})()")
+                if (state.contains("light") && state.contains("aa-theme")) break
+                Thread.sleep(700)
+            }
+            try {
+                assertTrue("state $state", state.contains("aa-theme"))
+                waitLoadingGone(); Thread.sleep(1200)
+                val colors = js(scenario, "(function(){function lum(el){var c=getComputedStyle(el).backgroundColor;" +
+                    "var m=c.match(/\\d+/g);return m?Math.round((+m[0]+ +m[1]+ +m[2])/3):-1}" +
+                    "return 'body='+lum(document.body)+' rail='+lum(document.getElementById('rail'))+" +
+                    "' pill='+lum(document.getElementById('mediaPill'))})()")
+                val nums = Regex("(body|rail|pill)=(\\d+)").findAll(colors)
+                    .associate { it.groupValues[1] to it.groupValues[2].toInt() }
+                assertTrue("computed colours light: $colors",
+                    (nums["body"] ?: 0) > 200 && (nums["rail"] ?: 0) > 200 && (nums["pill"] ?: 0) > 200)
+                // Pixel proof: left rail strip + right media-card band
+                // are mostly light pixels in the real screenshot.
+                val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
+                fun lightFrac(x0: Float, x1: Float): Double {
+                    var light = 0; var total = 0
+                    var y = (bmp.height * 0.30).toInt()
+                    while (y < bmp.height * 0.70) {
+                        var x = (bmp.width * x0).toInt()
+                        while (x < bmp.width * x1) {
+                            val px = bmp.getPixel(x, y)
+                            val lum = (android.graphics.Color.red(px) +
+                                android.graphics.Color.green(px) +
+                                android.graphics.Color.blue(px)) / 3
+                            if (lum > 180) light++
+                            total++; x += 8
+                        }
+                        y += 8
+                    }
+                    return if (total == 0) 0.0 else light.toDouble() / total
+                }
+                val railFrac = lightFrac(0.01f, 0.07f)
+                val pillFrac = lightFrac(0.78f, 0.97f)
+                shotFast("light221-aa")
+                assertTrue("rail pixels light frac=$railFrac", railFrac > 0.5)
+                assertTrue("media card pixels light frac=$pillFrac", pillFrac > 0.4)
+            } finally {
+                js(scenario, "(function(){if(window.NightMapTest){" +
+                    "NightMapTest.setDisplayMode('dark');NightMapTest.setHomeTheme('nightmap')}return 'restored'})()")
+            }
+        }
+    }
+
     private fun shotFast(name: String) {
         val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
         val values = ContentValues().apply {

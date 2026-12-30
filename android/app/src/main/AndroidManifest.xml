@@ -70,7 +70,8 @@
         <activity android:name=".CarDisplayHostActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="org.aionlink.open.cardisplay" android:resizeableActivity="true" android:allowEmbedded="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
-        <activity android:name=".AppsPreviewActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+        <!-- 221: uiMode handled in-activity (System theme re-resolve), no recreate/reload on phone dark toggle. -->
+        <activity android:name=".AppsPreviewActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
         <service android:name=".CarModeService" android:exported="false" android:foregroundServiceType="connectedDevice|location" />
         <service android:name=".AutoConnectService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".AutoConnectBootReceiver" android:exported="false">

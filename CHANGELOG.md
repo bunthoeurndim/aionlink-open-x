@@ -1,5 +1,20 @@
 # Changes
 
+## 0.42.0.221-research — 2026-12-30
+
+220 owner log: car-size Maps 572 ready, touch inject=true, normal
+navigate-away; Preview 573 ready then surface destroyed vis=0.
+Root cause (hypothesis): bringToFront fight mini vs Full-map pill
+(~1x/s pill reports reordering root) + no self-heal. 221: no
+bringToFront in raise, pill reports deduped, bounded surface heal,
+timestamped MiniAppLog + Preview lifecycle logs. Add mini-app:
+loading spinner/skeletons/progress, double-tap guard, error/retry,
+timeouts. Light mode: AA theme light overrides (rail/media/body),
+System via phone uiMode bridge, native Preview/car chrome themed,
+no Preview reload on phone dark toggle. Emulator: preview mini
+pixels, light221-aa, mini-pick loading. Static patch, CI/emulator/
+phone/car proof pending; not hardware-verified yet.
+
 ## 0.42.0.220-research — 2026-12-30
 
 Preview mini-app still black on 219: diagnostics show host

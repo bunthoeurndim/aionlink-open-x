@@ -9,7 +9,7 @@ class Build219Test {
     val mini=kt("MiniApp.kt")
     assertTrue(mini.contains("setZOrderMediaOverlay(true)"))
     assertTrue(mini.contains("elevation = 4f"))
-    assertTrue(mini.contains("bringToFront()"))
+    // 221: no bringToFront fight over live surface (see Build221Test)
     assertTrue(mini.contains("host ready raised"))
     // Pills stay above the mini surface in both hosts.
     assertTrue(kt("AppsPreviewActivity.kt").contains("elevation = 12f"))
@@ -29,7 +29,7 @@ class Build219Test {
     // 218 restore + 215 gating kept.
     assertTrue(mini.contains("visibility = VISIBLE")); assertTrue(mini.contains("isClickable = isReady"))
     val gradle=read("build.gradle.kts")
-    assertTrue(gradle.contains("versionCode = 220"))
-    assertTrue(gradle.contains("0.42.0.220-research"))
+    assertTrue(gradle.contains("versionCode = 221"))
+    assertTrue(gradle.contains("0.42.0.221-research"))
   }
 }

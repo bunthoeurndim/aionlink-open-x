@@ -173,14 +173,16 @@ class CarModeDisplay(
         val pill = object : Presentation(context, target) {
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
+                val light = DashboardBridge.effectiveLight(context)
                 val button = TextView(context).apply {
                     text = "‹ Dashboard"
                     textSize = 20f
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (light) 0xFF17191A.toInt() else Color.WHITE)
                     gravity = Gravity.CENTER
                     setPadding(44, 24, 44, 24)
                     background = GradientDrawable().apply {
-                        cornerRadius = 56f; setColor(0xCC17181C.toInt())
+                        cornerRadius = 56f
+                        setColor(if (light) 0xE6FFFFFF.toInt() else 0xCC17181C.toInt())
                     }
                     isClickable = true
                     setOnClickListener { closeMiniApp() }
@@ -656,6 +658,7 @@ class CarDashboardView(
             visibility = View.GONE
         }
     }
+    private var themeListener: ((Boolean) -> Unit)? = null
     private var lastPlaying = false
     private var lastNotificationsVersion = 0
 
@@ -750,19 +753,31 @@ class CarDashboardView(
     init {
         addView(webView)
         DashboardBridge.aaMapTapListener = { main.post { webView.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
+        var lastAaPillKey = "" // 221 dedupe (see listener)
         DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
             main.post {
+                // 221: same dedupe as Preview -- the page re-reports
+                // this pill ~1x/s; only a real change may mutate
+                // layout / bringToFront (root relayout churn next to
+                // the live mini SurfaceView, 573 surface destroyed).
+                val density = resources.displayMetrics.density
+                val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
+                val wantLeft = mLeft.coerceAtLeast(0); val wantTop = mTop.coerceAtLeast(0)
+                val wantText = (22 * scale).toFloat().coerceAtLeast(11f)
+                val padX = (26 * scale * density).toInt(); val padY = (14 * scale * density).toInt()
+                val key = "$label|$visible|$wantLeft|$wantTop|$wantText|$padX|$padY"
+                if (key == lastAaPillKey) return@post
+                lastAaPillKey = key
+                val wasVisible = aaMapButton.visibility == View.VISIBLE
                 aaMapButton.text = label
                 aaMapButton.visibility = if (visible) View.VISIBLE else View.GONE
                 if (visible) {
-                    val density = resources.displayMetrics.density
-                    val (mLeft, mTop) = stageOverlayMargins(x + w - 220, y + 24, scale, stageX, stageY, density)
                     aaMapButton.layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { leftMargin = mLeft.coerceAtLeast(0); topMargin = mTop.coerceAtLeast(0) }
-                    aaMapButton.textSize = (22 * scale).toFloat().coerceAtLeast(11f)
-                    aaMapButton.setPadding((26 * scale * density).toInt(), (14 * scale * density).toInt(), (26 * scale * density).toInt(), (14 * scale * density).toInt())
-                    aaMapButton.bringToFront()
+                    ).apply { leftMargin = wantLeft; topMargin = wantTop }
+                    aaMapButton.textSize = wantText
+                    aaMapButton.setPadding(padX, padY, padX, padY)
+                    if (!wasVisible) aaMapButton.bringToFront()
                 }
             }
         }
@@ -811,6 +826,11 @@ class CarDashboardView(
         LocalMusicPlayer.onMediaStateChanged = {
             webView.evaluateJavascript("PhoneBridge._push('media')", null)
         }
+        // 221: native chrome follows dashboard effective theme, live.
+        val listener: (Boolean) -> Unit = { light -> main.post { applyNativeTheme(light) } }
+        themeListener = listener
+        DashboardBridge.displayThemeListeners.add(listener)
+        applyNativeTheme(DashboardBridge.effectiveLight(context))
         AppsWebView.loadDashboard(webView)
         bridge.start()
         onAppsNote("Web dashboard opened")
@@ -830,7 +850,39 @@ class CarDashboardView(
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    /** 221: car root/WebView bg + Back/Home pills follow the dashboard
+     *  effective theme (were hardcoded dark around a light dashboard).
+     *  Full-map pill stays AA blue in both. */
+    private fun applyNativeTheme(light: Boolean) {
+        val bg = if (light) 0xFFF1F1F3.toInt() else 0xFF101112.toInt()
+        setBackgroundColor(bg)
+        webView.setBackgroundColor(bg)
+        val pillBg = if (light) 0xE6FFFFFF.toInt() else 0xCC17181C.toInt()
+        val pillFg = if (light) 0xFF17191A.toInt() else Color.WHITE
+        gnavBackButton.setTextColor(pillFg)
+        (gnavBackButton.background as? GradientDrawable)?.setColor(pillBg)
+        (homeOverlay.background as? GradientDrawable)?.setColor(pillBg)
+        for (i in 0 until homeOverlay.childCount) {
+            when (val child = homeOverlay.getChildAt(i)) {
+                is TextView -> child.setTextColor(pillFg)
+                is ImageView -> child.setColorFilter(pillFg)
+            }
+        }
+    }
+
+    /** 221: phone dark/light toggle while the car dashboard is up:
+     *  re-resolve System in the page (its matchMedia may not fire on
+     *  the Presentation) and restyle native chrome. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        webView.evaluateJavascript(
+            "window.NightMapTest&&NightMapTest.setDisplayMode(NightMapTest.displayMode())", null)
+        applyNativeTheme(DashboardBridge.effectiveLight(context))
+    }
+
     fun release() {
+        themeListener?.let { DashboardBridge.displayThemeListeners.remove(it) }
+        themeListener = null
         scope.cancel()
         bridge.stop()
         YouTubeSession.onMediaStateChanged = null

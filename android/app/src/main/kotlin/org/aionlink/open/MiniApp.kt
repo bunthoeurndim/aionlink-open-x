@@ -167,8 +167,13 @@ class MiniAppHost(
  */
 object MiniAppLog {
     private val lines = ArrayDeque<String>()
+    // 221: wall-clock stamp per line. 219/220 logs had no times, so
+    // "destroyed right after ready" vs "destroyed when the owner
+    // exited Preview a minute later" were indistinguishable.
     @Synchronized fun add(line: String) {
-        lines.addLast(line); while (lines.size > 40) lines.removeFirst()
+        val now = java.time.LocalTime.now()
+        val stamp = "%02d:%02d:%02d".format(now.hour, now.minute, now.second)
+        lines.addLast("$stamp $line"); while (lines.size > 40) lines.removeFirst()
     }
     @Synchronized fun snapshot(): String =
         if (lines.isEmpty()) "Mini-apps: none opened" else "Mini-apps:\n" + lines.joinToString("\n")
@@ -232,6 +237,9 @@ class MiniAppSurfaceView(
     // re-open churned displays (544->545->546) and left black.
     private var surfaceGen = 0
     private var boundGen = -1
+    // 221: bounded self-heal for a surface destroyed while wanted+
+    // VISIBLE (see surfaceDestroyed). Reset on every open().
+    private var healCount = 0
     private fun zIndex(): String {
         val p = parent as? android.view.ViewGroup ?: return "noparent"
         return p.indexOfChild(this).toString() + "/" + p.childCount
@@ -279,8 +287,43 @@ class MiniAppSurfaceView(
                 // 215: keep-alive hide (GONE) destroys the surface but
                 // must not kill the host/display; destroy() clears
                 // keepHost first, so a real teardown still stops it.
-                if (!keepHost) stopHost()
-                else MiniAppLog.add("surface destroyed, host kept for return $auditState")
+                if (!keepHost) { stopHost(); return }
+                MiniAppLog.add("surface destroyed, host kept for return $auditState")
+                // 221: destroyed while still wanted+VISIBLE is NOT a
+                // hide (close()/hideKeepAlive set wanted=false and
+                // INVISIBLE first -- the 572 log shows vis=4 there;
+                // 573 shows vis=0 wanted=true). Nothing recreates a
+                // SurfaceView surface while it stays VISIBLE, so the
+                // rect stayed black until navigate-away/back. Heal:
+                // one INVISIBLE->VISIBLE cycle recreates the surface
+                // and surfaceCreated re-shows the kept host on it.
+                // Guards: never fight a finishing/destroyed host
+                // activity (window teardown also lands here, vis=0),
+                // never while detached, bounded retries per open().
+                if (!wanted || visibility != VISIBLE || !isAttachedToWindow) return
+                val act = context as? android.app.Activity
+                if (act != null && (act.isFinishing || act.isDestroyed)) return
+                if (healCount >= 3) {
+                    MiniAppLog.add("surface heal exhausted (221) $auditState"); return
+                }
+                healCount++
+                isClickable = false
+                placeholderText = "Opening app\u2026"
+                setBackgroundColor(0xFF101418.toInt())
+                MiniAppLog.add("surface heal $healCount/3 scheduled (221) $auditState")
+                postDelayed({
+                    val a2 = context as? android.app.Activity
+                    if (!wanted || !keepHost || !isAttachedToWindow) return@postDelayed
+                    if (a2 != null && (a2.isFinishing || a2.isDestroyed)) return@postDelayed
+                    if (holder.surface?.isValid == true) return@postDelayed
+                    visibility = INVISIBLE
+                    post {
+                        if (wanted && keepHost) {
+                            visibility = VISIBLE
+                            MiniAppLog.add("surface heal $healCount/3 re-show (221) $auditState")
+                        }
+                    }
+                }, 350)
             }
         })
         setOnTouchListener { view, event ->
@@ -361,7 +404,17 @@ class MiniAppSurfaceView(
         // open() restores the dark placeholder while loading.
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         elevation = 4f
-        bringToFront()
+        // 221: NO bringToFront(). The media-overlay surface (init)
+        // already composites above the dashboard WebView; child
+        // order only decides pills-vs-mini, and hosts insert the
+        // mini BELOW the pills on purpose (215). bringToFront put
+        // the mini above every pill, then the Full-map pill's own
+        // bringToFront (re-reported ~1x/s by the page media render)
+        // put it back -- 573 log zIndex 12/13 -> 11/13 -> 12/13 ->
+        // 11/13, each reorder requestLayout()ing the parent of a
+        // live media-overlay SurfaceView, and the surface was
+        // destroyed (vis=0, wanted=true) right after the ready
+        // raise. 572 (no pill reporting) stayed z=14/15 and lived.
         invalidate()
         (parent as? android.view.ViewGroup)?.invalidate()
     }
@@ -379,6 +432,7 @@ class MiniAppSurfaceView(
         holder.setFixedSize(displayW, displayH)
         wanted = true
         keepHost = true
+        healCount = 0 // 221
         placeholderText = "Opening app…"
         setBackgroundColor(0xFF101418.toInt())
         // 218: force-restore the shown state HERE, not only in
