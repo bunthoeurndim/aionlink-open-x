@@ -499,7 +499,7 @@ class CarDashboardView(
      * page passes for the view itself. */
     /** 208: native Full map/Split pill above Google surface. */
     private val aaMapButton: TextView = TextView(context).apply {
-        text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        text = "Full map"; textSize = 20f; elevation = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         setPadding(dp(26), dp(14), dp(26), dp(14))
         background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
         visibility = View.GONE; isClickable = true
@@ -507,7 +507,7 @@ class CarDashboardView(
     }
     private val gnavBackButton: TextView = TextView(context).apply {
         text = "‹ Back"
-        textSize = 20f
+        textSize = 20f; elevation = 12f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         setPadding(dp(22), dp(12), dp(22), dp(12))
@@ -627,6 +627,7 @@ class CarDashboardView(
      * build-65 photo of the back/home pill), so text glyphs are not trusted
      * for icons here. */
     private val homeOverlay: LinearLayout = LinearLayout(context).apply {
+        elevation = 12f // 219: pills above mini surface (elev 4)
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(20), dp(12), dp(20), dp(12))

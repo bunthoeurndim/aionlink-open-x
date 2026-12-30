@@ -319,7 +319,7 @@ class AppsPreviewActivity : ComponentActivity() {
         root.addView(mini)
         gnavBackButton = TextView(this).apply {
             text = "‹ Back"
-            textSize = 20f
+            textSize = 20f; elevation = 12f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(22), dp(12), dp(22), dp(12))
@@ -332,7 +332,7 @@ class AppsPreviewActivity : ComponentActivity() {
         }.also { root.addView(it) }
         root.addView(ytView)
         aaMapButton = TextView(this).apply {
-            text = "Full map"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "Full map"; textSize = 20f; elevation = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(26), dp(14), dp(26), dp(14))
             background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
             visibility = View.GONE; isClickable = true
@@ -340,7 +340,7 @@ class AppsPreviewActivity : ComponentActivity() {
         }.also { root.addView(it) }
         homeOverlay = TextView(this).apply {
             text = "⌂ Home"
-            textSize = 22f
+            textSize = 22f; elevation = 12f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(dp(20), dp(12), dp(20), dp(12))

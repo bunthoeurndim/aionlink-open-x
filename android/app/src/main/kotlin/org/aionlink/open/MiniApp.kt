@@ -208,7 +208,9 @@ class MiniAppSurfaceView(
             "layout=${layoutParams?.width}x${layoutParams?.height}" +
             "@${(layoutParams as? android.widget.FrameLayout.LayoutParams)?.leftMargin}," +
             "${(layoutParams as? android.widget.FrameLayout.LayoutParams)?.topMargin} " +
-            "trans=$translationX,$translationY surfaceValid=${holder.surface?.isValid}"
+            "trans=$translationX,$translationY surfaceValid=${holder.surface?.isValid} " +
+            "zIndex=" + zIndex() + " elev=" + elevation + " transZ=" + translationZ +
+            " mediaOverlay=true surfGen=" + surfaceGen + " boundGen=" + boundGen
     /** 218: last non-parked layout, so open() can restore the exact
      *  rect itself instead of trusting that StageOverlay.show() ran
      *  (and did not early-return) before it. */
@@ -224,6 +226,16 @@ class MiniAppSurfaceView(
                 leftMargin = lp.leftMargin; topMargin = lp.topMargin
             }
     }
+    // 219: surface generation vs the generation the host was bound
+    // to. A recreated surface (destroy/create cycle) must rebind
+    // exactly once; re-binding the SAME surface on every fit()
+    // re-open churned displays (544->545->546) and left black.
+    private var surfaceGen = 0
+    private var boundGen = -1
+    private fun zIndex(): String {
+        val p = parent as? android.view.ViewGroup ?: return "noparent"
+        return p.indexOfChild(this).toString() + "/" + p.childCount
+    }
     private var aaBuffer: MutableList<android.view.MotionEvent>? = null
     private var aaDownX = 0f; private var aaDownY = 0f
 
@@ -233,17 +245,36 @@ class MiniAppSurfaceView(
         // 215 opaque loading placeholder (drawn in onDraw until ready).
         setWillNotDraw(false)
         setBackgroundColor(0xFF101418.toInt())
+        // 219: a default SurfaceView layer sits BEHIND the window;
+        // the hardware-accelerated dashboard WebView composited over
+        // it, so 218 showed a black rect (vis=0 alpha=1 ready=true
+        // surfaceValid=true, host alive, nothing visible).
+        // Media-overlay puts the surface above the window content
+        // (WebView) while native pills (elevation 12) stay above it.
+        setZOrderMediaOverlay(true)
+        elevation = 4f
         holder.addCallback(object : android.view.SurfaceHolder.Callback {
             override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                surfaceGen++
                 MiniAppLog.add("surface created $auditState")
                 // 215: after a GONE hide the surface is recreated; an
                 // existing host must re-show on it, not be skipped.
                 if (wanted) {
+                    boundGen = surfaceGen
                     val h = host
                     if (h == null) startHost(holder.surface) else h.reshow(holder.surface)
                 }
             }
-            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+                MiniAppLog.add("surface changed " + width + "x" + height + " " + auditState)
+                // 219: if the surface was recreated under a live host
+                // and created-callback rebind was missed (wanted was
+                // false then), bind now -- once per generation.
+                if (wanted && host != null && boundGen != surfaceGen) {
+                    boundGen = surfaceGen
+                    host?.reshow(holder.surface)
+                }
+            }
             override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
                 // 215: keep-alive hide (GONE) destroys the surface but
                 // must not kill the host/display; destroy() clears
@@ -325,7 +356,10 @@ class MiniAppSurfaceView(
     fun open(pkg: String, w: Int, h: Int) {
         MiniAppLog.add("open $pkg ${w}x$h before: $auditState")
         // Build 103: size change must recreate display (crush/black box).
-        if (host != null && (pkg != this.pkg || w != hostW || h != hostH)) stopHost()
+        // 219: 1-2px fit() jitter (3677 vs 3676) must not kill and
+        // recreate the host display on every re-open.
+        if (host != null && (pkg != this.pkg ||
+            kotlin.math.abs(w - hostW) > 2 || kotlin.math.abs(h - hostH) > 2)) stopHost()
         this.pkg = pkg
         displayW = w.coerceAtLeast(50); displayH = h.coerceAtLeast(50)
         holder.setFixedSize(displayW, displayH)
@@ -359,6 +393,12 @@ class MiniAppSurfaceView(
         isClickable = isReady
         isEnabled = true
         invalidate()
+        // 219: re-raise above the WebView on every open (media
+        // overlay + elevation; pills at elevation 12 stay on top).
+        setZOrderMediaOverlay(true)
+        elevation = 4f
+        bringToFront()
+        (parent as? android.view.ViewGroup)?.invalidate()
         MiniAppLog.add("open $pkg restored: $auditState")
         MiniApp.blockedReason(context)?.let {
             wanted = false
@@ -370,7 +410,11 @@ class MiniAppSurfaceView(
             // 40fps+ into a 30fps encoder: GPU/CPU/battery waste).
             try { it.setFrameRate(30f, android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
             catch (_: Exception) { }
-            if (host == null) startHost(it) else host?.reshow(it)
+            // 219: rebind only a NEW surface generation; same-surface
+            // re-open just re-raises the layer (below).
+            if (host == null) { boundGen = surfaceGen; startHost(it) }
+            else if (boundGen != surfaceGen) { boundGen = surfaceGen; host?.reshow(it) }
+            else MiniAppLog.add("open same-surface, no rebind: $auditState")
         }
     }
 
@@ -387,6 +431,7 @@ class MiniAppSurfaceView(
         captureShownLayout()
         wanted = false
         keepHost = true
+        boundGen = -1
         visibility = INVISIBLE
         alpha = 0f
         translationX = -20000f
@@ -432,8 +477,12 @@ class MiniAppSurfaceView(
                 // 218: clickable only when actually ready (wanted and
                 // a real host display), never on wanted alone.
                 isClickable = isReady
+                setZOrderMediaOverlay(true)
+                elevation = 4f
+                bringToFront()
                 invalidate()
-                MiniAppLog.add("host ready: $auditState")
+                (parent as? android.view.ViewGroup)?.invalidate()
+                MiniAppLog.add("host ready raised: $auditState")
                 onStatus("")
             }
         }

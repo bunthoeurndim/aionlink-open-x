@@ -1,5 +1,26 @@
 # Changes
 
+## 0.42.0.219-research — 2026-12-30
+
+Preview mini-app black rect (218 owner test: vis=0 VISIBLE,
+alpha 1, rect 989x2068, ready, surfaceValid, host 546, Maps
+launched, nothing visible; Full map pill and music card fine).
+Hypothesis: default SurfaceView layer sits behind the window
+and the hardware-accelerated dashboard WebView composited over
+it; repeated fit() re-opens also churned host displays
+(544->545->546, 1px size jitter) rebinding the same surface.
+Mini surface now setZOrderMediaOverlay(true) + elevation 4 on
+init/open/host-ready with bringToFront; native pills (Full
+map/Back/Home) elevation 12 stay above it in Preview and car.
+Surface generation tracking: rebind exactly once per recreated
+surface (created/changed callbacks), same-surface re-open does
+not rebind, 1-2px size jitter no longer kills the host.
+Diagnostics audit now logs parent z-index/child count,
+elevation, translationZ, surface/bound generation. Parking,
+touch gating, placeholder and RESUMED overlay handshake
+unchanged. Static patch, phone/car proof pending; not
+hardware-verified yet.
+
 ## 0.42.0.218-research — 2026-12-29
 
 Preview mini-app not launching: host display alive (id 537,
