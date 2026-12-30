@@ -3877,8 +3877,15 @@ body.aa-theme #msLike{display:flex}
       PhoneBridge.reportDisplayMode(mode + ' (effective ' + effectiveTheme() + ')');
   }
   function applyDisplayTheme(){
-    if(effectiveTheme()==='light') document.documentElement.setAttribute('data-theme', 'light');
+    var light=effectiveTheme()==='light';
+    if(light) document.documentElement.setAttribute('data-theme', 'light');
     else document.documentElement.removeAttribute('data-theme');
+    document.documentElement.style.colorScheme=light?'light':'dark';
+    /* 221fix: force a repaint -- computed style flipped to light
+       while the WebView kept presenting the dark frame. */
+    if(document.body){ void document.body.offsetHeight;
+      document.body.style.transform='translateZ(0)';
+      requestAnimationFrame(function(){ document.body.style.transform=''; }); }
   }
   function setAccent(name){
     var ok=['green','ocean','amber','coral','violet'];

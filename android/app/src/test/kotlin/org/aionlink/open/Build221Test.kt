@@ -12,6 +12,7 @@ class Build221Test {
   @Test fun noBringToFrontFightAndHeal(){
     val mini=kt("MiniApp.kt")
     val raise=mini.substringAfter("fun raiseAboveDashboard").substringBefore("\n    }")
+      .lines().filterNot{it.trimStart().startsWith("//")}.joinToString("\n")
     assertFalse(raise.contains("bringToFront()"))
     assertTrue(mini.contains("surface heal"))
     assertTrue(kt("AppsPreviewActivity.kt").contains("preview onDestroy"))
