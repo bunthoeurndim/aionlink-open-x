@@ -203,7 +203,7 @@ class MiniAppSurfaceView(
     val auditState: String
         get() = "mini pkg=$pkg wanted=$wanted display=$displayId ready=$isReady " +
             "host=${host != null} keepHost=$keepHost " +
-            "vis=${when (visibility) { VISIBLE -> \"VISIBLE\"; INVISIBLE -> \"INVISIBLE\"; else -> \"GONE\" }} clickable=$isClickable " +
+            "vis=$visibility clickable=$isClickable " +
             "enabled=$isEnabled alpha=$alpha rect=$left,$top ${width}x$height " +
             "layout=${layoutParams?.width}x${layoutParams?.height}" +
             "@${(layoutParams as? android.widget.FrameLayout.LayoutParams)?.leftMargin}," +
