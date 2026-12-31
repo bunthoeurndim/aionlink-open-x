@@ -51,9 +51,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniW = -1
     private var miniH = -1
     private var miniWakeLock: PowerManager.WakeLock? = null
-    private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 223 display-group lock
-    @Volatile private var keepDisplayId = -1 // 223 loop follows current display
-    @Volatile private var lastScreenOffRecoveryAt = 0L // 223 preflight throttle
+    private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 224 display-group lock
+    @Volatile private var keepDisplayId = -1 // 224 loop follows current display
+    @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
     @Volatile private var keepAwake = false
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
@@ -423,7 +423,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
                 4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */ or
                 16384 /* OWN_FOCUS */ or
-                // 223: STEAL_TOP_FOCUS_DISABLED (API 34+). Deliberately
+                // 224: STEAL_TOP_FOCUS_DISABLED (API 34+). Deliberately
                 // NOT DEVICE_DISPLAY_GROUP (32768): that ties the mini
                 // display to the phone panel sleep state.
                 (if (android.os.Build.VERSION.SDK_INT >= 34) 65536 else 0)
@@ -539,7 +539,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             try {
                 MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
                     .invoke(event, displayId)
-                // 223: never silently inject into display 0 (panel).
+                // 224: never silently inject into display 0 (panel).
                 val got = try { MotionEvent::class.java.getMethod("getDisplayId").invoke(event) as? Int } catch (_: Exception) { null }
                 if (got != null && got != displayId) { event.recycle(); return false }
             } catch (_: Exception) { event.recycle(); return false }
@@ -558,22 +558,22 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val virtualBefore = miniDisplay?.display?.state ?: -1
             var note = " firstVirtualState=$virtualBefore"
             var attempts = 0
-            // 223 preflight: panel off + (virtual not ON, or focus may
+            // 224 preflight: panel off + (virtual not ON, or focus may
             // have been lost since last recovery >20s ago) -> wake the
             // mini group + refocus BEFORE the DOWN, because inject can
             // return true yet be dropped by a non-interactive group.
-            if (masked == MotionEvent.ACTION_DOWN && screenOffPreflight223(
+            if (masked == MotionEvent.ACTION_DOWN && screenOffPreflight224(
                     interactiveBefore, virtualBefore,
                     SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt)) {
-                note += " preflight223=" + wakeMiniGroup(displayId)
+                note += " preflight224=" + wakeMiniGroup(displayId)
                 lastScreenOffRecoveryAt = SystemClock.elapsedRealtime()
             }
             var ok = attempt(); attempts++
             val firstOk = ok
             if (!ok && masked == MotionEvent.ACTION_DOWN) {
-                // 223 recovery order: power/userActivity first, poll,
+                // 224 recovery order: power/userActivity first, poll,
                 // launch twice (create path does), retry up to 3x.
-                note += " recovery223=" + wakeMiniGroup(displayId)
+                note += " recovery224=" + wakeMiniGroup(displayId)
                 repeat(3) {
                     if (!ok) { Thread.sleep(150); ok = attempt(); attempts++ }
                 }
@@ -617,7 +617,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
     } catch (_: Exception) { true }
 
-    // 223: wake ONLY the mini display group, panel stays off.
+    // 224: wake ONLY the mini display group, panel stays off.
     // Exact signatures only: the old fill-by-type passed boolean
     // false (= power OFF on the (int,boolean) overload) and
     // STATE_ON (out of contract on the (int,int) overload, which
@@ -646,7 +646,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
     }
 
-    // 223: display-scoped user activity (shell DEVICE_POWER).
+    // 224: display-scoped user activity (shell DEVICE_POWER).
     // No KEYCODE_WAKEUP / wakeUpWithDisplayId (171: panel wakes).
     private fun userActivityMini(displayId: Int): String {
         if (displayId <= 0) return "bad-display"
@@ -668,7 +668,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
     }
 
-    // 223: power -> poll virtual ON (<=600ms) -> refocus launch x2.
+    // 224: power -> poll virtual ON (<=600ms) -> refocus launch x2.
     // Shared panel-woke latch: if the panel turns interactive while
     // it was off, disable all pokes for this display session.
     private fun wakeMiniGroup(displayId: Int): String {
@@ -693,7 +693,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         return note
     }
 
-    // 223: display-scoped screen wake lock (hidden 3-arg
+    // 224: display-scoped screen wake lock (hidden 3-arg
     // PowerManager.newWakeLock(level, tag, displayId), as AOSP
     // VirtualDeviceImpl does). No ACQUIRE_CAUSES_WAKEUP: acquired
     // at create (panel usually on) it prevents the mini group
@@ -725,7 +725,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     private fun startKeepAwake(displayId: Int) {
-        keepDisplayId = displayId // 223 loop follows current display
+        keepDisplayId = displayId // 224 loop follows current display
         try {
             // 209: re-acquire if 4h timeout expired while display
             // lives (reuse path never re-acquired before).
@@ -735,13 +735,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
             }
         } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
-        keepLog = acquireDisplayWakeLock(displayId) // 223 prevent group sleep
+        keepLog = acquireDisplayWakeLock(displayId) // 224 prevent group sleep
         if (keepAwake) return
         keepAwake = true
         val gen = ++keepGen
         Thread({
             var lastAction = ""
-            // 223 shared latch: virtualPowerWakesPanel
+            // 224 shared latch: virtualPowerWakesPanel
             var requestedAt = 0L
             while (keepAwake && gen == keepGen && miniDisplay != null) {
                 if (miniWakeLock?.isHeld != true) try {
@@ -749,7 +749,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
                         ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
                 } catch (_: Exception) {} // 209 expiry re-acquire in loop
-                if (miniDisplayWakeLock?.isHeld != true) acquireDisplayWakeLock(keepDisplayId) // 223
+                if (miniDisplayWakeLock?.isHeld != true) acquireDisplayWakeLock(keepDisplayId) // 224
                 val interactive = try {
                     context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 } catch (_: Exception) { true }
@@ -766,7 +766,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&
                     SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 5_000) {
-                    lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 223 throttle refocus
+                    lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 224 throttle refocus
                     val result = wakeMiniGroup(keepDisplayId)
                     requestedAt = SystemClock.elapsedRealtime()
                     Thread.sleep(300)
@@ -790,8 +790,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     override fun releaseMiniAppDisplay() {
         keepAwake = false; keepGen++
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
-        miniDisplayWakeLock?.let { if (it.isHeld) it.release() }; miniDisplayWakeLock = null // 223
-        virtualPowerWakesPanel = false // 223 latch is per display session
+        miniDisplayWakeLock?.let { if (it.isHeld) it.release() }; miniDisplayWakeLock = null // 224
+        virtualPowerWakesPanel = false // 224 latch is per display session
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
         try { miniDisplay?.release() } catch (_: Exception) { }
         miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1
@@ -848,8 +848,8 @@ internal fun keepAwakeAction171(interactive: Boolean, virtualState: Int, powerRe
     else -> "request-virtual-power-only"
 }
 
-// 223 pure decision: preflight wake/refocus before a screen-off DOWN
+// 224 pure decision: preflight wake/refocus before a screen-off DOWN
 // when the virtual display is not ON, or focus may have been lost
 // since the last recovery. Panel on = never preflight.
-internal fun screenOffPreflight223(interactive: Boolean, virtualState: Int, msSinceRecovery: Long): Boolean =
+internal fun screenOffPreflight224(interactive: Boolean, virtualState: Int, msSinceRecovery: Long): Boolean =
     !interactive && (virtualState != 2 /* STATE_ON */ || msSinceRecovery > 20_000)

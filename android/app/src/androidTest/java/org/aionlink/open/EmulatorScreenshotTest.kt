@@ -131,7 +131,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (223)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (224)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -649,17 +649,17 @@ class EmulatorScreenshotTest {
     }
 
 
-    // 223: screen-off mini touch reflection signatures. Shell is the
+    // 224: screen-off mini touch reflection signatures. Shell is the
     // real caller; app process may have hidden APIs filtered, so log
     // visibility and assert only the pure preflight decision here.
-    @Test fun screenOffTouch223Reflection() {
+    @Test fun screenOffTouch224Reflection() {
         val pm = instr.targetContext.getSystemService(android.os.PowerManager::class.java)
         val threeArg = (pm.javaClass.methods + pm.javaClass.declaredMethods).any {
             it.name == "newWakeLock" && it.parameterTypes.size == 3 }
-        android.util.Log.i("AionLink223", "displayWakeLock3ArgVisibleFromApp=$threeArg")
-        assertTrue(screenOffPreflight223(false, 1, 0))
-        assertTrue(screenOffPreflight223(false, 2, 21_000))
-        assertFalse(screenOffPreflight223(false, 2, 1_000))
-        assertFalse(screenOffPreflight223(true, 1, 99_000))
+        android.util.Log.i("AionLink224", "displayWakeLock3ArgVisibleFromApp=$threeArg")
+        assertTrue(screenOffPreflight224(false, 1, 0))
+        assertTrue(screenOffPreflight224(false, 2, 21_000))
+        assertFalse(screenOffPreflight224(false, 2, 1_000))
+        assertFalse(screenOffPreflight224(true, 1, 99_000))
     }
 }

@@ -113,6 +113,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
 
     /** Called on the AUTH thread before AuthConfirm, so all listeners exist when the receiver connects. */
     fun onAuthenticated(local: Inet4Address, sessionKey: ByteArray) {
+        MediaStop224.cancelPending() // 224: reconnect cancels pending media-stop pass
         stop(null)
         sessionStartElapsed = SystemClock.elapsedRealtime()
         sessionStartEpochMs = System.currentTimeMillis()
@@ -842,6 +843,12 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // off and killed Shizuku whenever the owner opened or
         // left AionLink (owner screen recording 2026-12-21).
         val hadSession = active
+        // Build 224: real session end pauses ALL media BEFORE
+        // stopStream restores phone volume, so nothing blasts from
+        // the phone speaker after disconnect. Mode switch uses
+        // stopStream directly and never pauses; idle stop() with no
+        // session (hadSession=false) leaves owner's music alone.
+        if (reason != null && hadSession) MediaStop224.pauseAllOnDisconnect(context, reason) { event(it) }
         stopStream(reason ?: "NUEVA_SESION")
         controlServer?.close(); controlServer = null
         mediaServer?.close(); mediaServer = null

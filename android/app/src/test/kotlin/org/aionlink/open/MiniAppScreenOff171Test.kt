@@ -16,12 +16,12 @@ class MiniAppScreenOff171Test {
         val roots = listOf(File("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt"),
             File("android/app/src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt"))
         val raw = roots.firstOrNull { it.exists() }?.readText() ?: return
-        // 223: strip comment lines (they name the forbidden APIs).
+        // 224: strip comment lines (they name the forbidden APIs).
         val src = raw.lines().filterNot { it.trimStart().let { s -> s.startsWith("//") || s.startsWith("*") } }
             .joinToString("\n")
         assertFalse(src.contains("KEYCODE_WAKEUP"))
         assertFalse(src.contains("wakeUpWithDisplayId"))
-        // 223 allows ONLY display-scoped userActivity(displayId,...)
+        // 224 allows ONLY display-scoped userActivity(displayId,...)
         // 4-arg IPowerManager; the 3-arg form wakes the panel.
         if (src.contains("\"userActivity\""))
             assertTrue(src.contains("parameterTypes.size == 4"))

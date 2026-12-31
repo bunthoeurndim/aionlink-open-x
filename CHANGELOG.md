@@ -1,5 +1,18 @@
 # Changes
 
+## 0.42.0.224-research — 2027-01-01
+
+Owner rule: car disconnect stops all media players; music must not
+keep playing through the phone. Root cause: session end restored
+phone volume with no pause anywhere. 224: on real session end
+(all modes: user Stop, car-closed, network lost, expiry), before
+volume restore, pause internal YouTube/local players and every
+active MediaSession (via CarInfoListener), fallback
+KEYCODE_MEDIA_PAUSE (never play/pause toggle), second pass at
+1.2 s for focus-regain resume, cancelled by reconnect. Idle stop
+and mode switch never pause. Pause keeps position for next drive.
+Static patch, CI/emulator/phone/car proof pending.
+
 ## 0.42.0.223-research — 2027-01-01
 
 222 owner car test: wheel keys and sound work, mini-app touch

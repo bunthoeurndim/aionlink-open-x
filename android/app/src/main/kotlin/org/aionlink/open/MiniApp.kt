@@ -114,7 +114,7 @@ class MiniAppHost(
                     pointers.map { it.first }.toIntArray(),
                     pointers.map { it.second }.toFloatArray(),
                     pointers.map { it.third }.toFloatArray(), downTime)
-                // 223 log DOWN/UP/CANCEL: MOVE-only silence hid drops.
+                // 224 log DOWN/UP/CANCEL: MOVE-only silence hid drops.
                 val maskedA = action and android.view.MotionEvent.ACTION_MASK
                 if (isDown || maskedA == android.view.MotionEvent.ACTION_UP ||
                     maskedA == android.view.MotionEvent.ACTION_CANCEL)

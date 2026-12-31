@@ -258,7 +258,7 @@ class CarModeDisplay(
      */
     private var lastPointerIds: List<Int> = emptyList()
     private var miniTouchLatched: Boolean? = null
-    private var latchedMiniView: MiniAppSurfaceView? = null // 223 latch target object
+    private var latchedMiniView: MiniAppSurfaceView? = null // 224 latch target object
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
     fun touch(action: Int, rawPointers: List<UibcEvent.Pointer>, frameW: Int = 0, frameH: Int = 0) {
@@ -287,7 +287,7 @@ class CarModeDisplay(
         if (pointers.isEmpty()) return
         // Build 91: route car touch straight to a visible mini-app.
         if ((action and 0xFF) == MotionEvent.ACTION_DOWN) { miniTouchLatched = null; latchedMiniView = null }
-        // 223: once latched, MOVE/UP/CANCEL go to the same view even
+        // 224: once latched, MOVE/UP/CANCEL go to the same view even
         // outside its rect, else the mini app never receives UP.
         val miniTarget = if (miniTouchLatched == true) latchedMiniView
             else if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
@@ -327,7 +327,7 @@ class CarModeDisplay(
                 else pointers.map { it.id }
             pointers.forEach { lastPointerCoords[it.id] = it.x.toFloat() to it.y.toFloat() }
             if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) {
-                lastPointerCoords.clear(); miniTouchLatched = null; latchedMiniView = null // 223
+                lastPointerCoords.clear(); miniTouchLatched = null; latchedMiniView = null // 224
             }
             return
         }
@@ -712,7 +712,7 @@ class CarDashboardView(
      *  gesture; the dashboard page receives it instead. */
     fun visibleMiniView(): MiniAppSurfaceView? =
         miniViews.entries.firstOrNull {
-            // 223 stale-ready guard: actually visible/enabled/attached
+            // 224 stale-ready guard: actually visible/enabled/attached
             // with a valid surface, not just placement + displayId.
             miniOverlays[it.key]?.isVisible == true && it.value.isReady &&
                 it.value.visibility == View.VISIBLE && it.value.isEnabled &&
