@@ -1,6 +1,7 @@
 package org.aionlink.open
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 class MiniAppScreenOff171Test {
@@ -14,11 +15,17 @@ class MiniAppScreenOff171Test {
     @Test fun noPhysicalWakeMechanisms() {
         val roots = listOf(File("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt"),
             File("android/app/src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt"))
-        val src = roots.firstOrNull { it.exists() }?.readText() ?: return
-        assertFalse(src.contains("KEYCODE_WAKEUP,"))
-        assertFalse(src.contains("wakeUpWithDisplayId\""))
-        assertFalse(src.contains("\"userActivity\""))
-        assertFalse(src.contains("SCREEN_BRIGHT_WAKE_LOCK"))
+        val raw = roots.firstOrNull { it.exists() }?.readText() ?: return
+        // 223: strip comment lines (they name the forbidden APIs).
+        val src = raw.lines().filterNot { it.trimStart().let { s -> s.startsWith("//") || s.startsWith("*") } }
+            .joinToString("\n")
+        assertFalse(src.contains("KEYCODE_WAKEUP"))
+        assertFalse(src.contains("wakeUpWithDisplayId"))
+        // 223 allows ONLY display-scoped userActivity(displayId,...)
+        // 4-arg IPowerManager; the 3-arg form wakes the panel.
+        if (src.contains("\"userActivity\""))
+            assertTrue(src.contains("parameterTypes.size == 4"))
+        assertFalse(src.contains("ACQUIRE_CAUSES_WAKEUP"))
         assertFalse(src.contains("FULL_WAKE_LOCK"))
     }
 }

@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -383,7 +384,7 @@ class EmulatorScreenshotTest {
                     "requestAnimationFrame(function(){requestAnimationFrame(function(){" +
                     "window.__lightPainted=1})})}" +
                     "function lum(el){var c=getComputedStyle(el).backgroundColor;" +
-                    "var m=c.match(/\d+/g);return m?Math.round((+m[0]+ +m[1]+ +m[2])/3):-1}" +
+                    "var m=c.match(/[0-9]+/g);return m?Math.round((+m[0]+ +m[1]+ +m[2])/3):-1}" +
                     "return document.documentElement.getAttribute('data-theme')+'|'+document.body.className+" +
                     "'|'+NightMapTest.effectiveTheme()+'|painted='+(window.__lightPainted||0)+" +
                     "' body='+lum(document.body)+' rail='+lum(document.getElementById('rail'))+" +
