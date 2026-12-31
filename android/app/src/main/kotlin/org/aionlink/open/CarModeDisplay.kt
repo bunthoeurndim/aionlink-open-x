@@ -258,6 +258,7 @@ class CarModeDisplay(
      */
     private var lastPointerIds: List<Int> = emptyList()
     private var miniTouchLatched: Boolean? = null
+    private var latchedMiniView: MiniAppSurfaceView? = null // 223 latch target object
     private val lastPointerCoords = mutableMapOf<Int, Pair<Float, Float>>()
 
     fun touch(action: Int, rawPointers: List<UibcEvent.Pointer>, frameW: Int = 0, frameH: Int = 0) {
@@ -285,8 +286,11 @@ class CarModeDisplay(
         val root = presentation?.window?.decorView ?: return
         if (pointers.isEmpty()) return
         // Build 91: route car touch straight to a visible mini-app.
-        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) miniTouchLatched = null
-        val miniTarget = if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
+        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) { miniTouchLatched = null; latchedMiniView = null }
+        // 223: once latched, MOVE/UP/CANCEL go to the same view even
+        // outside its rect, else the mini app never receives UP.
+        val miniTarget = if (miniTouchLatched == true) latchedMiniView
+            else if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
             // Build 99: only touches INSIDE the mini-app go to it;
             // rail/strip taps must reach the dashboard page.
             val p0 = pointers.first()
@@ -295,7 +299,9 @@ class CarModeDisplay(
             p0.x >= v.left && p0.x <= v.left + v.width * sx0 &&
                 p0.y >= v.top && p0.y <= v.top + v.height * sy0
         }
-        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) miniTouchLatched = miniTarget != null
+        if ((action and 0xFF) == MotionEvent.ACTION_DOWN) {
+            miniTouchLatched = miniTarget != null; latchedMiniView = miniTarget
+        }
         if (miniTarget != null) {
             val now2 = SystemClock.uptimeMillis()
             if ((action and 0xFF) == MotionEvent.ACTION_DOWN) downTime = now2
@@ -320,7 +326,9 @@ class CarModeDisplay(
             lastPointerIds = if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) emptyList()
                 else pointers.map { it.id }
             pointers.forEach { lastPointerCoords[it.id] = it.x.toFloat() to it.y.toFloat() }
-            if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) lastPointerCoords.clear()
+            if (masked2 == TOUCH_UP || masked2 == TOUCH_CANCEL) {
+                lastPointerCoords.clear(); miniTouchLatched = null; latchedMiniView = null // 223
+            }
             return
         }
         val now = SystemClock.uptimeMillis()
@@ -704,7 +712,11 @@ class CarDashboardView(
      *  gesture; the dashboard page receives it instead. */
     fun visibleMiniView(): MiniAppSurfaceView? =
         miniViews.entries.firstOrNull {
-            miniOverlays[it.key]?.isVisible == true && it.value.isReady
+            // 223 stale-ready guard: actually visible/enabled/attached
+            // with a valid surface, not just placement + displayId.
+            miniOverlays[it.key]?.isVisible == true && it.value.isReady &&
+                it.value.visibility == View.VISIBLE && it.value.isEnabled &&
+                it.value.isAttachedToWindow && it.value.holder.surface?.isValid == true
         }?.value
 
     /** 215 overlay-audit: every child with z index, visibility, alpha,

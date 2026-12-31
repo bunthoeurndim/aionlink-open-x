@@ -114,7 +114,11 @@ class MiniAppHost(
                     pointers.map { it.first }.toIntArray(),
                     pointers.map { it.second }.toFloatArray(),
                     pointers.map { it.third }.toFloatArray(), downTime)
-                if (isDown) MiniAppLog.add("touch result $r")
+                // 223 log DOWN/UP/CANCEL: MOVE-only silence hid drops.
+                val maskedA = action and android.view.MotionEvent.ACTION_MASK
+                if (isDown || maskedA == android.view.MotionEvent.ACTION_UP ||
+                    maskedA == android.view.MotionEvent.ACTION_CANCEL)
+                    MiniAppLog.add("touch result action=$maskedA $r")
             } catch (e: Exception) {
                 if (isDown) MiniAppLog.add("touch error ${e.javaClass.simpleName}: ${e.message}")
             }

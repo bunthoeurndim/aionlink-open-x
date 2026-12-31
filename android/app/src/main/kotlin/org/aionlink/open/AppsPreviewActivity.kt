@@ -255,7 +255,7 @@ class AppsPreviewActivity : ComponentActivity() {
             onShowMiniApp = { pkg, x, y, w, h, scale, stageX, stageY ->
                 runOnUiThread {
                     val view = miniViews.getOrPut(pkg) {
-                        MiniAppSurfaceView(this) { status ->
+                        MiniAppSurfaceView(this, keepAlive = false) { status -> // 223 preview never holds wake locks
                             runOnUiThread {
                                 if (status.isBlank()) miniAppStatus?.visibility = View.GONE
                                 else { miniAppStatus?.text = status; miniAppStatus?.visibility = View.VISIBLE }
@@ -328,7 +328,7 @@ class AppsPreviewActivity : ComponentActivity() {
         }
         root.addView(web)
         root.addView(gnavWebView)
-        val mini = MiniAppSurfaceView(this) { status ->
+        val mini = MiniAppSurfaceView(this, keepAlive = false) { status -> // 223
             runOnUiThread {
                 if (status.isBlank()) miniAppStatus?.visibility = View.GONE
                 else { miniAppStatus?.text = status; miniAppStatus?.visibility = View.VISIBLE }

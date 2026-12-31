@@ -1,5 +1,23 @@
 # Changes
 
+## 0.42.0.223-research — 2027-01-01
+
+222 owner car test: wheel keys and sound work, mini-app touch
+still dead while the phone screen is off. Root cause (code-proven
+defects, no new diagnostics): keep-alive held only a partial wake
+lock (CPU), nothing held the mini display's own power group, and
+213 requestDisplayPower fill-by-type could pass boolean false
+(power OFF) or STATE_ON (out of contract). 223: display-scoped
+screen wake lock for the mini group (no ACQUIRE_CAUSES_WAKEUP),
+exact requestDisplayPower signatures (boolean true / STATE_UNKNOWN
+reset), display-scoped userActivity, screen-off DOWN preflight
+wake+refocus before injection, shared panel-woke latch reset per
+session, STEAL_TOP_FOCUS_DISABLED, touch latch target object,
+Preview keepAlive=false, DOWN/UP inject logging. Panel must stay
+off; if a poke wakes it, latch disables pokes for the session.
+Static patch, CI/emulator/phone/car proof pending; not
+hardware-verified yet.
+
 ## 0.42.0.222-research — 2026-12-31
 
 Car 221: touch/overlay fine, sound not to car. Root cause proven:

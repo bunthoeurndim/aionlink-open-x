@@ -1,0 +1,41 @@
+package org.aionlink.open
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+// 223 screen-off mini touch: partial wake lock held CPU only; the
+// mini display's own power group slept, and 213 requestDisplayPower
+// fill-by-type could pass boolean false (OFF) / STATE_ON (invalid).
+class Build223Test {
+  private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
+  @Test fun version223(){
+    assertTrue(read("build.gradle.kts").contains("versionCode = 223"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.223-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 223"))
+  }
+  @Test fun preflightDecision(){
+    assertTrue(screenOffPreflight223(false, 1, 0))       // panel off, virtual not ON
+    assertTrue(screenOffPreflight223(false, 2, 21_000))  // focus may be lost
+    assertFalse(screenOffPreflight223(false, 2, 1_000))  // recently recovered
+    assertFalse(screenOffPreflight223(true, 1, 99_000))  // panel on: never
+  }
+  @Test fun displayGroupWakeAndExactPower(){
+    val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
+    assertTrue(svc.contains("acquireDisplayWakeLock"))
+    assertTrue(svc.contains("AionLink:miniapp-display"))
+    assertTrue(svc.contains("requestDisplayPower(int,boolean=true)"))
+    assertTrue(svc.contains("requestDisplayPower(int,STATE_UNKNOWN)"))
+    assertTrue(svc.contains("userActivityMini"))
+    assertTrue(svc.contains("preflight223"))
+    assertFalse(svc.contains("STATE_ON; ints++")) // old fill-by-type
+    assertFalse(svc.contains("KEYCODE_WAKEUP,"))
+    // No DEVICE_DISPLAY_GROUP: it ties mini to panel sleep.
+    assertFalse(svc.contains("32768 /* DEVICE_DISPLAY_GROUP */ or"))
+    assertTrue(svc.contains("65536")) // STEAL_TOP_FOCUS_DISABLED
+  }
+  @Test fun latchAndPreviewKeepAlive(){
+    val car=read("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt")
+    assertTrue(car.contains("latchedMiniView"))
+    val prev=read("src/main/kotlin/org/aionlink/open/AppsPreviewActivity.kt")
+    assertTrue(prev.contains("keepAlive = false"))
+  }
+}
