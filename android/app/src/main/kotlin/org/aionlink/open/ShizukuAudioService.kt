@@ -256,8 +256,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 }
                 if (includeVoice) {
                     var voiceOk = false
-                    try { ruleBuilderClass.getMethod("voiceCommunicationCaptureAllowed",
-                            Boolean::class.javaPrimitiveType).invoke(ruleBuilder, true); voiceOk = true
+                    try {
+                        val m = try { ruleBuilderClass.getMethod("voiceCommunicationCaptureAllowed",
+                            Boolean::class.javaPrimitiveType) }
+                        catch (_: Exception) { ruleBuilderClass.getDeclaredMethod(
+                            "voiceCommunicationCaptureAllowed", Boolean::class.javaPrimitiveType)
+                            .apply { isAccessible = true } }
+                        m.invoke(ruleBuilder, true); voiceOk = true
                     } catch (_: Exception) { }
                     diag += " voiceCaptureSetter=${if (voiceOk) "ok" else "missing"}"
                 }

@@ -39,7 +39,7 @@ class Build213Test {
         assertTrue(svc.contains("panelWoke=powerRequestDisabledSession"))
         assertFalse(svc.contains("KEYCODE_WAKEUP,"))
         assertFalse(svc.contains("allowPrivilegedPlaybackCapture(true)")) // 222: privileged caps 16k mono, broke 48k stereo
-        assertTrue(svc.contains("voiceMixDenied"))
+        assertTrue(svc.contains("attemptDenied")) // 222 renamed voiceMixDenied
     }
     @Test fun perfGraphicalExpandable() {
         val main = src("MainActivity.kt")

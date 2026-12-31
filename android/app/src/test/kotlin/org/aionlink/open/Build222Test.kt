@@ -16,7 +16,8 @@ class Build222Test {
   @Test fun lightPixelSampleUsesWebViewOriginAndDpr(){
     val t=read("src/androidTest/java/org/aionlink/open/EmulatorScreenshotTest.kt")
     assertTrue(t.contains("fun lightMode222()"))
-    assertTrue(t.contains("getLocationOnScreen(webLoc)"))
+    assertTrue(t.contains("getLocationInWindow(webLoc)")) // PixelCopy window coords
+    assertTrue(t.contains("PixelCopy.request"))
     assertTrue(t.contains("devicePixelRatio"))
     assertFalse(t.contains("bmp.width / vw"))
     assertFalse(t.contains("bmp.height / vh"))
@@ -38,6 +39,7 @@ class Build222Test {
   }
   @Test fun wheelLogging222(){
     val proj=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
-    assertTrue(proj.contains("per-method"))
+    assertTrue(proj.contains("histogram"))
+    assertTrue(proj.contains("DECRYPT-FAILED"))
   }
 }
