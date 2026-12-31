@@ -3885,7 +3885,11 @@ body.aa-theme #msLike{display:flex}
        while the WebView kept presenting the dark frame. */
     if(document.body){ void document.body.offsetHeight;
       document.body.style.transform='translateZ(0)';
-      requestAnimationFrame(function(){ document.body.style.transform=''; }); }
+      /* 222: clear on a timer too -- if rAF is throttled (page
+         occluded) the transform must not stick: a transformed body
+         becomes the containing block for the fixed stage/map. */
+      var clearT=function(){ document.body.style.transform=''; };
+      requestAnimationFrame(clearT); setTimeout(clearT,120); }
   }
   function setAccent(name){
     var ok=['green','ocean','amber','coral','violet'];

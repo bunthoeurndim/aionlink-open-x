@@ -234,44 +234,39 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 .setSampleRate(AacPump.SAMPLE_RATE)
                 .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                 .build()
-            fun buildAndRegister(includeVoice: Boolean): Triple<Int, Any?, Any?> {
+            fun buildAndRegister(attemptPlan: AudioAttempt): Triple<Int, Any?, Any?> { val includeVoice = attemptPlan.includeVoice
                 val ruleBuilder = ruleBuilderClass.getDeclaredConstructor().newInstance()
                 try {
                     val role = hiddenClass("AudioMixingRule")?.getField("MIX_ROLE_PLAYERS")?.getInt(null) ?: 1
                     ruleBuilderClass.getMethod("setTargetMixRole", Int::class.javaPrimitiveType)
                         .invoke(ruleBuilder, role)
                 } catch (_: Exception) { }
-                // 213: without privileged capture, mixes only match
-                // MEDIA/GAME/UNKNOWN; guidance is silently excluded.
-                try { ruleBuilderClass.getMethod("allowPrivilegedPlaybackCapture",
-                        Boolean::class.javaPrimitiveType).invoke(ruleBuilder, true)
-                    diag += " privCapture=ok"
-                } catch (_: Exception) { diag += " privCapture=missing" }
+                // 222: privileged capture caps at 16 kHz mono and
+                // AudioMix.build() threw for 48 kHz stereo (213-221,
+                // AAC frames=0, Bluetooth fallback). Keep it OFF.
+                diag += " privCapture=off"
                 val addMixRule = ruleBuilderClass.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
                 if (uids == null || uids.isEmpty()) {
-                    for (usage in shellAudioUsages(includeVoice)) {
+                    for (usage in shellAudioUsages222(attemptPlan)) {
                         val attrs = AudioAttributes.Builder().setUsage(usage).build()
                         addMixRule.invoke(ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, attrs)
                     }
                 } else {
                     for (uid in uids) addMixRule.invoke(ruleBuilder, RULE_MATCH_UID, Integer.valueOf(uid))
                 }
+                if (includeVoice) {
+                    var voiceOk = false
+                    try { ruleBuilderClass.getMethod("voiceCommunicationCaptureAllowed",
+                            Boolean::class.javaPrimitiveType).invoke(ruleBuilder, true); voiceOk = true
+                    } catch (_: Exception) { }
+                    diag += " voiceCaptureSetter=${if (voiceOk) "ok" else "missing"}"
+                }
                 val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
                 val mixBuilder = mixBuilderClass.getDeclaredConstructor(rule.javaClass).newInstance(rule)
                 mixBuilderClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
                 mixBuilderClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType)
                     .invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK)
-                if (includeVoice) {
-                    // Hidden setter; absence/denial -> fallback below.
-                    var voiceOk = false
-                    for (name in listOf("setVoiceCommunicationCaptureAllowed",
-                            "setAllowVoiceCommunicationCapture")) {
-                        try { mixBuilderClass.getMethod(name, Boolean::class.javaPrimitiveType)
-                                .invoke(mixBuilder, true); voiceOk = true; break
-                        } catch (_: Exception) { }
-                    }
-                    diag += " voiceCaptureSetter=${if (voiceOk) "ok" else "missing"}"
-                }
+
                 val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
                 val policyBuilder = policyBuilderClass.getDeclaredConstructor(Context::class.java).newInstance(shellBase)
                 policyBuilderClass.getMethod("addMix", mix.javaClass).invoke(policyBuilder, mix)
@@ -287,14 +282,26 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 return Triple(result, built, mix)
             }
             val allMode = uids == null || uids.isEmpty()
-            var voiceIncluded = allMode
-            var attempt = buildAndRegister(allMode)
-            if (attempt.first != 0 && allMode) {
-                diag += " voiceMixDenied=${attempt.first} fallbackNoVoice"
-                voiceIncluded = false
-                attempt = buildAndRegister(false)
+            var attempt: Triple<Int, Any?, Any?> = Triple(-999, null, null)
+            var chosen: AudioAttempt? = null
+            for (plan in audioAttemptPlan(allMode)) {
+                try {
+                    val a = buildAndRegister(plan)
+                    if (a.first == 0) { attempt = a; chosen = plan; break }
+                    diag += " attemptDenied=${a.first} voice=${plan.includeVoice} guidance=${plan.guidance}"
+                    // unregister partially registered policy
+                    a.second?.let { built -> try {
+                        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        AudioManager::class.java.getMethod("unregisterAudioPolicy", built.javaClass).invoke(am, built)
+                    } catch (_: Exception) { } }
+                    attempt = a
+                } catch (e: Exception) {
+                    val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+                    diag += " attemptThrew=${cause.javaClass.simpleName}:${cause.message} voice=${plan.includeVoice} guidance=${plan.guidance}"
+                }
             }
-            diag += " voiceIncluded=$voiceIncluded usages=${shellAudioUsages(voiceIncluded).joinToString(",")}"
+            val voiceIncluded = chosen?.includeVoice ?: false
+            diag += " voiceIncluded=$voiceIncluded usages=${(chosen?.let { shellAudioUsages222(it) } ?: intArrayOf()).joinToString(",")}"
             val result = attempt.first
             if (result != 0) return fail(-3, "registerAudioPolicy=$result")
             val built = attempt.second!!

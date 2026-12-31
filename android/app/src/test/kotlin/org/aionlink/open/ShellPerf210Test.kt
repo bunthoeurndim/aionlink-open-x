@@ -15,7 +15,7 @@ class ShellPerf210Test {
   val perf=File("src/main/kotlin/org/aionlink/open/PerfMonitor.kt").readText()
   assertTrue(perf.contains("GREEN")); assertTrue(perf.contains("drainPer10Min"))
   assertTrue(perf.contains("miniAppFps")); assertTrue(perf.contains("frameDrops"))
-  assertTrue(perf.contains("encodeMsPerFrame")); assertTrue(perf.contains("Performance history (221"))
+  assertTrue(perf.contains("encodeMsPerFrame")); assertTrue(perf.contains("Performance history (222"))
   val main=File("src/main/kotlin/org/aionlink/open/MainActivity.kt").readText()
   assertTrue(main.contains("Performance (221)")); assertTrue(main.contains("PerfMonitor.snapshot"))
   val car=File("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt").readText()

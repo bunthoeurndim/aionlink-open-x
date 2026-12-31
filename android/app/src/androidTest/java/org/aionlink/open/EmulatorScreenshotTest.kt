@@ -130,7 +130,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (221)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (222)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -350,7 +350,14 @@ class EmulatorScreenshotTest {
     // body.aa-theme hardcoded #101112 rail/body/media card, so Light
     // only restyled sub-screens. Assert computed colours + screenshot
     // pixels (rail strip + media-card side), then restore dark.
-    @Test fun lightMode221() {
+    @Test fun audioPolicy222Reflection() {
+        // 222: voice setter lives on AudioMixingRule.Builder, not AudioMix.Builder.
+        val rule = try { Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder") }
+            catch (_: Exception) { Class.forName("android.media.AudioMixingRule\$Builder") }
+        assertTrue(rule.methods.any { it.name == "voiceCommunicationCaptureAllowed" })
+        assertTrue(audioAttemptPlan(true).all { !it.privileged })
+    }
+    @Test fun lightMode222() {
         val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<Activity>(intent).use { scenario ->
@@ -376,51 +383,84 @@ class EmulatorScreenshotTest {
                     .associate { it.groupValues[1] to it.groupValues[2].toInt() }
                 assertTrue("computed colours light: $colors",
                     (nums["body"] ?: 0) > 200 && (nums["rail"] ?: 0) > 200 && (nums["pill"] ?: 0) > 200)
-                // Pixel proof: sample the rail/media rects the page
-                // actually painted (stage is letterboxed on the
-                // portrait emulator, so fixed screen fractions miss
-                // it), polling while the WebView repaints.
+                // 222 pixel proof: map CSS rect -> screenshot px via
+                // the WebView's real screen location + devicePixelRatio.
+                // 221 scaled by bmp.width/innerWidth with origin (0,0),
+                // but the screenshot is the full display and the root
+                // is padded by system-bar insets (side nav bar in
+                // landscape), so the sample could sit entirely in the
+                // black nav/inset strip: rail frac was exactly 0.0
+                // while computed colours were already light.
+                val webLoc = IntArray(2); var webW = 0; var webH = 0
+                scenario.onActivity { act ->
+                    val webs = mutableListOf<android.webkit.WebView>()
+                    fun collect(v: android.view.View) {
+                        if (v is android.webkit.WebView) webs.add(v)
+                        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+                    }
+                    collect(act.window.decorView)
+                    val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
+                        ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+                    web?.getLocationOnScreen(webLoc); webW = web?.width ?: 0; webH = web?.height ?: 0
+                }
+                val overlay = device.findObject(
+                    androidx.test.uiautomator.By.textContains("Shell connecting")) != null
                 var railFrac = 0.0; var pillFrac = 0.0; var rectInfo = ""
+                var diag = ""
                 for (attempt in 1..15) {
                     rectInfo = js(scenario, "(function(){NightMapTest.setDisplayMode('light');" +
                         "function r(id){var b=document.getElementById(id).getBoundingClientRect();" +
                         "return [b.left,b.top,b.right,b.bottom].map(Math.round).join(',')}" +
-                        "return 'rail='+r('rail')+' pill='+r('mediaPill')+" +
-                        "' vw='+innerWidth+' vh='+innerHeight})()")
+                        "var vv=window.visualViewport;" +
+                        "return 'rail='+r('rail')+' pill='+r('mediaPill')" +
+                        "+' vw='+innerWidth+' vh='+innerHeight+' dpr='+devicePixelRatio" +
+                        "+' vvx='+(vv?Math.round(vv.offsetLeft):0)+' vvy='+(vv?Math.round(vv.offsetTop):0)})()")
                     Thread.sleep(600)
                     val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
-                    fun frac(key: String): Double {
+                    fun sample(key: String): DoubleArray {
                         val m = Regex(key + "=(-?\\d+),(-?\\d+),(-?\\d+),(-?\\d+)").find(rectInfo)
-                            ?: return 0.0
-                        val vw = Regex("vw=(\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: return 0.0
-                        val vh = Regex("vh=(\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: return 0.0
-                        val sx = bmp.width / vw; val sy = bmp.height / vh
-                        val x0 = (m.groupValues[1].toDouble() * sx).toInt().coerceIn(0, bmp.width - 1)
-                        val x1 = (m.groupValues[3].toDouble() * sx).toInt().coerceIn(0, bmp.width - 1)
-                        val y0 = (m.groupValues[2].toDouble() * sy).toInt().coerceIn(0, bmp.height - 1)
-                        val y1 = (m.groupValues[4].toDouble() * sy).toInt().coerceIn(0, bmp.height - 1)
-                        var light = 0; var total = 0
-                        var y = y0 + (y1 - y0) / 4
+                            ?: return doubleArrayOf(0.0, -1.0)
+                        val dpr = Regex("dpr=([\\d.]+)").find(rectInfo)?.groupValues?.get(1)?.toDouble()
+                            ?: return doubleArrayOf(0.0, -1.0)
+                        val vvx = Regex("vvx=(-?\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
+                        val vvy = Regex("vvy=(-?\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
+                        val x0 = webLoc[0] + (m.groupValues[1].toDouble() + vvx) * dpr
+                        val x1 = webLoc[0] + (m.groupValues[3].toDouble() + vvx) * dpr
+                        val y0 = webLoc[1] + (m.groupValues[2].toDouble() + vvy) * dpr
+                        val y1 = webLoc[1] + (m.groupValues[4].toDouble() + vvy) * dpr
+                        var light = 0; var total = 0; var lumSum = 0L
+                        var y = (y0 + (y1 - y0) / 4).toInt()
                         while (y < y0 + (y1 - y0) * 3 / 4) {
-                            var x = x0 + 4
-                            while (x < x1 - 4) {
-                                val px = bmp.getPixel(x, y)
-                                val lum = (android.graphics.Color.red(px) +
-                                    android.graphics.Color.green(px) +
-                                    android.graphics.Color.blue(px)) / 3
-                                if (lum > 180) light++
-                                total++; x += 6
+                            var x = (x0 + (x1 - x0) * 0.15).toInt()
+                            while (x < x1 - (x1 - x0) * 0.15) {
+                                if (x in 0 until bmp.width && y in 0 until bmp.height) {
+                                    val px = bmp.getPixel(x, y)
+                                    val lum = (android.graphics.Color.red(px) +
+                                        android.graphics.Color.green(px) +
+                                        android.graphics.Color.blue(px)) / 3
+                                    if (lum > 180) light++
+                                    lumSum += lum; total++
+                                }
+                                x += 6
                             }
                             y += 6
                         }
-                        return if (total == 0) 0.0 else light.toDouble() / total
+                        return doubleArrayOf(
+                            if (total == 0) 0.0 else light.toDouble() / total,
+                            if (total == 0) -1.0 else lumSum.toDouble() / total)
                     }
-                    railFrac = frac("rail"); pillFrac = frac("pill")
+                    val rail = sample("rail"); val pill = sample("pill")
+                    railFrac = rail[0]; pillFrac = pill[0]
+                    diag = "bmp=" + bmp.width + "x" + bmp.height +
+                        " webLoc=" + webLoc[0] + "," + webLoc[1] +
+                        " web=" + webW + "x" + webH + " overlay=$overlay" +
+                        " railMean=" + rail[1].toInt() + " pillMean=" + pill[1].toInt() +
+                        " rect=$rectInfo"
                     if (railFrac > 0.5 && pillFrac > 0.4) break
                 }
-                shotFast("light221-aa")
-                assertTrue("rail pixels light frac=$railFrac rect=$rectInfo", railFrac > 0.5)
-                assertTrue("media card pixels light frac=$pillFrac rect=$rectInfo", pillFrac > 0.4)
+                shotFast("light222-aa")
+                assertTrue("rail pixels light frac=$railFrac $diag", railFrac > 0.5)
+                assertTrue("media card pixels light frac=$pillFrac $diag", pillFrac > 0.4)
             } finally {
                 js(scenario, "(function(){if(window.NightMapTest){" +
                     "NightMapTest.setDisplayMode('dark');NightMapTest.setHomeTheme('nightmap')}return 'restored'})()")

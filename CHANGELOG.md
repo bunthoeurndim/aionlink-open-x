@@ -1,5 +1,19 @@
 # Changes
 
+## 0.42.0.222-research — 2026-12-31
+
+Car 221: touch/overlay fine, sound not to car. Root cause proven:
+213 allowPrivilegedPlaybackCapture(true) on 48 kHz stereo mix;
+Android caps privileged capture at 16 kHz mono, AudioMix.build()
+threw, AAC frames=0, Bluetooth fallback. 222: privileged OFF,
+48 kHz stereo kept, voiceCommunicationCaptureAllowed on rule
+builder (was wrong class), exception-proof attempt chain ending
+pre-213 usages, SERVICE_VERSION 222. Wheel: 18:49 press after
+18:46 snapshot, absent by construction; logging now decrypt-failed,
+unknown any category, per-method cap, histogram/last-50 non-heartbeat.
+Light emulator sampling fix (WebView origin+DPR). Static patch,
+CI/emulator/phone/car proof pending; not hardware-verified yet.
+
 ## 0.42.0.221-research — 2026-12-30
 
 220 owner log: car-size Maps 572 ready, touch inject=true, normal

@@ -137,7 +137,17 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         WheelKeyDedupe.reset() // 216: fresh session, no stale dedupe
         val logged = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
         fun logFrame(label: String, frame: CarFrame) {
-            if (logged.getOrPut(label) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() > MAX_LOGGED_FRAMES) return
+            // 222: per-method cap, ACK/heartbeat excluded so a wheel
+            // method 17/unknown cannot be hidden by cap consumption.
+            if (frame.category == 7 || frame.method == SessionControlServer.METHOD_HEARTBEAT) {
+                if (frame.category != 7) return
+                // ACKs: log first 5 only
+                if (logged.getOrPut(label + ":ack") { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() > 5) return
+            } else if (logged.getOrPut(label + ":" + frame.category + ":" + frame.method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() > 10) {
+                if (logged.getOrPut(label + ":caphit:" + frame.method) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() == 1)
+                    event("Channel $label log cap hit method=${frame.method} (222 per-method)")
+                return
+            }
             event("Channel $label received: category=${frame.category}; method=${frame.method} " +
                 "(${SessionControlServer.methodName(frame.method)}); type=${frame.messageType}")
         }
@@ -314,7 +324,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         if (!WheelKeyDedupe.accept(action, keyCode, SystemClock.uptimeMillis())) {
             event("wheel-key $source duplicate DOWN keyCode=$keyCode deduped"); return }
         val ok = deliverMediaKey(UibcEvent.Key(action, keyCode, metaState))
-        event("wheel-key $source dispatched keyCode=$keyCode action=$action ok=$ok")
+        event("wheel-key $source dispatched keyCode=$keyCode action=$action ok=$ok route=mediaSession")
         if (ok) mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
     }
 

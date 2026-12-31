@@ -55,8 +55,10 @@ fun decodeSoundApps(saved: String?): Set<String> =
  * Build 213: usages the shell loopback mix matches in ALL mode.
  * MEDIA/GAME/UNKNOWN alone left Google Maps guidance
  * (USAGE_ASSISTANCE_NAVIGATION_GUIDANCE) on the phone speaker.
- * Guidance/sonification need privileged playback capture on the
- * rule (service sets it); voice-communication usages are the
+ * Guidance/sonification are matched by usage on the loopback rule;
+ * privileged playback capture is NOT used (222: Android caps it at
+ * 16 kHz mono, which broke the 48 kHz stereo mix in 213-221).
+ * Voice-communication usages are the
  * VoIP-call attempt (WhatsApp etc. play remote voice as
  * USAGE_VOICE_COMMUNICATION) and need voice-capture allowance +
  * CAPTURE_VOICE_COMMUNICATION_OUTPUT — service falls back to
@@ -79,3 +81,18 @@ fun shellAudioUsages(includeVoice: Boolean): IntArray =
         android.media.AudioAttributes.USAGE_UNKNOWN,
         android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
         android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+
+/** 222: one registration attempt. privileged is always false at
+ * 48 kHz stereo (platform cap 16 kHz / 1 channel). */
+data class AudioAttempt(val includeVoice: Boolean, val guidance: Boolean, val privileged: Boolean = false)
+fun audioAttemptPlan(allMode: Boolean): List<AudioAttempt> =
+    if (allMode) listOf(AudioAttempt(true,true), AudioAttempt(false,true), AudioAttempt(false,false))
+    else listOf(AudioAttempt(true,true), AudioAttempt(false,true))
+fun privilegedFormatLegal(sampleRate: Int, channels: Int, bytesPerSample: Int): Boolean =
+    sampleRate <= 16000 && channels <= 1 && bytesPerSample <= 2
+fun shellAudioUsages222(attempt: AudioAttempt): IntArray =
+    if (!attempt.guidance) intArrayOf(
+        android.media.AudioAttributes.USAGE_MEDIA,
+        android.media.AudioAttributes.USAGE_GAME,
+        android.media.AudioAttributes.USAGE_UNKNOWN)
+    else shellAudioUsages(attempt.includeVoice)

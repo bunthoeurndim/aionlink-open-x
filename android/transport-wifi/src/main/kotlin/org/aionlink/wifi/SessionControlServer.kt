@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class ControlChannelStatus(
     val stage: String = "IDLE", val received: Int = 0, val heartbeatsReceived: Int = 0,
-    val heartbeatsSent: Int = 0, val acksSent: Int = 0, val lastMethods: List<Int> = emptyList(),
+    val heartbeatsSent: Int = 0, val acksSent: Int = 0, val lastMethods: List<Int> = emptyList(), val histogram: String = "",
     val decryptFailures: Int = 0, val carConfig: String = "no response"
 )
 
@@ -143,7 +143,9 @@ class SessionControlServer(
     private fun publish(next: String? = null) {
         if (next != null) stage = next
         onStatus(ControlChannelStatus(stage, received.get(), heartbeatsIn.get(), heartbeatsOut.get(), acks.get(),
-            synchronized(methods) { methods.takeLast(8) }, failures.get(), carConfig))
+            synchronized(methods) { methods.filter { it != 1001 }.takeLast(50) },
+            synchronized(methods) { methods.groupingBy { it }.eachCount().entries.sortedBy { it.key }.joinToString(",") { "${it.key}x${it.value}" } },
+            failures.get(), carConfig))
     }
 
     /** Binds synchronously so the listener exists before AuthConfirm is sent. */
@@ -218,11 +220,17 @@ class SessionControlServer(
                     "(${CustomKeyEvent.keyName(key.keyCode)}) meta=${key.metaState} ts=${key.timestampMs} seq=${parsed.sequence}")
                 if (active) onKeyEvent(key)
             }
-            if (control && methodName(parsed.method) == "unknown" && unknownControlLogged < 60) {
+            if (control && parsed.method == METHOD_CUSTOM_KEY_EVENT && plain == null) {
+                onEvent("wheel-key CONTROL12 DECRYPT-FAILED seq=${parsed.sequence} bodyBytes=${body.size}")
+            }
+            if (plain == null && body.isNotEmpty()) {
+                onEvent("frame DECRYPT-FAILED category=${parsed.category} method=${parsed.method} seq=${parsed.sequence} bodyBytes=${body.size}")
+            }
+            if (methodName(parsed.method) == "unknown" && unknownControlLogged < 60) {
                 // 216: unknown CONTROL methods logged (bounded) — a wheel
                 // key arriving on an unmapped method must not be silent.
                 unknownControlLogged++
-                onEvent("CONTROL unknown method=${parsed.method} type=${parsed.messageType} " +
+                onEvent("frame unknown category=${parsed.category} method=${parsed.method} type=${parsed.messageType} " +
                     "seq=${parsed.sequence} bodyBytes=${plain?.size ?: -1}")
             }
             if (parsed.messageType == UCarFrameWriter.TYPE_SEND_SYNC) {
