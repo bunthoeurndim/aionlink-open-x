@@ -54,7 +54,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 224 display-group lock
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
-    @Volatile private var lastMiniUserActivityAt = 0L // 225 pre-doze poke
+    @Volatile private var lastMiniUserActivityAt = 0L // 226 pre-doze poke
     @Volatile private var keepAwake = false
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
@@ -70,6 +70,76 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         val out = proc.inputStream.bufferedReader().readText(); val err = proc.errorStream.bufferedReader().readText()
         proc.waitFor(); "exit=${proc.exitValue()} out=$out err=$err"
     } catch (e: Exception) { "FAILED ${e.javaClass.simpleName}: ${e.message}" }
+    /** 226: inject BACK (or any key) on the mini display, same
+     *  hidden injectInputEvent path as touch. DOWN+UP, displayId set
+     *  and verified -- never display 0 (phone panel). */
+    override fun injectKey(displayId: Int, keyCode: Int): String {
+        val ctx = context ?: return "no-context"
+        if (displayId <= 0) return "bad-display"
+        return try {
+            val im = ctx.getSystemService(android.hardware.input.InputManager::class.java)
+            val inject = im.javaClass.getMethod("injectInputEvent",
+                android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
+            val now = SystemClock.uptimeMillis()
+            var ok = true
+            for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                val ev = android.view.KeyEvent(now, SystemClock.uptimeMillis(), action, keyCode, 0)
+                try {
+                    android.view.KeyEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                        .invoke(ev, displayId)
+                } catch (_: Exception) { }
+                val got = try { android.view.KeyEvent::class.java.getMethod("getDisplayId").invoke(ev) as? Int }
+                    catch (_: Exception) { null }
+                if (got != null && got != displayId) return "display-mismatch got=$got want=$displayId"
+                if (inject.invoke(im, ev, 1) != true) ok = false
+            }
+            "injectKey226 key=$keyCode display=$displayId ok=$ok"
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            "injectKey226 FAILED ${c.javaClass.simpleName}: ${c.message}"
+        }
+    }
+
+    /** 226: native keyboard on the car/mini display, never the phone.
+     *  AOSP: IME shows locally only on a TRUSTED display whose IME
+     *  policy is DISPLAY_IME_POLICY_LOCAL(0); default for non-default
+     *  displays is FALLBACK(1) = keyboard on the phone (owner: unsafe
+     *  while driving). Policy is @hide WindowManager, settable from
+     *  this shell process (CTS does it under shell identity), applied
+     *  after creation and read back -- Samsung may ignore it, the
+     *  readback in diagnostics is the proof. Gboard preferred (owner):
+     *  if installed, enable+set it as default IME via `ime` (global,
+     *  logged with previous default; never a silent settings put). */
+    override fun prepareKeyboard226(displayId: Int): String {
+        val ctx = context ?: return "no-context"
+        val sb = StringBuilder("keyboard226 display=$displayId")
+        try {
+            val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+            val set = wm.javaClass.getMethod("setDisplayImePolicy",
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            val get = wm.javaClass.getMethod("getDisplayImePolicy", Int::class.javaPrimitiveType)
+            sb.append(" policyBefore=").append(get.invoke(wm, displayId))
+            set.invoke(wm, displayId, 0 /* DISPLAY_IME_POLICY_LOCAL */)
+            sb.append(" policyAfter=").append(get.invoke(wm, displayId))
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            sb.append(" policy FAILED ").append(c.javaClass.simpleName).append(": ").append(c.message)
+        }
+        try {
+            val prev = execShell("settings get secure default_input_method").substringAfter("out=").trim()
+            val list = execShell("ime list -s")
+            val gboard = "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+            sb.append(" imeBefore=").append(prev.take(90))
+            if (list.contains("com.google.android.inputmethod.latin")) {
+                if (!prev.contains("com.google.android.inputmethod.latin")) {
+                    execShell("ime enable $gboard"); execShell("ime set $gboard")
+                    sb.append(" gboard=set")
+                } else sb.append(" gboard=already-default")
+            } else sb.append(" gboard=not-installed")
+        } catch (e: Exception) { sb.append(" ime FAILED ${e.javaClass.simpleName}") }
+        return sb.toString()
+    }
+
     override fun prepareBankMode(pkg: String?): String {
         // Build 106: only ever grant our own package, and report the
         // grant exit codes instead of an unconditional "ok".
@@ -440,6 +510,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height
         val displayId = display.display.displayId
+        // 226: keyboard local to this trusted display from the start.
+        val kb226 = prepareKeyboard226(displayId)
         // Build 108: keep-alive only for car-connected mini-apps.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
@@ -448,7 +520,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // Build 146: second launch brings the activity to front /
         // gives the display input focus; first launch alone left
         // touch dead on the owner's phone (path=atm, no -12).
-        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus" }
+        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus $kb226" }
         releaseMiniAppDisplay()
         return "-12|all launch paths refused (see log)"
     }
@@ -670,7 +742,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
 
-    // 225: userActivity is ignored while a power group is asleep/
+    // 226: userActivity is ignored while a power group is asleep/
     // dozing (AOSP PMS), and requestDisplayPower(STATE_UNKNOWN)
     // only resets to the power-manager state (223 log: =false,
     // virtualState stayed 4 DOZE_SUSPEND). The only group-scoped
@@ -688,7 +760,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 it.name == "wakeUpWithDisplayId" && it.parameterTypes.size == 5 &&
                     it.parameterTypes[4] == Int::class.javaPrimitiveType }
                 ?: return "no-wakeUpWithDisplayId"
-            m.invoke(pm, SystemClock.uptimeMillis(), 0, "AionLink:mini-touch225", "com.android.shell", displayId)
+            m.invoke(pm, SystemClock.uptimeMillis(), 0, "AionLink:mini-touch226", "com.android.shell", displayId)
             "wakeUpWithDisplayId=ok"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
@@ -791,12 +863,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
                 }
-                // 225: reset mini-group timeout BEFORE doze; after
+                // 226: reset mini-group timeout BEFORE doze; after
                 // doze userActivity is ignored. 15s << screen timeout.
                 if (!interactive && state == 2 && !virtualPowerWakesPanel &&
                     SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 15_000) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                    keepLog = "screen=off virtualState=2 userActivity225=" + userActivityMini(keepDisplayId)
+                    keepLog = "screen=off virtualState=2 userActivity226=" + userActivityMini(keepDisplayId)
                 }
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&

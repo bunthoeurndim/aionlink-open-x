@@ -66,6 +66,7 @@ class AppsPreviewActivity : ComponentActivity() {
     /** Build 87: Maps mini-app embedded in the stage (replaces GNav). */
     private var miniView: MiniAppSurfaceView? = null
     private var miniOverlay: StageOverlay? = null
+    private var miniToolbar226: MiniToolbar226? = null // 226
     private var rootView: FrameLayout? = null
     private var themeListener: ((Boolean) -> Unit)? = null
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
@@ -272,10 +273,11 @@ class AppsPreviewActivity : ComponentActivity() {
                     // stale-ready/clickable on return.
                     miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                     overlay.show(x, y, w, h, scale, stageX, stageY)
+                    miniToolbar226?.show226()
                     view.open(pkg, w.toInt(), h.toInt())
                 }
             },
-            onHideMiniApp = { runOnUiThread { miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
+            onHideMiniApp = { runOnUiThread { miniToolbar226?.hide226(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> runOnUiThread { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
@@ -351,6 +353,13 @@ class AppsPreviewActivity : ComponentActivity() {
             }
         }.also { root.addView(it) }
         root.addView(ytView)
+        // 226 floating toolbar (Preview parity with car).
+        miniToolbar226 = MiniToolbar226(this,
+            onBack = { miniViews.values.firstOrNull { it.isReady }?.toolbarBack() },
+            onHome = { webView?.evaluateJavascript("NightMapTest.railTap('home')", null) },
+            onKeyboard = { miniViews.values.firstOrNull { it.isReady }?.toolbarKeyboard() },
+            onClose = { webView?.evaluateJavascript("NightMapTest.railTap('home')", null) },
+        ).also { root.addView(it) }
         aaMapButton = TextView(this).apply {
             text = "Full map"; textSize = 20f; elevation = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(26), dp(14), dp(26), dp(14))

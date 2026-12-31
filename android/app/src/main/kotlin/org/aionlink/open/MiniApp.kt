@@ -132,6 +132,26 @@ class MiniAppHost(
      * old displayId was dead and touch went nowhere (stuck app).
      * Re-ask the service: reuse+refocus if still ours, recreate
      * if taken. */
+    /** 226: toolbar/wheel BACK into the mini-app. */
+    fun injectKey(displayId: Int, keyCode: Int) {
+        val svc = service ?: run { MiniAppLog.add("key226 no-service"); return }
+        touchQueue.post {
+            try { MiniAppLog.add(svc.injectKey(displayId, keyCode)) }
+            catch (e: Exception) { MiniAppLog.add("key226 error ${e.javaClass.simpleName}: ${e.message}") }
+        }
+    }
+    /** 226: re-assert LOCAL IME policy + Gboard, refocus the app so
+     *  tapping its text field raises the keyboard ON THE CAR. Shell
+     *  cannot fabricate the app's IME client, so the field tap is
+     *  still what shows it -- this guarantees it shows locally. */
+    fun prepareKeyboard(displayId: Int) {
+        val svc = service ?: run { MiniAppLog.add("keyboard226 no-service"); return }
+        touchQueue.post {
+            try { MiniAppLog.add(svc.prepareKeyboard226(displayId)) }
+            catch (e: Exception) { MiniAppLog.add("keyboard226 error ${e.javaClass.simpleName}: ${e.message}") }
+        }
+    }
+
     fun reshow(newSurface: Surface) {
         surface = newSurface
         val svc = service
@@ -209,6 +229,11 @@ class MiniAppSurfaceView(
      *  false, opaque placeholder in the rect — never a transparent
      *  touch-swallowing layer over the dashboard. */
     val isReady: Boolean get() = miniSurfaceReady(displayId, wanted)
+    /** 226 toolbar callbacks, set by the hosting container. */
+    var onToolbarHome: (() -> Unit)? = null
+    var onToolbarClose: (() -> Unit)? = null
+    fun toolbarBack() { if (isReady) host?.injectKey(displayId, android.view.KeyEvent.KEYCODE_BACK) }
+    fun toolbarKeyboard() { if (isReady) host?.prepareKeyboard(displayId) }
     val auditState: String
         get() = "mini pkg=$pkg wanted=$wanted display=$displayId ready=$isReady " +
             "host=${host != null} keepHost=$keepHost " +

@@ -88,10 +88,32 @@ class CarModeDisplay(
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
             if (externalContent) { relay = SurfaceRelay(input, width, height); watchThermal(); return } // 209 relay first
-            val virtual = context.getSystemService(DisplayManager::class.java).createVirtualDisplay(
-                "AionLink-car", width, height, DENSITY, input,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-            ) ?: error("No virtual display")
+            // 226: dashboard keyboard must show ON THE CAR, never the
+            // phone. That needs a TRUSTED display + IME policy LOCAL
+            // (shell-set, read back). App uid may be refused TRUSTED:
+            // fall back to the proven flags and the Keyboard button
+            // then refuses instead of falling back to the phone.
+            val dm226 = context.getSystemService(DisplayManager::class.java)
+            val virtual = try {
+                dm226.createVirtualDisplay("AionLink-car", width, height, DENSITY, input,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                    1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or 16384 /* OWN_FOCUS */)
+                    ?: error("No virtual display")
+            } catch (e: Exception) {
+                onNote("226 dashboard trusted display refused (${e.javaClass.simpleName}); keyboard stays gated")
+                dm226.createVirtualDisplay("AionLink-car", width, height, DENSITY, input,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
+                    ?: error("No virtual display")
+            }
+            // 226: ask shell to set IME policy LOCAL + Gboard, log readback.
+            Thread {
+                try {
+                    val r = ShellService.service?.prepareKeyboard226(virtual.display.displayId)
+                    onNote("226 dashboard $r")
+                } catch (e: Exception) { onNote("226 dashboard keyboard policy failed ${e.javaClass.simpleName}") }
+            }.start()
             display = virtual
             presentation = if (!externalContent) object : Presentation(context, virtual.display) {
                 override fun onCreate(savedInstanceState: Bundle?) {
@@ -173,25 +195,18 @@ class CarModeDisplay(
         val pill = object : Presentation(context, target) {
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
-                val light = DashboardBridge.effectiveLight(context)
-                val button = TextView(context).apply {
-                    text = "‹ Dashboard"
-                    textSize = 20f
-                    setTextColor(if (light) 0xFF17191A.toInt() else Color.WHITE)
-                    gravity = Gravity.CENTER
-                    setPadding(44, 24, 44, 24)
-                    background = GradientDrawable().apply {
-                        cornerRadius = 56f
-                        setColor(if (light) 0xE6FFFFFF.toInt() else 0xCC17181C.toInt())
-                    }
-                    isClickable = true
-                    setOnClickListener { closeMiniApp() }
-                }
-                setContentView(button)
+                // 226: floating toolbar on the mini display itself.
+                val toolbar = MiniToolbar226(context,
+                    onBack = { miniAppHost?.injectKey(displayId, android.view.KeyEvent.KEYCODE_BACK) },
+                    onHome = { closeMiniApp() },
+                    onKeyboard = { miniAppHost?.prepareKeyboard(displayId) },
+                    onClose = { closeMiniApp() })
+                setContentView(toolbar)
+                toolbar.show226()
                 window?.setLayout(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                window?.setGravity(Gravity.BOTTOM or Gravity.START)
-                window?.attributes = window?.attributes?.apply { x = 32; y = 32 }
+                window?.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                window?.attributes = window?.attributes?.apply { y = 32 }
             }
         }
         miniAppPill = pill
@@ -289,7 +304,12 @@ class CarModeDisplay(
         if ((action and 0xFF) == MotionEvent.ACTION_DOWN) { miniTouchLatched = null; latchedMiniView = null }
         // 224: once latched, MOVE/UP/CANCEL go to the same view even
         // outside its rect, else the mini app never receives UP.
-        val miniTarget = if (miniTouchLatched == true) latchedMiniView
+        // 226: toolbar over the mini rect is native; DOWN inside it
+        // goes to root dispatch (toolbar buttons), never mini latch.
+        val onToolbar = (action and 0xFF) == MotionEvent.ACTION_DOWN &&
+            pointers.firstOrNull()?.let { dashboard?.toolbarContains226(it.x, it.y) } == true
+        val miniTarget = if (onToolbar) null
+            else if (miniTouchLatched == true) latchedMiniView
             else if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
             // Build 99: only touches INSIDE the mini-app go to it;
             // rail/strip taps must reach the dashboard page.
@@ -373,6 +393,20 @@ class CarModeDisplay(
      * page had no way back at all, and this key used to do nothing.
      * Otherwise it still does nothing (it never reaches the phone).
      */
+    /** 226 wheel middle long-press / toolbar Back routing. */
+    fun toolbarBack226() {
+        main.post {
+            val id = miniAppDisplayId
+            when {
+                miniAppActive && id > 0 ->
+                    miniAppHost?.injectKey(id, android.view.KeyEvent.KEYCODE_BACK)
+                dashboard?.visibleMiniView() != null ->
+                    dashboard?.visibleMiniView()?.toolbarBack()
+                else -> dashboard?.handleBackKey()
+            }
+        }
+    }
+
     fun key(keyCode: Int) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             main.post { if (miniAppActive) closeMiniApp() else dashboard?.handleBackKey() }
@@ -515,6 +549,33 @@ class CarDashboardView(
         visibility = View.GONE; isClickable = true
         setOnClickListener { webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
     }
+    /** 226 floating toolbar over embedded mini-apps. */
+    private val miniToolbar = MiniToolbar226(context,
+        onBack = { visibleMiniView()?.toolbarBack() },
+        onHome = { webView.evaluateJavascript("NightMapTest.railTap('home')", null) },
+        onKeyboard = { visibleMiniView()?.toolbarKeyboard() ?: dashboardKeyboard226() },
+        onClose = { webView.evaluateJavascript("NightMapTest.railTap('home')", null) })
+
+    /** 226 dashboard (WebView) keyboard: only when shell readback
+     *  proves IME policy LOCAL on this display; otherwise refuse --
+     *  fallback would put Gboard on the phone while driving. */
+    fun dashboardKeyboard226() {
+        val displayId = display?.displayId ?: -1
+        Thread {
+            val r = try { ShellService.service?.prepareKeyboard226(displayId) } catch (_: Exception) { null }
+            MiniAppLog.add("dashboard keyboard226 display=$displayId $r")
+            if (r != null && r.contains("policyAfter=0")) main.post {
+                webView.isFocusable = true; webView.isFocusableInTouchMode = true
+                webView.requestFocus()
+                val imm = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                val shown = imm?.showSoftInput(webView, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                MiniAppLog.add("dashboard keyboard226 showSoftInput=$shown focus=${webView.hasFocus()}")
+            } else main.post {
+                onAppsNote("Keyboard blocked: car display IME policy not LOCAL (would show on phone) — see diagnostics")
+            }
+        }.start()
+    }
+
     private val gnavBackButton: TextView = TextView(context).apply {
         text = "‹ Back"
         textSize = 20f; elevation = 12f
@@ -582,11 +643,12 @@ class CarDashboardView(
                 miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
+                miniToolbar.show226()
                 // 215: no bringToFront — pills stay above the mini surface.
                 view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
-        onHideMiniApp = { main.post { miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
+        onHideMiniApp = { main.post { miniToolbar.hide226(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> main.post { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215: destroy() also removeView
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
@@ -710,6 +772,12 @@ class CarDashboardView(
     /** 215: touch latch target only when the mini surface is READY
      *  (host displayId>0). A not-ready surface must not latch the
      *  gesture; the dashboard page receives it instead. */
+    /** 226: car touch DOWN inside toolbar must not latch to mini. */
+    fun toolbarContains226(x: Int, y: Int): Boolean =
+        miniToolbar.visibility == View.VISIBLE &&
+        x >= miniToolbar.left && x <= miniToolbar.right &&
+        y >= miniToolbar.top && y <= miniToolbar.bottom
+
     fun visibleMiniView(): MiniAppSurfaceView? =
         miniViews.entries.firstOrNull {
             // 224 stale-ready guard: actually visible/enabled/attached
@@ -757,7 +825,8 @@ class CarDashboardView(
             webView.evaluateJavascript("window.__aaSplitMap&&window.__aaSplitMap()", null)
             return true
         }
-        if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible && !miniOverlay.isVisible) return false
+        if (!youTubeOverlay.isVisible && !gnavOverlay.isVisible && !miniOverlay.isVisible &&
+            miniOverlays.values.none { it.isVisible }) return false // 226 embedded minis
         webView.evaluateJavascript("NightMapTest.railTap('home')", null)
         return true
     }
@@ -799,6 +868,7 @@ class CarDashboardView(
         addView(youTubeView)
         addView(homeOverlay)
         addView(aaMapButton)
+        addView(miniToolbar)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".

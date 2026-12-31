@@ -33,4 +33,8 @@ interface IShizukuAudioService {
     String injectTouchResult(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);
     /** 211 shell exec via live binder, reuse no ADB. */
     String execShell(String cmd);
+    /** 226: inject a key (BACK) on the mini display. */
+    String injectKey(int displayId, int keyCode);
+    /** 226: set DISPLAY_IME_POLICY_LOCAL + prefer Gboard; returns readback log. */
+    String prepareKeyboard226(int displayId);
 }

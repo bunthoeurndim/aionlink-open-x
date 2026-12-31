@@ -1,5 +1,29 @@
 # Changes
 
+## 0.42.0.226-research — 2027-01-01
+
+Floating mini-app toolbar + native keyboard + wheel Back.
+Owner: mini-apps need Back out of fullscreen, no keyboard;
+floating menu AND wheel middle long-press; keyboard must NOT be
+on the phone (safety), Gboard preferred on dashboard + mini-app.
+226: MiniToolbar226 (Back/Home/Keyboard/Close, auto-collapse to
+handle in 5s) over embedded mini-apps (car + Preview) and as the
+fullscreen mini Presentation (replaces Dashboard pill). Back =
+shell injectKey KEYCODE_BACK on the mini display. Wheel middle
+(85) short press = play/pause (held until UP), long press
+>=600ms = Back, media suppressed. Keyboard: AOSP shows IME
+locally only on a TRUSTED display with DISPLAY_IME_POLICY_LOCAL;
+default is FALLBACK = phone. Shell prepareKeyboard226 sets
+policy LOCAL via hidden WindowManager + readback log, enables/
+sets Gboard if installed (previous default logged). Mini display
+already trusted; dashboard display now tries TRUSTED+OWN_GROUP+
+OWN_FOCUS with fallback to proven flags, and its Keyboard button
+refuses unless readback policyAfter=0 (never phone fallback).
+Shell cannot fabricate the mini-app's IME client: Keyboard
+re-asserts policy/Gboard, tapping the app's text field raises
+Gboard on the car. CI/emulator/car proof pending; diagnostics
+keyboard226 policyBefore/After + imeBefore/gboard lines prove it.
+
 ## 0.42.0.225-research — 2027-01-01
 
 Screen-off mini touch, take 2. 223 log: virtualState=4

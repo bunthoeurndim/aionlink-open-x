@@ -8,9 +8,9 @@ import java.io.File
 class Build224Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version224(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 225"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.225-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 225"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 226"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.226-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 226"))
   }
   @Test fun preflightDecision(){
     assertTrue(screenOffPreflight224(false, 1, 0))       // panel off, virtual not ON
@@ -43,7 +43,7 @@ class Build224Test {
     assertTrue(ms.contains("getActiveSessions"))
     assertTrue(ms.contains("transportControls.pause()"))
     assertTrue(ms.contains("KEYCODE_MEDIA_PAUSE"))
-    assertFalse(ms.contains("KEYCODE_MEDIA_PLAY_PAUSE"))
+    assertFalse(ms.contains("KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE")) // code form; doc comment names the toggle it avoids
     assertTrue(ms.contains("YouTubeSession.pause()"))
     assertTrue(ms.contains("LocalMusicPlayer.pause()"))
     val ps=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")

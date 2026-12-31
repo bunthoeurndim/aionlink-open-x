@@ -35,7 +35,7 @@ class Build213Test {
     }
     @Test fun screenOffTouchNoPhysicalWake() {
         val svc = src("ShizukuAudioService.kt")
-        assertTrue(svc.contains("retry213")); assertTrue(svc.contains("requestVirtualDisplayPower(displayId)"))
+        assertTrue(svc.contains("retry213")); assertTrue(svc.contains("wakeMiniGroup(displayId)")) // 225 renamed recovery entry; requestVirtualDisplayPower is its helper
         assertTrue(svc.contains("panelWoke=powerRequestDisabledSession"))
         assertFalse(svc.contains("KEYCODE_WAKEUP,"))
         assertFalse(svc.contains("allowPrivilegedPlaybackCapture(true)")) // 222: privileged caps 16k mono, broke 48k stereo

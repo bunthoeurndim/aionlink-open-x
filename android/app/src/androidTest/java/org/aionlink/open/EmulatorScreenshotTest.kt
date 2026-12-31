@@ -131,7 +131,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (225)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (226)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -364,6 +364,26 @@ class EmulatorScreenshotTest {
             (rule.methods + rule.declaredMethods).map { it.name }.distinct().sorted().joinToString(","))
         assertTrue(audioAttemptPlan(true).all { !it.privileged })
     }
+    @Test fun miniToolbar226() {
+        val act = androidx.test.core.app.ActivityScenario.launch(AppsPreviewActivity::class.java)
+        act.onActivity { a ->
+            var fired = ""
+            val tb = MiniToolbar226(a,
+                onBack = { fired += "back" }, onHome = { fired += "home" },
+                onKeyboard = { fired += "keys" }, onClose = { fired += "close" })
+            (a.window.decorView as android.view.ViewGroup).addView(tb)
+            tb.show226()
+            org.junit.Assert.assertEquals(android.view.View.VISIBLE, tb.visibility)
+            org.junit.Assert.assertTrue(tb.isExpanded226)
+            // click Back button (first child)
+            (tb.getChildAt(0) as android.view.View).performClick()
+            org.junit.Assert.assertEquals("back", fired)
+            tb.hide226()
+            org.junit.Assert.assertEquals(android.view.View.GONE, tb.visibility)
+        }
+        act.close()
+    }
+
     @Test fun lightMode222() {
         val intent = Intent(instr.targetContext, AppsPreviewActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
