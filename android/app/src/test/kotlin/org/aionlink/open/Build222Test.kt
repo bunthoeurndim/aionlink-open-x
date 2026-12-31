@@ -19,6 +19,10 @@ class Build222Test {
     assertTrue(t.contains("getLocationInWindow(webLoc)")) // PixelCopy window coords
     assertTrue(t.contains("PixelCopy.request"))
     assertTrue(t.contains("devicePixelRatio"))
+    // fix3 deterministic light: apply once, wait painted+computed,
+    // scale from actual WebView px/CSS px, PixelCopy WebView rect.
+    assertTrue(t.contains("__lightPainted"))
+    assertTrue(t.contains("val scaleX = webW / vw"))
     assertFalse(t.contains("bmp.width / vw"))
     assertFalse(t.contains("bmp.height / vh"))
   }
@@ -38,8 +42,13 @@ class Build222Test {
     assertTrue(svc.contains("attemptThrew"))
   }
   @Test fun wheelLogging222(){
-    val proj=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
-    assertTrue(proj.contains("histogram"))
-    assertTrue(proj.contains("DECRYPT-FAILED"))
+    // histogram/DECRYPT-FAILED live in transport-wifi
+    // SessionControlServer, not ProjectionSession (fix3:42).
+    val ctl=listOf("../transport-wifi/src/main/kotlin/org/aionlink/wifi/SessionControlServer.kt",
+      "android/transport-wifi/src/main/kotlin/org/aionlink/wifi/SessionControlServer.kt",
+      "transport-wifi/src/main/kotlin/org/aionlink/wifi/SessionControlServer.kt")
+      .map(::File).first{it.exists()}.readText()
+    assertTrue(ctl.contains("histogram"))
+    assertTrue(ctl.contains("wheel-key CONTROL12 DECRYPT-FAILED"))
   }
 }

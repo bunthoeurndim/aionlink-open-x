@@ -368,86 +368,92 @@ class EmulatorScreenshotTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<Activity>(intent).use { scenario ->
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            // 222fix3 deterministic: apply theme ONCE, then wait until
+            // computed colours are light AND a double-rAF paint flag
+            // fires. Re-calling setDisplayMode every pixel attempt
+            // (fix2) re-triggered the repaint transform each time and
+            // PixelCopy could catch the pre-paint dark frame
+            // (rail/pill mean 18 = #101112) — flaky.
             var state = ""
-            for (i in 1..20) {
+            for (i in 1..30) {
                 device.findObject(androidx.test.uiautomator.By.textContains("WHILE USING"))?.click()
                 state = js(scenario, "(function(){if(!window.NightMapTest)return 'loading';" +
+                    "if(!window.__light222){window.__light222=1;window.__lightPainted=0;" +
                     "NightMapTest.setHomeTheme('auto');NightMapTest.setDisplayMode('light');" +
+                    "requestAnimationFrame(function(){requestAnimationFrame(function(){" +
+                    "window.__lightPainted=1})})}" +
+                    "function lum(el){var c=getComputedStyle(el).backgroundColor;" +
+                    "var m=c.match(/\d+/g);return m?Math.round((+m[0]+ +m[1]+ +m[2])/3):-1}" +
                     "return document.documentElement.getAttribute('data-theme')+'|'+document.body.className+" +
-                    "'|'+NightMapTest.effectiveTheme()})()")
-                if (state.contains("light") && state.contains("aa-theme")) break
+                    "'|'+NightMapTest.effectiveTheme()+'|painted='+(window.__lightPainted||0)+" +
+                    "' body='+lum(document.body)+' rail='+lum(document.getElementById('rail'))+" +
+                    "' pill='+lum(document.getElementById('mediaPill'))})()")
+                val nums = Regex("(body|rail|pill)=(\\d+)").findAll(state)
+                    .associate { it.groupValues[1] to it.groupValues[2].toInt() }
+                if (state.contains("light") && state.contains("aa-theme") &&
+                    state.contains("painted=1") &&
+                    (nums["body"] ?: 0) > 200 && (nums["rail"] ?: 0) > 200 &&
+                    (nums["pill"] ?: 0) > 200) break
                 Thread.sleep(700)
             }
             try {
-                assertTrue("state $state", state.contains("aa-theme"))
-                waitLoadingGone(); Thread.sleep(1200)
-                val colors = js(scenario, "(function(){function lum(el){var c=getComputedStyle(el).backgroundColor;" +
-                    "var m=c.match(/\\d+/g);return m?Math.round((+m[0]+ +m[1]+ +m[2])/3):-1}" +
-                    "return 'body='+lum(document.body)+' rail='+lum(document.getElementById('rail'))+" +
-                    "' pill='+lum(document.getElementById('mediaPill'))})()")
-                val nums = Regex("(body|rail|pill)=(\\d+)").findAll(colors)
-                    .associate { it.groupValues[1] to it.groupValues[2].toInt() }
-                assertTrue("computed colours light: $colors",
-                    (nums["body"] ?: 0) > 200 && (nums["rail"] ?: 0) > 200 && (nums["pill"] ?: 0) > 200)
-                // 222 pixel proof: map CSS rect -> screenshot px via
-                // the WebView's real screen location + devicePixelRatio.
-                // 221 scaled by bmp.width/innerWidth with origin (0,0),
-                // but the screenshot is the full display and the root
-                // is padded by system-bar insets (side nav bar in
-                // landscape), so the sample could sit entirely in the
-                // black nav/inset strip: rail frac was exactly 0.0
-                // while computed colours were already light.
-                val webLoc = IntArray(2); var webW = 0; var webH = 0
-                scenario.onActivity { act ->
-                    val webs = mutableListOf<android.webkit.WebView>()
-                    fun collect(v: android.view.View) {
-                        if (v is android.webkit.WebView) webs.add(v)
-                        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
-                    }
-                    collect(act.window.decorView)
-                    val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
-                        ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
-                    web?.getLocationInWindow(webLoc); webW = web?.width ?: 0; webH = web?.height ?: 0
-                }
-                val overlay = device.findObject(
-                    androidx.test.uiautomator.By.textContains("Shell connecting")) != null
-                var railFrac = 0.0; var pillFrac = 0.0; var rectInfo = ""
-                var diag = ""
-                for (attempt in 1..15) {
-                    rectInfo = js(scenario, "(function(){NightMapTest.setDisplayMode('light');" +
+                assertTrue("theme applied+painted+computed light: $state",
+                    state.contains("aa-theme") && state.contains("painted=1"))
+                waitLoadingGone()
+                var railFrac = 0.0; var pillFrac = 0.0; var diag = ""
+                var lastRect = ""; var stable = 0
+                for (attempt in 1..20) {
+                    // Read-only probe: never re-apply theme here.
+                    val rectInfo = js(scenario, "(function(){" +
                         "function r(id){var b=document.getElementById(id).getBoundingClientRect();" +
                         "return [b.left,b.top,b.right,b.bottom].map(Math.round).join(',')}" +
-                        "var vv=window.visualViewport;" +
                         "return 'rail='+r('rail')+' pill='+r('mediaPill')" +
                         "+' vw='+innerWidth+' vh='+innerHeight+' dpr='+devicePixelRatio" +
-                        "+' vvx='+(vv?Math.round(vv.offsetLeft):0)+' vvy='+(vv?Math.round(vv.offsetTop):0)})()")
-                    Thread.sleep(600)
-                    // 222fix: PixelCopy the window (WebView-local coords).
-                    // Full-display screenshot mapping sampled nav-black
-                    // for rail (mean7) while computed rail was light.
+                        "+' theme='+document.documentElement.getAttribute('data-theme')})()")
+                    if (rectInfo == lastRect) stable++ else { stable = 0; lastRect = rectInfo }
+                    // Fresh WebView geometry every attempt (rotation /
+                    // inset layout can still be settling).
+                    val webLoc = IntArray(2); var webW = 0; var webH = 0
+                    scenario.onActivity { act ->
+                        val webs = mutableListOf<android.webkit.WebView>()
+                        fun collect(v: android.view.View) {
+                            if (v is android.webkit.WebView) webs.add(v)
+                            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) collect(v.getChildAt(i))
+                        }
+                        collect(act.window.decorView)
+                        val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
+                            ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
+                        web?.getLocationInWindow(webLoc); webW = web?.width ?: 0; webH = web?.height ?: 0
+                    }
+                    val vw = Regex("vw=(\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
+                    val vh = Regex("vh=(\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
+                    if (webW == 0 || webH == 0 || vw == 0.0 || vh == 0.0) { Thread.sleep(600); continue }
+                    // Correct sampling: scale from actual WebView px /
+                    // CSS px, not assumed devicePixelRatio; PixelCopy
+                    // only the WebView rect of the window so bitmap
+                    // origin == WebView origin (no nav/inset offset).
+                    val scaleX = webW / vw; val scaleY = webH / vh
                     var bmp: Bitmap? = null
                     val latch = java.util.concurrent.CountDownLatch(1)
                     scenario.onActivity { act ->
-                        val decor = act.window.decorView
-                        val b = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-                        android.view.PixelCopy.request(act.window, b, { r ->
+                        val b = Bitmap.createBitmap(webW, webH, Bitmap.Config.ARGB_8888)
+                        val src = android.graphics.Rect(webLoc[0], webLoc[1],
+                            webLoc[0] + webW, webLoc[1] + webH)
+                        android.view.PixelCopy.request(act.window, src, b, { r ->
                             if (r == android.view.PixelCopy.SUCCESS) bmp = b
                             latch.countDown()
                         }, android.os.Handler(android.os.Looper.getMainLooper()))
                     }
                     latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-                    val bmpFinal = bmp ?: instr.uiAutomation.takeScreenshot()
+                    val bmpFinal = bmp
+                    if (bmpFinal == null) { diag = "pixelcopy failed web=${webW}x$webH rect=$rectInfo"; Thread.sleep(600); continue }
                     fun sample(key: String): DoubleArray {
                         val m = Regex(key + "=(-?\\d+),(-?\\d+),(-?\\d+),(-?\\d+)").find(rectInfo)
                             ?: return doubleArrayOf(0.0, -1.0)
-                        val dpr = Regex("dpr=([\\d.]+)").find(rectInfo)?.groupValues?.get(1)?.toDouble()
-                            ?: return doubleArrayOf(0.0, -1.0)
-                        val vvx = Regex("vvx=(-?\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
-                        val vvy = Regex("vvy=(-?\\d+)").find(rectInfo)?.groupValues?.get(1)?.toDouble() ?: 0.0
-                        val x0 = webLoc[0] + (m.groupValues[1].toDouble() + vvx) * dpr
-                        val x1 = webLoc[0] + (m.groupValues[3].toDouble() + vvx) * dpr
-                        val y0 = webLoc[1] + (m.groupValues[2].toDouble() + vvy) * dpr
-                        val y1 = webLoc[1] + (m.groupValues[4].toDouble() + vvy) * dpr
+                        val x0 = m.groupValues[1].toDouble() * scaleX
+                        val x1 = m.groupValues[3].toDouble() * scaleX
+                        val y0 = m.groupValues[2].toDouble() * scaleY
+                        val y1 = m.groupValues[4].toDouble() * scaleY
                         var light = 0; var total = 0; var lumSum = 0L
                         var y = (y0 + (y1 - y0) / 4).toInt()
                         while (y < y0 + (y1 - y0) * 3 / 4) {
@@ -471,18 +477,20 @@ class EmulatorScreenshotTest {
                     }
                     val rail = sample("rail"); val pill = sample("pill")
                     railFrac = rail[0]; pillFrac = pill[0]
-                    diag = "bmp=" + bmpFinal.width + "x" + bmpFinal.height +
-                        " webLoc=" + webLoc[0] + "," + webLoc[1] +
-                        " web=" + webW + "x" + webH + " overlay=$overlay" +
+                    diag = "attempt=$attempt stable=$stable bmp=" + bmpFinal.width + "x" + bmpFinal.height +
+                        " webLoc=" + webLoc[0] + "," + webLoc[1] + " web=" + webW + "x" + webH +
+                        " scale=" + scaleX + "," + scaleY +
                         " railMean=" + rail[1].toInt() + " pillMean=" + pill[1].toInt() +
-                        " rect=$rectInfo"
-                    if (railFrac > 0.5 && pillFrac > 0.4) break
+                        " rect=$rectInfo state=$state"
+                    if (stable >= 1 && railFrac > 0.5 && pillFrac > 0.4) break
+                    Thread.sleep(600)
                 }
                 shotFast("light222-aa")
                 assertTrue("rail pixels light frac=$railFrac $diag", railFrac > 0.5)
                 assertTrue("media card pixels light frac=$pillFrac $diag", pillFrac > 0.4)
             } finally {
-                js(scenario, "(function(){if(window.NightMapTest){" +
+                js(scenario, "(function(){window.__light222=0;window.__lightPainted=0;" +
+                    "if(window.NightMapTest){" +
                     "NightMapTest.setDisplayMode('dark');NightMapTest.setHomeTheme('nightmap')}return 'restored'})()")
             }
         }
