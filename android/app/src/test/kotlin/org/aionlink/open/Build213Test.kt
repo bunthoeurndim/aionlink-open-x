@@ -38,7 +38,7 @@ class Build213Test {
         assertTrue(svc.contains("retry213")); assertTrue(svc.contains("requestVirtualDisplayPower(displayId)"))
         assertTrue(svc.contains("panelWoke=powerRequestDisabledSession"))
         assertFalse(svc.contains("KEYCODE_WAKEUP,"))
-        assertTrue(svc.contains("allowPrivilegedPlaybackCapture"))
+        assertFalse(svc.contains("allowPrivilegedPlaybackCapture(true)")) // 222: privileged caps 16k mono, broke 48k stereo
         assertTrue(svc.contains("voiceMixDenied"))
     }
     @Test fun perfGraphicalExpandable() {

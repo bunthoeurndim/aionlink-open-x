@@ -354,7 +354,7 @@ class EmulatorScreenshotTest {
         // 222: voice setter lives on AudioMixingRule.Builder, not AudioMix.Builder.
         val rule = try { Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder") }
             catch (_: Exception) { Class.forName("android.media.AudioMixingRule\$Builder") }
-        assertTrue(rule.methods.any { it.name == "voiceCommunicationCaptureAllowed" })
+        assertTrue((rule.methods + rule.declaredMethods).any { it.name == "voiceCommunicationCaptureAllowed" }) // hidden API: declared, not public
         assertTrue(audioAttemptPlan(true).all { !it.privileged })
     }
     @Test fun lightMode222() {
@@ -401,7 +401,7 @@ class EmulatorScreenshotTest {
                     collect(act.window.decorView)
                     val web = webs.firstOrNull { it.url?.contains("dashboard") == true }
                         ?: webs.firstOrNull { it.url?.contains("127.0.0.1") == true }
-                    web?.getLocationOnScreen(webLoc); webW = web?.width ?: 0; webH = web?.height ?: 0
+                    web?.getLocationInWindow(webLoc); webW = web?.width ?: 0; webH = web?.height ?: 0
                 }
                 val overlay = device.findObject(
                     androidx.test.uiautomator.By.textContains("Shell connecting")) != null
@@ -416,7 +416,21 @@ class EmulatorScreenshotTest {
                         "+' vw='+innerWidth+' vh='+innerHeight+' dpr='+devicePixelRatio" +
                         "+' vvx='+(vv?Math.round(vv.offsetLeft):0)+' vvy='+(vv?Math.round(vv.offsetTop):0)})()")
                     Thread.sleep(600)
-                    val bmp: Bitmap = instr.uiAutomation.takeScreenshot()
+                    // 222fix: PixelCopy the window (WebView-local coords).
+                    // Full-display screenshot mapping sampled nav-black
+                    // for rail (mean7) while computed rail was light.
+                    var bmp: Bitmap? = null
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    scenario.onActivity { act ->
+                        val decor = act.window.decorView
+                        val b = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                        android.view.PixelCopy.request(act.window, b, { r ->
+                            if (r == android.view.PixelCopy.SUCCESS) bmp = b
+                            latch.countDown()
+                        }, android.os.Handler(android.os.Looper.getMainLooper()))
+                    }
+                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    val bmpFinal = bmp ?: instr.uiAutomation.takeScreenshot()
                     fun sample(key: String): DoubleArray {
                         val m = Regex(key + "=(-?\\d+),(-?\\d+),(-?\\d+),(-?\\d+)").find(rectInfo)
                             ?: return doubleArrayOf(0.0, -1.0)
@@ -433,8 +447,8 @@ class EmulatorScreenshotTest {
                         while (y < y0 + (y1 - y0) * 3 / 4) {
                             var x = (x0 + (x1 - x0) * 0.15).toInt()
                             while (x < x1 - (x1 - x0) * 0.15) {
-                                if (x in 0 until bmp.width && y in 0 until bmp.height) {
-                                    val px = bmp.getPixel(x, y)
+                                if (x in 0 until bmpFinal.width && y in 0 until bmpFinal.height) {
+                                    val px = bmpFinal.getPixel(x, y)
                                     val lum = (android.graphics.Color.red(px) +
                                         android.graphics.Color.green(px) +
                                         android.graphics.Color.blue(px)) / 3
@@ -451,7 +465,7 @@ class EmulatorScreenshotTest {
                     }
                     val rail = sample("rail"); val pill = sample("pill")
                     railFrac = rail[0]; pillFrac = pill[0]
-                    diag = "bmp=" + bmp.width + "x" + bmp.height +
+                    diag = "bmp=" + bmpFinal.width + "x" + bmpFinal.height +
                         " webLoc=" + webLoc[0] + "," + webLoc[1] +
                         " web=" + webW + "x" + webH + " overlay=$overlay" +
                         " railMean=" + rail[1].toInt() + " pillMean=" + pill[1].toInt() +
