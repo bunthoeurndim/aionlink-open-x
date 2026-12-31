@@ -54,6 +54,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 224 display-group lock
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
+    @Volatile private var lastMiniUserActivityAt = 0L // 225 pre-doze poke
     @Volatile private var keepAwake = false
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
@@ -668,13 +669,40 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
     }
 
+
+    // 225: userActivity is ignored while a power group is asleep/
+    // dozing (AOSP PMS), and requestDisplayPower(STATE_UNKNOWN)
+    // only resets to the power-manager state (223 log: =false,
+    // virtualState stayed 4 DOZE_SUSPEND). The only group-scoped
+    // wake is IPowerManager.wakeUpWithDisplayId(long,int,String,
+    // String,int) — displayId LAST. Panel-woke latch in caller.
+    private fun wakeUpMiniGroup(displayId: Int): String {
+        if (displayId <= 0) return "bad-display"
+        return try {
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "power")
+                ?: return "no-power-service"
+            val stub = Class.forName("android.os.IPowerManager\$Stub")
+            val pm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+            val m = pm.javaClass.methods.firstOrNull {
+                it.name == "wakeUpWithDisplayId" && it.parameterTypes.size == 5 &&
+                    it.parameterTypes[4] == Int::class.javaPrimitiveType }
+                ?: return "no-wakeUpWithDisplayId"
+            m.invoke(pm, SystemClock.uptimeMillis(), 0, "AionLink:mini-touch225", "com.android.shell", displayId)
+            "wakeUpWithDisplayId=ok"
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            "wakeUp-error ${c.javaClass.simpleName}: ${c.message}"
+        }
+    }
+
     // 224: power -> poll virtual ON (<=600ms) -> refocus launch x2.
     // Shared panel-woke latch: if the panel turns interactive while
     // it was off, disable all pokes for this display session.
     private fun wakeMiniGroup(displayId: Int): String {
         val panelWasOff = !isPanelInteractive()
         if (virtualPowerWakesPanel) return "latched-off"
-        var note = requestVirtualDisplayPower(displayId) + " " + userActivityMini(displayId)
+        var note = wakeUpMiniGroup(displayId) + " " + userActivityMini(displayId) + " " + acquireDisplayWakeLock(displayId)
         var waited = 0
         while (waited < 600 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
             Thread.sleep(100); waited += 100
@@ -762,6 +790,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     virtualPowerWakesPanel = true
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
+                }
+                // 225: reset mini-group timeout BEFORE doze; after
+                // doze userActivity is ignored. 15s << screen timeout.
+                if (!interactive && state == 2 && !virtualPowerWakesPanel &&
+                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 15_000) {
+                    lastMiniUserActivityAt = SystemClock.elapsedRealtime()
+                    keepLog = "screen=off virtualState=2 userActivity225=" + userActivityMini(keepDisplayId)
                 }
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&

@@ -20,7 +20,7 @@ class MiniAppScreenOff171Test {
         val src = raw.lines().filterNot { it.trimStart().let { s -> s.startsWith("//") || s.startsWith("*") } }
             .joinToString("\n")
         assertFalse(src.contains("KEYCODE_WAKEUP"))
-        assertFalse(src.contains("wakeUpWithDisplayId"))
+        if (src.contains("\"wakeUpWithDisplayId\"")) assertTrue(src.contains("parameterTypes.size == 5")) // 225 group-scoped only
         // 224 allows ONLY display-scoped userActivity(displayId,...)
         // 4-arg IPowerManager; the 3-arg form wakes the panel.
         if (src.contains("\"userActivity\""))

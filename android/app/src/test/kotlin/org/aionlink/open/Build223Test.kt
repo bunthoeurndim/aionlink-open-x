@@ -8,15 +8,15 @@ import java.io.File
 class Build223Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version223(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 223"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.223-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 223"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 225"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.225-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 225"))
   }
   @Test fun preflightDecision(){
-    assertTrue(screenOffPreflight223(false, 1, 0))       // panel off, virtual not ON
-    assertTrue(screenOffPreflight223(false, 2, 21_000))  // focus may be lost
-    assertFalse(screenOffPreflight223(false, 2, 1_000))  // recently recovered
-    assertFalse(screenOffPreflight223(true, 1, 99_000))  // panel on: never
+    assertTrue(screenOffPreflight224(false, 1, 0))       // panel off, virtual not ON
+    assertTrue(screenOffPreflight224(false, 2, 21_000))  // focus may be lost
+    assertFalse(screenOffPreflight224(false, 2, 1_000))  // recently recovered
+    assertFalse(screenOffPreflight224(true, 1, 99_000))  // panel on: never
   }
   @Test fun displayGroupWakeAndExactPower(){
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
@@ -25,7 +25,7 @@ class Build223Test {
     assertTrue(svc.contains("requestDisplayPower(int,boolean=true)"))
     assertTrue(svc.contains("requestDisplayPower(int,STATE_UNKNOWN)"))
     assertTrue(svc.contains("userActivityMini"))
-    assertTrue(svc.contains("preflight223"))
+    assertTrue(svc.contains("preflight224"))
     assertFalse(svc.contains("STATE_ON; ints++")) // old fill-by-type
     assertFalse(svc.contains("KEYCODE_WAKEUP,"))
     // No DEVICE_DISPLAY_GROUP: it ties mini to panel sleep.

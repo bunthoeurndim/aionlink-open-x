@@ -1,5 +1,16 @@
 # Changes
 
+## 0.42.0.225-research — 2027-01-01
+
+Screen-off mini touch, take 2. 223 log: virtualState=4
+(DOZE_SUSPEND) inject=true dropped, state=2 works;
+requestDisplayPower(STATE_UNKNOWN)=false (reset only, cannot
+wake) and userActivity is ignored while dozing. 225: periodic
+display-scoped userActivity every 15s while panel off + virtual
+ON (before doze), wakeUpWithDisplayId group wake in preflight
+with panel-woke latch, display lock re-acquire. Fix Build223Test
+compile (screenOffPreflight224). CI/emulator/car proof pending.
+
 ## 0.42.0.224-research — 2027-01-01
 
 Owner rule: car disconnect stops all media players; music must not
