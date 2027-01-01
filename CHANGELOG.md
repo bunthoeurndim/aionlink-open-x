@@ -1,3 +1,7 @@
+## 0.42.0.229-research — 2027-01-01
+
+- Wheel keys: removed 226 middle long-press Back; restore 222 immediate dispatch for all media keys. AssistiveTouch Back remains.
+
 # Changes
 
 ## 0.42.0.228-research — 2027-01-01

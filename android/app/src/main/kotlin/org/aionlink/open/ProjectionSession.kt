@@ -319,53 +319,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
      * Media codes dispatch to Lite bridge / active media session
      * (mini-app music included); non-media codes are logged only
      * until their meaning is proven in-car. Deduped across paths. */
-    // 226 middle-key long-press state
-    private var middleDownAt = 0L
-    private var middleLongFired = false
-    private var middleResolvedAt = 0L // 226 duplicate-path UP guard
-    private val middleLongRunnable = Runnable {
-        if (middleDownAt > 0 && !middleLongFired) {
-            middleLongFired = true
-            event("wheel-key middle long-press226 -> Back (media suppressed)")
-            carDisplay?.toolbarBack226()
-        }
-    }
-
     private fun handleWheelKey(action: Int, keyCode: Int, metaState: Int, source: String) {
-        // 226: middle (85 play/pause) short = media, long = Back.
-        // DOWN is held back until UP/timeout so a long press never
-        // also toggles play. Only with a car dashboard/mini target;
-        // Lite/Mirror keep immediate media behaviour.
-        if (keyCode == 85 && carDisplay != null && !carDisplay!!.isExternalContent()) {
-            when (action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (middleDownAt == 0L) {
-                        middleDownAt = SystemClock.uptimeMillis(); middleLongFired = false
-                        main.postDelayed(middleLongRunnable, WheelMiddle226.LONG_MS)
-                    }
-                    return
-                }
-                KeyEvent.ACTION_UP -> {
-                    // 226: duplicate CONTROL12+UIBC UP after resolve.
-                    if (middleDownAt == 0L &&
-                        SystemClock.uptimeMillis() - middleResolvedAt < 400) return
-                    main.removeCallbacks(middleLongRunnable)
-                    val wasLong = middleLongFired ||
-                        WheelMiddle226.isLong(middleDownAt, SystemClock.uptimeMillis())
-                    middleDownAt = 0L; middleLongFired = false
-                    middleResolvedAt = SystemClock.uptimeMillis()
-                    if (wasLong) {
-                        event("wheel-key $source middle long-press226 UP (media suppressed)")
-                        return
-                    }
-                    // short press: deliver the held DOWN+UP pair now
-                    deliverMediaKey(UibcEvent.Key(KeyEvent.ACTION_DOWN, keyCode, metaState))
-                    val ok = deliverMediaKey(UibcEvent.Key(KeyEvent.ACTION_UP, keyCode, metaState))
-                    event("wheel-key $source middle short226 dispatched ok=$ok route=mediaSession")
-                    return
-                }
-            }
-        }
         if (!UibcMediaKeys.isMedia(keyCode)) {
             event("wheel-key $source non-media keyCode=$keyCode action=$action: logged, not dispatched"); return }
         if (!WheelKeyDedupe.accept(action, keyCode, SystemClock.uptimeMillis())) {
