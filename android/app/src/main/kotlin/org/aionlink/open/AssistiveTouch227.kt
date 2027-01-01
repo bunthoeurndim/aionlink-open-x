@@ -2,9 +2,14 @@ package org.aionlink.open
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -23,8 +28,11 @@ import kotlin.math.hypot
  * and it snaps to the nearest edge on release, it fades to idle
  * opacity when untouched, one tap opens a compact menu, tapping
  * outside the menu closes it. Menu grid: Back / Home / Keyboard /
- * Close (text labels, not glyphs -- 65: glyphs rendered wrong on
- * the car pipeline). Position persists as a fraction of the host
+ * Close. 228: restyled to Apple's actual look (owner screenshots):
+ * concentric-ring button, dark translucent rounded-square menu,
+ * white line icon over a small label per action, no cell boxes.
+ * Icons are canvas-drawn paths, not glyphs/emoji (65: glyphs
+ * rendered wrong on the car pipeline). Position persists as a fraction of the host
  * size, so car embedded, car fullscreen and Preview share one spot.
  *
  * Two host shapes:
@@ -64,7 +72,7 @@ class AssistiveTouch227(
     private var startX = 0f; private var startY = 0f
     private var snapAnim: ValueAnimator? = null
     private val buttonSize = dp(BUTTON_DP)
-    private val menuW = dp(220); private val menuH = dp(168)
+    private val menuW = dp(232); private val menuH = dp(232) // 228: Apple square menu
 
     /** Fullscreen host: window rect to apply (x, y, w, h) in display px. */
     var onWindowBounds227: ((Int, Int, Int, Int) -> Unit)? = null
@@ -90,16 +98,23 @@ class AssistiveTouch227(
     private val button: View = View(context).apply {
         contentDescription = "Mini-app menu"
         elevation = 12f
+        // 228 Apple rings: dark translucent outer circle, grey
+        // ring, lighter inner circle, white centre dot.
         background = LayerDrawable(arrayOf(
             GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(0xB31C1E24.toInt())
-                setStroke(dp(1), 0x66FFFFFF)
+                shape = GradientDrawable.OVAL; setColor(0x8C2C2C2E.toInt())
+                setStroke(dp(1), 0x40FFFFFF)
             },
-            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x59FFFFFF) },
-            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCCFFFFFF.toInt()) },
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x8C8E8E93.toInt()) },
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xB3AEAEB2.toInt()) },
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xF2FFFFFF.toInt()) },
         )).apply {
-            val i1 = (buttonSize * 0.28f).toInt(); val i2 = (buttonSize * 0.42f).toInt()
-            setLayerInset(1, i1, i1, i1, i1); setLayerInset(2, i2, i2, i2, i2)
+            val i1 = (buttonSize * 0.20f).toInt()
+            val i2 = (buttonSize * 0.32f).toInt()
+            val i3 = (buttonSize * 0.42f).toInt()
+            setLayerInset(1, i1, i1, i1, i1)
+            setLayerInset(2, i2, i2, i2, i2)
+            setLayerInset(3, i3, i3, i3, i3)
         }
         layoutParams = LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.START)
         setOnTouchListener { _, ev -> onButtonTouch(ev) }
@@ -108,14 +123,17 @@ class AssistiveTouch227(
     private val menu: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         elevation = 14f
-        setPadding(dp(8), dp(8), dp(8), dp(8))
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        // 228 Apple menu: dark translucent rounded square, hairline
+        // light stroke, no cell boxes inside.
         background = GradientDrawable().apply {
-            cornerRadius = dp(24).toFloat(); setColor(0xE61C1E24.toInt())
+            cornerRadius = dp(32).toFloat(); setColor(0xD92C2C2E.toInt())
+            setStroke(dp(1), 0x26FFFFFF)
         }
         layoutParams = LayoutParams(menuW, menuH, Gravity.TOP or Gravity.START)
         visibility = View.GONE
-        addView(menuRow("Back" to onBack, "Home" to onHome))
-        addView(menuRow("Keyboard" to onKeyboard, "Close" to onClose))
+        addView(menuRow(AssistiveIcon228.BACK to ("Back" to onBack), AssistiveIcon228.HOME to ("Home" to onHome)))
+        addView(menuRow(AssistiveIcon228.KEYBOARD to ("Keyboard" to onKeyboard), AssistiveIcon228.CLOSE to ("Close" to onClose)))
     }
 
     init {
@@ -131,18 +149,48 @@ class AssistiveTouch227(
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun menuRow(a: Pair<String, () -> Unit>, b: Pair<String, () -> Unit>): LinearLayout =
+    private fun menuRow(
+        a: Pair<Int, Pair<String, () -> Unit>>,
+        b: Pair<Int, Pair<String, () -> Unit>>,
+    ): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            listOf(a, b).forEach { (label, action) ->
-                addView(TextView(context).apply {
-                    text = label; textSize = 17f; setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER; isClickable = true
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat(); setColor(0x33FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            listOf(a, b).forEach { (icon, labelAction) ->
+                val (label, action) = labelAction
+                // 228 Apple cell: white line icon over small label,
+                // transparent at rest, soft highlight only pressed.
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    contentDescription = label
+                    background = StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_pressed),
+                            GradientDrawable().apply {
+                                cornerRadius = dp(20).toFloat()
+                                setColor(0x33FFFFFF)
+                            })
+                        addState(intArrayOf(), GradientDrawable().apply {
+                            cornerRadius = dp(20).toFloat()
+                            setColor(Color.TRANSPARENT)
+                        })
                     }
-                    layoutParams = LinearLayout.LayoutParams(0, dp(68), 1f) // 2*(68+8)+16=168=menuH
-                        .apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    addView(AssistiveIcon228(context, icon).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                    })
+                    addView(TextView(context).apply {
+                        text = label; textSize = 12f
+                        setTextColor(0xE6FFFFFF.toInt())
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT)
+                            .apply { topMargin = dp(6) }
+                    })
                     setOnClickListener { closeMenu227(); action() }
                 })
             }
@@ -346,6 +394,65 @@ class AssistiveTouch227(
         const val IDLE_ALPHA = 0.4f
         const val SNAP_MS = 220L
         const val MENU_MS = 180L
+    }
+}
+
+
+/** 228: Apple-style white line icons, canvas-drawn (no glyphs). */
+internal class AssistiveIcon228(context: Context, private val kind: Int) : View(context) {
+    companion object {
+        const val BACK = 0; const val HOME = 1
+        const val KEYBOARD = 2; const val CLOSE = 3
+    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val d = resources.displayMetrics.density
+        paint.strokeWidth = 2.2f * d
+        val cx = w / 2f; val cy = h / 2f; val u = w / 34f // design units
+        when (kind) {
+            BACK -> { // chevron, Apple back style
+                val p = Path().apply {
+                    moveTo(cx + 5f * u, cy - 10f * u)
+                    lineTo(cx - 6f * u, cy)
+                    lineTo(cx + 5f * u, cy + 10f * u)
+                }
+                canvas.drawPath(p, paint)
+            }
+            HOME -> { // house outline
+                val p = Path().apply {
+                    moveTo(cx - 11f * u, cy + 1f * u)
+                    lineTo(cx, cy - 11f * u)
+                    lineTo(cx + 11f * u, cy + 1f * u)
+                    moveTo(cx - 8f * u, cy - 2f * u)
+                    lineTo(cx - 8f * u, cy + 10f * u)
+                    lineTo(cx + 8f * u, cy + 10f * u)
+                    lineTo(cx + 8f * u, cy - 2f * u)
+                }
+                canvas.drawPath(p, paint)
+            }
+            KEYBOARD -> { // rounded rect + key dots + space bar
+                canvas.drawRoundRect(
+                    RectF(cx - 14f * u, cy - 9f * u, cx + 14f * u, cy + 9f * u),
+                    3f * u, 3f * u, paint)
+                for (row in 0..1) for (col in 0..4)
+                    canvas.drawCircle(cx + (col - 2) * 5.2f * u,
+                        cy + (row * 5.5f - 4.5f) * u, 1.1f * u, fill)
+                canvas.drawLine(cx - 6f * u, cy + 5.5f * u,
+                    cx + 6f * u, cy + 5.5f * u, paint)
+            }
+            else -> { // CLOSE: X
+                canvas.drawLine(cx - 8f * u, cy - 8f * u, cx + 8f * u, cy + 8f * u, paint)
+                canvas.drawLine(cx + 8f * u, cy - 8f * u, cx - 8f * u, cy + 8f * u, paint)
+            }
+        }
     }
 }
 

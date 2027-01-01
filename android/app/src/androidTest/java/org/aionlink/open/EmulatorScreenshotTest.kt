@@ -131,7 +131,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (227)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (228)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -420,6 +420,7 @@ class EmulatorScreenshotTest {
             tapButton()
         }
         Thread.sleep(500) // menu scale/fade
+        shot("assistive228-menu") // 228 Apple-style menu screenshot
         var menuPixels = 0
         act.onActivity { a ->
             org.junit.Assert.assertTrue(at.isMenuOpen227)
@@ -433,7 +434,16 @@ class EmulatorScreenshotTest {
             val back = findText(at, "Back")
             org.junit.Assert.assertNotNull(back)
             org.junit.Assert.assertNotNull(findText(at, "Keyboard"))
-            back!!.performClick()
+            // 228: icon+label cell is the clickable; count canvas icons.
+            var icons = 0
+            fun countIcons(v: android.view.View) {
+                if (v.javaClass.simpleName == "AssistiveIcon228") icons++
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount)
+                    countIcons(v.getChildAt(i))
+            }
+            countIcons(at)
+            org.junit.Assert.assertEquals("228 icons", 4, icons)
+            (back!!.parent as android.view.View).performClick()
         }
         Thread.sleep(400)
         org.junit.Assert.assertEquals("back", fired)

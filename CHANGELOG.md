@@ -1,5 +1,17 @@
 # Changes
 
+## 0.42.0.228-research — 2027-01-01
+
+AssistiveTouch restyled to match Apple's actual look (owner
+screenshots): floating button is concentric rings (dark
+translucent outer circle, grey ring, white centre dot); menu is
+a dark translucent rounded square with no cell boxes -- each
+action is a white line icon over a small label (Back / Home /
+Keyboard / Close), icons canvas-drawn (no glyphs/emoji, car
+pipeline safe). Behaviour unchanged from 227: drag, edge snap,
+idle fade, tap menu, outside tap closes. Static patch,
+CI/emulator/car proof pending.
+
 ## 0.42.0.227-research — 2027-01-01
 
 AssistiveTouch-style floating button replaces the 226 bottom
