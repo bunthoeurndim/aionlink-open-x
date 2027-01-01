@@ -131,7 +131,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (226)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (227)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -368,22 +368,125 @@ class EmulatorScreenshotTest {
             (rule.methods + rule.declaredMethods).map { it.name }.distinct().sorted().joinToString(","))
         assertTrue(audioAttemptPlan(true).all { !it.privileged })
     }
-    @Test fun miniToolbar226() {
+    // 227: AssistiveTouch button -- tap opens menu, action and
+    // outside tap close it, drag snaps to nearest (left) edge and
+    // persists, idle fades to ~40%, pixels prove button+menu draw,
+    // windowMode bounds are button-sized then full-display.
+    @Test fun assistiveTouch227() {
         val act = androidx.test.core.app.ActivityScenario.launch(AppsPreviewActivity::class.java)
+        var fired = ""
+        lateinit var at: AssistiveTouch227
+        fun touch(v: android.view.View, action: Int, x: Float, y: Float) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val ev = android.view.MotionEvent.obtain(now, now, action, x, y, 0)
+            v.dispatchTouchEvent(ev); ev.recycle()
+        }
+        fun tapButton() {
+            val d = at.resources.displayMetrics.density
+            val cx = at.buttonX227 + 32 * d; val cy = at.buttonY227 + 32 * d
+            touch(at, android.view.MotionEvent.ACTION_DOWN, cx, cy)
+            touch(at, android.view.MotionEvent.ACTION_UP, cx, cy)
+        }
+        fun darkPixels(): Int {
+            val bmp = Bitmap.createBitmap(at.width, at.height, Bitmap.Config.ARGB_8888)
+            at.draw(android.graphics.Canvas(bmp))
+            var n = 0
+            var y = 0
+            while (y < bmp.height) { var x = 0
+                while (x < bmp.width) { val px = bmp.getPixel(x, y)
+                    if (android.graphics.Color.alpha(px) > 100 &&
+                        android.graphics.Color.red(px) < 80) n++
+                    x += 4 }
+                y += 4 }
+            return n
+        }
         act.onActivity { a ->
-            var fired = ""
-            val tb = MiniToolbar226(a,
+            a.getSharedPreferences("assistive227", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit() // deterministic default: right edge
+            at = AssistiveTouch227(a,
                 onBack = { fired += "back" }, onHome = { fired += "home" },
                 onKeyboard = { fired += "keys" }, onClose = { fired += "close" })
-            (a.window.decorView as android.view.ViewGroup).addView(tb)
-            tb.show226()
-            org.junit.Assert.assertEquals(android.view.View.VISIBLE, tb.visibility)
-            org.junit.Assert.assertTrue(tb.isExpanded226)
-            // click Back button (first child)
-            (tb.getChildAt(0) as android.view.View).performClick()
+            (a.window.decorView as android.view.ViewGroup).addView(at)
+            at.show227()
+        }
+        instr.waitForIdleSync(); Thread.sleep(300)
+        var buttonPixels = 0
+        act.onActivity {
+            org.junit.Assert.assertEquals(android.view.View.VISIBLE, at.visibility)
+            org.junit.Assert.assertFalse(at.isMenuOpen227)
+            org.junit.Assert.assertTrue("default right edge x=${at.buttonX227} w=${at.width}",
+                at.buttonX227 > at.width / 2)
+            buttonPixels = darkPixels()
+            tapButton()
+        }
+        Thread.sleep(500) // menu scale/fade
+        var menuPixels = 0
+        act.onActivity { a ->
+            org.junit.Assert.assertTrue(at.isMenuOpen227)
+            menuPixels = darkPixels()
+            fun findText(v: android.view.View, t: String): android.widget.TextView? {
+                if (v is android.widget.TextView && v.text == t) return v
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount)
+                    findText(v.getChildAt(i), t)?.let { return it }
+                return null
+            }
+            val back = findText(at, "Back")
+            org.junit.Assert.assertNotNull(back)
+            org.junit.Assert.assertNotNull(findText(at, "Keyboard"))
+            back!!.performClick()
+        }
+        Thread.sleep(400)
+        org.junit.Assert.assertEquals("back", fired)
+        act.onActivity { org.junit.Assert.assertFalse(at.isMenuOpen227); tapButton() }
+        Thread.sleep(500)
+        act.onActivity {
+            org.junit.Assert.assertTrue(at.isMenuOpen227)
+            touch(at, android.view.MotionEvent.ACTION_DOWN, 5f, 5f) // outside
+            touch(at, android.view.MotionEvent.ACTION_UP, 5f, 5f)
+        }
+        Thread.sleep(400)
+        act.onActivity {
+            org.junit.Assert.assertFalse("outside tap closes", at.isMenuOpen227)
             org.junit.Assert.assertEquals("back", fired)
-            tb.hide226()
-            org.junit.Assert.assertEquals(android.view.View.GONE, tb.visibility)
+            // Drag to left-of-centre, release: snaps to left edge.
+            val d = at.resources.displayMetrics.density
+            val cx = at.buttonX227 + 32 * d; val cy = at.buttonY227 + 32 * d
+            touch(at, android.view.MotionEvent.ACTION_DOWN, cx, cy)
+            touch(at, android.view.MotionEvent.ACTION_MOVE, at.width * 0.15f, at.height * 0.5f)
+            touch(at, android.view.MotionEvent.ACTION_UP, at.width * 0.15f, at.height * 0.5f)
+        }
+        Thread.sleep(600) // snap animation
+        act.onActivity { a ->
+            val d = at.resources.displayMetrics.density
+            org.junit.Assert.assertTrue("snapped left x=${at.buttonX227}",
+                at.buttonX227 <= 20 * d)
+            val fx = a.getSharedPreferences("assistive227",
+                android.content.Context.MODE_PRIVATE).getFloat("fx", -1f)
+            org.junit.Assert.assertTrue("persisted fx=$fx", fx in 0f..0.1f)
+        }
+        org.junit.Assert.assertTrue("button pixels=$buttonPixels", buttonPixels > 50)
+        org.junit.Assert.assertTrue("menu pixels=$menuPixels > button", menuPixels > buttonPixels * 3)
+        Thread.sleep(3800) // idle fade to ~40%
+        act.onActivity { a ->
+            org.junit.Assert.assertTrue("idle alpha=${at.buttonAlpha227}",
+                at.buttonAlpha227 in 0.35f..0.45f)
+            // Fullscreen windowMode bounds: button-sized, then full.
+            var bounds = ""
+            val wm = AssistiveTouch227(a, {}, {}, {}, {},
+                windowMode = true, hostW = 1920, hostH = 960)
+            (a.window.decorView as android.view.ViewGroup).addView(wm)
+            wm.onWindowBounds227 = { x, y, w, h -> bounds = "$x,$y,$w,$h" }
+            wm.show227()
+            val bs = (64 * a.resources.displayMetrics.density).toInt()
+            org.junit.Assert.assertTrue("button window $bounds", bounds.endsWith(",$bs,$bs"))
+            wm.openMenu227()
+            org.junit.Assert.assertEquals("0,0,1920,960", bounds)
+            wm.closeMenu227(animate = false)
+            org.junit.Assert.assertTrue("button window again $bounds", bounds.endsWith(",$bs,$bs"))
+            wm.hide227()
+            (a.window.decorView as android.view.ViewGroup).removeView(wm)
+            at.hide227()
+            org.junit.Assert.assertEquals(android.view.View.GONE, at.visibility)
         }
         act.close()
     }

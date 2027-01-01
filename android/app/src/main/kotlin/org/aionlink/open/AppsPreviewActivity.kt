@@ -66,7 +66,7 @@ class AppsPreviewActivity : ComponentActivity() {
     /** Build 87: Maps mini-app embedded in the stage (replaces GNav). */
     private var miniView: MiniAppSurfaceView? = null
     private var miniOverlay: StageOverlay? = null
-    private var miniToolbar226: MiniToolbar226? = null // 226
+    private var assistive227: AssistiveTouch227? = null // 227
     private var rootView: FrameLayout? = null
     private var themeListener: ((Boolean) -> Unit)? = null
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
@@ -273,11 +273,11 @@ class AppsPreviewActivity : ComponentActivity() {
                     // stale-ready/clickable on return.
                     miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                     overlay.show(x, y, w, h, scale, stageX, stageY)
-                    miniToolbar226?.show226()
+                    assistive227?.show227()
                     view.open(pkg, w.toInt(), h.toInt())
                 }
             },
-            onHideMiniApp = { runOnUiThread { miniToolbar226?.hide226(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
+            onHideMiniApp = { runOnUiThread { assistive227?.hide227(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> runOnUiThread { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215
             onGnavNavigate = { url -> runOnUiThread { navigateGnav(url) } },
             onLanguageChanged = { runOnUiThread { youTubeView?.refreshLanguage() } },
@@ -353,13 +353,6 @@ class AppsPreviewActivity : ComponentActivity() {
             }
         }.also { root.addView(it) }
         root.addView(ytView)
-        // 226 floating toolbar (Preview parity with car).
-        miniToolbar226 = MiniToolbar226(this,
-            onBack = { miniViews.values.firstOrNull { it.isReady }?.toolbarBack() },
-            onHome = { webView?.evaluateJavascript("NightMapTest.railTap('home')", null) },
-            onKeyboard = { miniViews.values.firstOrNull { it.isReady }?.toolbarKeyboard() },
-            onClose = { webView?.evaluateJavascript("NightMapTest.railTap('home')", null) },
-        ).also { root.addView(it) }
         aaMapButton = TextView(this).apply {
             text = "Full map"; textSize = 20f; elevation = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(dp(26), dp(14), dp(26), dp(14))
@@ -499,6 +492,33 @@ class AppsPreviewActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             visibility = if (ShellService.isRunning()) View.GONE else View.VISIBLE
         }.also { root.addView(it) }
+        // 227 AssistiveTouch button (Preview parity with car),
+        // topmost so it floats over embedded and fullscreen minis.
+        // Keyboard audit: onKeyboard -> toolbarKeyboard() ->
+        // host.prepareKeyboard(displayId) -> shell
+        // prepareKeyboard226 (IME policy LOCAL + Gboard); tapping
+        // the mini-app's text field then raises Gboard inside the
+        // mini rect. Testable here when shell + mini are ready.
+        assistive227 = AssistiveTouch227(this,
+            onBack = {
+                if (miniAppSurface?.visibility == View.VISIBLE && miniAppDisplayId > 0)
+                    miniAppHost?.injectKey(miniAppDisplayId, android.view.KeyEvent.KEYCODE_BACK)
+                else miniViews.values.firstOrNull { it.isReady }?.toolbarBack()
+            },
+            onHome = {
+                if (miniAppSurface?.visibility == View.VISIBLE) closeMiniApp()
+                else webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
+            },
+            onKeyboard = {
+                if (miniAppSurface?.visibility == View.VISIBLE && miniAppDisplayId > 0)
+                    miniAppHost?.prepareKeyboard(miniAppDisplayId)
+                else miniViews.values.firstOrNull { it.isReady }?.toolbarKeyboard()
+            },
+            onClose = {
+                if (miniAppSurface?.visibility == View.VISIBLE) closeMiniApp()
+                else webView?.evaluateJavascript("NightMapTest.railTap('home')", null)
+            },
+        ).also { root.addView(it) }
         rootView = root
         setContentView(root)
         // 221: native chrome follows dashboard effective theme, live.
@@ -582,6 +602,7 @@ class AppsPreviewActivity : ComponentActivity() {
             return true
         }
         miniAppPkg = pkg
+        assistive227?.show227() // 227: button over fullscreen mini too
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         // 218: force shown state on the legacy fullscreen surface too.
         miniAppSurface?.alpha = 1f
@@ -591,6 +612,7 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     private fun closeMiniApp() {
+        assistive227?.hide227() // 227
         miniAppPkg = null
         miniAppSurface?.visibility = View.GONE
         miniAppBack?.visibility = View.GONE

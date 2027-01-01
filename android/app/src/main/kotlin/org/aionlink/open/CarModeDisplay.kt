@@ -195,18 +195,35 @@ class CarModeDisplay(
         val pill = object : Presentation(context, target) {
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
-                // 226: floating toolbar on the mini display itself.
-                val toolbar = MiniToolbar226(context,
+                // 227: AssistiveTouch button on the mini display
+                // itself. Window is button-sized (NOT_TOUCH_MODAL:
+                // every other touch reaches the mini-app) and
+                // expands to full display only while the menu is
+                // open, so an outside tap closes it. NOT_FOCUSABLE:
+                // never steals IME focus from the mini-app.
+                val assistive = AssistiveTouch227(getContext(),
                     onBack = { miniAppHost?.injectKey(displayId, android.view.KeyEvent.KEYCODE_BACK) },
                     onHome = { closeMiniApp() },
                     onKeyboard = { miniAppHost?.prepareKeyboard(displayId) },
-                    onClose = { closeMiniApp() })
-                setContentView(toolbar)
-                toolbar.show226()
-                window?.setLayout(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                window?.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                window?.attributes = window?.attributes?.apply { y = 32 }
+                    onClose = { closeMiniApp() },
+                    windowMode = true, hostW = MiniApp.WIDTH, hostH = MiniApp.HEIGHT)
+                setContentView(assistive)
+                window?.setGravity(Gravity.TOP or Gravity.START)
+                window?.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                var lastBounds = ""
+                assistive.onWindowBounds227 = { x, y, w, h ->
+                    val key = "$x,$y,$w,$h"
+                    if (key != lastBounds) {
+                        lastBounds = key
+                        window?.setLayout(w, h)
+                        window?.attributes = window?.attributes?.apply {
+                            this.x = x; this.y = y
+                        }
+                    }
+                }
+                assistive.show227()
             }
         }
         miniAppPill = pill
@@ -304,10 +321,12 @@ class CarModeDisplay(
         if ((action and 0xFF) == MotionEvent.ACTION_DOWN) { miniTouchLatched = null; latchedMiniView = null }
         // 224: once latched, MOVE/UP/CANCEL go to the same view even
         // outside its rect, else the mini app never receives UP.
-        // 226: toolbar over the mini rect is native; DOWN inside it
-        // goes to root dispatch (toolbar buttons), never mini latch.
+        // 227: assistive button/menu over the mini rect is native;
+        // DOWN on it (or anywhere while its menu is open, so the
+        // outside tap closes the menu) goes to root dispatch,
+        // never to the mini latch.
         val onToolbar = (action and 0xFF) == MotionEvent.ACTION_DOWN &&
-            pointers.firstOrNull()?.let { dashboard?.toolbarContains226(it.x, it.y) } == true
+            pointers.firstOrNull()?.let { dashboard?.assistiveContains227(it.x, it.y) } == true
         val miniTarget = if (onToolbar) null
             else if (miniTouchLatched == true) latchedMiniView
             else if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
@@ -549,8 +568,8 @@ class CarDashboardView(
         visibility = View.GONE; isClickable = true
         setOnClickListener { webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
     }
-    /** 226 floating toolbar over embedded mini-apps. */
-    private val miniToolbar = MiniToolbar226(context,
+    /** 227 AssistiveTouch button over embedded mini-apps. */
+    private val assistive227 = AssistiveTouch227(context,
         onBack = { visibleMiniView()?.toolbarBack() },
         onHome = { webView.evaluateJavascript("NightMapTest.railTap('home')", null) },
         onKeyboard = { visibleMiniView()?.toolbarKeyboard() ?: dashboardKeyboard226() },
@@ -643,12 +662,12 @@ class CarDashboardView(
                 miniOverlays.forEach { (p, o) -> if (p != pkg) { o.hideKeepAlive(); miniViews[p]?.close() } }
                 MiniAppLog.add("car show $pkg rect=$x,$y ${w}x$h scale=$scale")
                 overlay.show(x, y, w, h, scale, stageX, stageY)
-                miniToolbar.show226()
+                assistive227.show227()
                 // 215: no bringToFront — pills stay above the mini surface.
                 view.open(pkg, kotlin.math.round(w).toInt(), kotlin.math.round(h).toInt()) // 213 round, not truncate
             }
         },
-        onHideMiniApp = { main.post { miniToolbar.hide226(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
+        onHideMiniApp = { main.post { assistive227.hide227(); miniOverlays.forEach { (p, o) -> o.hideKeepAlive(); miniViews[p]?.close() } } }, // 218
         onCloseMiniApp = { pkg -> main.post { miniOverlays.remove(pkg)?.release(); miniViews.remove(pkg)?.destroy() } }, // 215: destroy() also removeView
         onOpenMiniApp = { pkg ->
             // Bridge calls arrive on a WebView thread; launching and
@@ -772,11 +791,10 @@ class CarDashboardView(
     /** 215: touch latch target only when the mini surface is READY
      *  (host displayId>0). A not-ready surface must not latch the
      *  gesture; the dashboard page receives it instead. */
-    /** 226: car touch DOWN inside toolbar must not latch to mini. */
-    fun toolbarContains226(x: Int, y: Int): Boolean =
-        miniToolbar.visibility == View.VISIBLE &&
-        x >= miniToolbar.left && x <= miniToolbar.right &&
-        y >= miniToolbar.top && y <= miniToolbar.bottom
+    /** 227: car touch DOWN on the assistive button/menu (or
+     *  anywhere while the menu is open) must not latch to mini. */
+    fun assistiveContains227(x: Int, y: Int): Boolean =
+        assistive227.contains227(x, y)
 
     fun visibleMiniView(): MiniAppSurfaceView? =
         miniViews.entries.firstOrNull {
@@ -868,7 +886,7 @@ class CarDashboardView(
         addView(youTubeView)
         addView(homeOverlay)
         addView(aaMapButton)
-        addView(miniToolbar)
+        addView(assistive227)
         // Build 64: the car dashboard is live on the virtual display, so
         // the app-background rule must NOT pause YouTube while it is up —
         // backgrounding the phone mid-drive is "still in dashboard".

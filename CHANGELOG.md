@@ -1,5 +1,22 @@
 # Changes
 
+## 0.42.0.227-research — 2027-01-01
+
+AssistiveTouch-style floating button replaces the 226 bottom
+toolbar bar, which covered too much of the mini-app. Small
+translucent circular button (64dp) floats over embedded and
+fullscreen mini-apps (car + Preview): drag it anywhere, it snaps
+to the nearest edge on release, fades to 40% opacity when idle,
+and one tap opens a compact Back/Home/Keyboard/Close menu grid
+(scale/fade from the button); tapping outside or choosing an
+action closes it. Position persists across car/Preview. Keyboard
+unchanged from 226: shell prepareKeyboard226 sets IME policy
+LOCAL + Gboard, tapping the app's text field raises Gboard on
+the car/mini display, never the phone; this is testable in
+Preview when the shell is ready (open a mini-app, tap Keyboard,
+then tap a text field). Static patch, CI/emulator/car proof
+pending.
+
 ## 0.42.0.226-research — 2027-01-01
 
 Floating mini-app toolbar + native keyboard + wheel Back.
