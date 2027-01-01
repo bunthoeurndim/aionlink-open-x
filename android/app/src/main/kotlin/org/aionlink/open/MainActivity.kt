@@ -1346,6 +1346,21 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { if (::diagnostics.isInitialized) diagnostics.background(); super.onStop() }
 }
 
+@Composable internal fun SamsungDexToggle233(
+    visible: Boolean, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    if (!visible) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Samsung DeX presentation (beta)", style = MaterialTheme.typography.titleMedium)
+            Text(if (checked) "Dashboard mini-apps use Samsung DeX desktop/taskbar."
+                 else "Standard mini-app presentation (default).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
 @Composable fun AionLinkScreen(model: DiagnosticsViewModel = viewModel()) {
     val state by model.session.state.collectAsStateWithLifecycle()
     val devices by model.discovery.devices.collectAsStateWithLifecycle()
@@ -1720,6 +1735,11 @@ class MainActivity : ComponentActivity() {
             Text("Mirror shows the phone screen; Dashboard is AionLink's panel; Lite is Android Auto. " +
                 "This is the default for the next connection; while connected the mode is locked until you disconnect.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var dex233 by remember { mutableStateOf(SamsungDex233.enabled(context)) }
+            SamsungDexToggle233(SamsungDex233.isSamsung(), dex233) { on ->
+                dex233 = on; SamsungDex233.setEnabled(context, on)
+                model.event("Samsung DeX presentation " + if (on) "ON (beta)" else "OFF — Standard mini-app")
+            }
             if (streaming || connecting) {
                 Button(onClick = model::stop, modifier = Modifier.fillMaxWidth().height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Disconnect") }
@@ -1948,7 +1968,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(10.dp))
-                        Text("Performance (232): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                        Text("Performance (233): $perfStatus", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         Text(if (perfExpanded) "\u25BE" else "\u25B8")
                     }

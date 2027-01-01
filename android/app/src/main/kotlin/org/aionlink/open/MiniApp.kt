@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
+import android.os.Build
 import android.os.Looper
 import android.view.Surface
 import rikka.shizuku.Shizuku
@@ -32,6 +33,24 @@ object MiniApp {
         ShizukuStatus.NOT_INSTALLED -> "Mini-app needs AionLink shell — pair it in settings (one time, Wi-Fi), turn Bank mode OFF, then try again"
         ShizukuStatus.NOT_RUNNING -> "Mini-app needs shell service — turn Bank mode OFF in AionLink, then try again"
         ShizukuStatus.NO_PERMISSION -> "Mini-app needs shell pairing — pair AionLink shell in settings, then try again"
+    }
+}
+
+/** 233: Samsung-only DeX presentation opt-in. Default OFF =
+ * Standard mini-app; ON = DeX desktop in Dashboard/Preview.
+ * Non-Samsung devices never see or use it, even if pref copied. */
+object SamsungDex233 {
+    private const val PREFS = "aionlink_presentation"
+    private const val KEY = "samsung_dex_233"
+    fun isSamsung(manufacturer: String? = Build.MANUFACTURER,
+                  brand: String? = Build.BRAND): Boolean =
+        manufacturer.equals("samsung", true) || brand.equals("samsung", true)
+    fun enabled(context: Context): Boolean = isSamsung() &&
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+    fun setEnabled(context: Context, enabled: Boolean) {
+        if (!isSamsung()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY, enabled).apply()
     }
 }
 
@@ -65,7 +84,7 @@ class MiniAppHost(
             service = svc
             Thread {
                 val raw = try {
-                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive)
+                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive, SamsungDex233.enabled(context))
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
                 if (closed) {
                     // Build 108: closed while creating (e.g. car

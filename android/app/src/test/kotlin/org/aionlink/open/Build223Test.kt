@@ -8,19 +8,20 @@ import java.io.File
 class Build223Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version223(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 232"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.232-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 231"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 233"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.233-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 233"))
   }
   @Test fun preflightDecision(){
     assertTrue(screenOffPreflight224(false, 1, 0))       // panel off, virtual not ON
     assertTrue(screenOffPreflight224(false, 2, 21_000))  // focus may be lost
+    assertTrue(screenOffPreflight224(false, 2, 3_000)) // 233 refocus after 2s
     assertFalse(screenOffPreflight224(false, 2, 1_000))  // recently recovered
     assertFalse(screenOffPreflight224(true, 1, 99_000))  // panel on: never
   }
   @Test fun displayGroupWakeAndExactPower(){
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
-    assertTrue(svc.contains("acquireDisplayWakeLock"))
+    assertFalse(svc.contains("acquireDisplayWakeLock")) // 233 bright lock kept panel on
     assertTrue(svc.contains("AionLink:miniapp-display"))
     assertTrue(svc.contains("requestDisplayPower(int,boolean=true)"))
     assertTrue(svc.contains("requestDisplayPower(int,STATE_UNKNOWN)"))
@@ -30,7 +31,7 @@ class Build223Test {
     assertFalse(svc.contains("KEYCODE_WAKEUP,"))
     // No DEVICE_DISPLAY_GROUP: it ties mini to panel sleep.
     assertFalse(svc.contains("32768 /* DEVICE_DISPLAY_GROUP */ or"))
-    assertTrue(svc.contains("65536")) // STEAL_TOP_FOCUS_DISABLED
+    assertTrue(svc.contains("131072")) // 233 desktop content-switch, steal-focus removed
   }
   @Test fun latchAndPreviewKeepAlive(){
     val car=read("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt")

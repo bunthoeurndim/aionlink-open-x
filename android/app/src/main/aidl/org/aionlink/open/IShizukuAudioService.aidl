@@ -23,7 +23,7 @@ interface IShizukuAudioService {
      */
     /** Build 108: keepAlive (partial wake lock, CPU only) is granted
      * only for car-connected mini-apps, never for phone previews. */
-    String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg, boolean keepAlive);
+    String createMiniAppDisplay(in Surface surface, int width, int height, int dpi, String pkg, boolean keepAlive, boolean dexPresentation233);
     void releaseMiniAppDisplay();
     /** Build 87: inject a real multi-touch event on the mini-app display. */
     void injectTouch(int displayId, int action, in int[] ids, in float[] xs, in float[] ys, long downTime);

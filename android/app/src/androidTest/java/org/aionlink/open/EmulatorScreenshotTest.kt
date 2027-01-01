@@ -13,6 +13,10 @@ import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import org.junit.runner.RunWith
 
 /** Real-framework emulator screenshots: whole app, portrait + landscape. */
@@ -131,7 +135,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (232)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (233)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -153,7 +157,7 @@ class EmulatorScreenshotTest {
             override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
             override fun stop() {}
             override fun lastError() = ""
-            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean) = "1"
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean, dex: Boolean) = "1"
             override fun releaseMiniAppDisplay() {}
             override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
             override fun prepareBankMode(p: String?) = "ok"
@@ -230,7 +234,7 @@ class EmulatorScreenshotTest {
             override fun stop() {}
             override fun lastError() = ""
             @Volatile var drawing = false
-            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean): String {
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean, dex: Boolean): String {
                 // 220fix: a real virtual display produces frames
                 // continuously; one frame is lost on surface
                 // resize/raise relayout (pixel was placeholder bg).
@@ -796,7 +800,40 @@ class EmulatorScreenshotTest {
         android.util.Log.i("AionLink224", "displayWakeLock3ArgVisibleFromApp=$threeArg")
         assertTrue(screenOffPreflight224(false, 1, 0))
         assertTrue(screenOffPreflight224(false, 2, 21_000))
+        assertTrue(screenOffPreflight224(false, 2, 3_000)) // 233
         assertFalse(screenOffPreflight224(false, 2, 1_000))
+        // 233 DeX flags: public + desktop content-switch, no steal-focus
+        val f233 = miniDisplayFlags233(37, dex233 = true)
+        assertTrue(f233 and 1 != 0); assertTrue(f233 and 131072 != 0)
+        assertTrue(f233 and 65536 == 0); assertTrue(f233 and 512 == 0)
+        val f233old = miniDisplayFlags233(34, dex233 = true)
+        val fStd = miniDisplayFlags233(37)
+        assertTrue(fStd and 1 == 0); assertTrue(fStd and 131072 == 0); assertTrue(fStd and 512 != 0)
+        assertTrue(f233old and 512 != 0); assertTrue(f233old and 131072 == 0)
         assertFalse(screenOffPreflight224(true, 1, 99_000))
+    }
+
+    // 233: Samsung gate hides toggle on emulator; render the exact
+    // composable forced-visible for screenshot proof, default OFF.
+    @Test fun samsungDexToggle233Screenshot() {
+        assertFalse(SamsungDex233.isSamsung("Google", "google"))
+        assertTrue(SamsungDex233.isSamsung("samsung", "samsung"))
+        assertFalse(SamsungDex233.enabled(instr.targetContext))
+        ActivityScenario.launch<Activity>(Intent(instr.targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
+            scenario.onActivity { act ->
+                (act as androidx.activity.ComponentActivity).setContent {
+                    androidx.compose.material3.MaterialTheme {
+                        androidx.compose.foundation.layout.Column(
+                            Modifier.padding(24.dp)) {
+                            SamsungDexToggle233(true, false) {}
+                            SamsungDexToggle233(true, true) {}
+                        }
+                    }
+                }
+            }
+            Thread.sleep(1200); shotFast("samsung-dex-toggle233")
+            assertTrue(device.findObject(androidx.test.uiautomator.By.textContains("Samsung DeX")) != null)
+        }
     }
 }

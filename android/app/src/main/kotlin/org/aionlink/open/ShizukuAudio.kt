@@ -30,7 +30,7 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 231
+    const val SERVICE_VERSION = 233
 
     /**
      * Build 231 A/V sync: owner reports mini-app sound 0.5-1 s late

@@ -52,9 +52,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniPkg: String? = null
     private var miniW = -1
     private var miniH = -1
-    private var miniFlags230 = 0 // 230 recreate if flag set changed (decor/private)
-    private var miniWakeLock: PowerManager.WakeLock? = null
-    private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 224 display-group lock
+    private var miniFlags230 = 0 // 233 recreate if flag set changed (desktop/DeX)
+    private var miniWakeLock: PowerManager.WakeLock? = null // CPU only, never screen
+    private val dexSaved233 = mutableMapOf<String, String?>() // 233 restore on release
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
     @Volatile private var lastMiniUserActivityAt = 0L // 226 pre-doze poke
@@ -146,24 +146,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // creation, below) and the mini app must hold input focus.
         // Re-assert decors via WindowManager when available, refocus
         // the mini app, and log IMMS state for proof.
-        try {
-            val wm = ctx.getSystemService(android.view.WindowManager::class.java)
-            val m = wm.javaClass.methods.firstOrNull { it.name == "setShouldShowSystemDecors" }
-            if (m != null) {
-                val args = arrayOfNulls<Any>(m.parameterTypes.size)
-                m.parameterTypes.forEachIndexed { i, t ->
-                    args[i] = when (t) {
-                        Int::class.javaPrimitiveType -> displayId
-                        Boolean::class.javaPrimitiveType -> true
-                        else -> null
-                    }
-                }
-                m.invoke(wm, *args); sb.append(" decors=set")
-            } else sb.append(" decors=no-api")
-        } catch (e: Exception) {
-            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            sb.append(" decors FAILED ").append(c.javaClass.simpleName)
-        }
+        sb.append(" ").append(setSystemDecors233(displayId))
         val pkg230 = miniPkg
         if (pkg230 != null && displayId == miniDisplay?.display?.displayId) {
             sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
@@ -174,6 +157,82 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             sb.append(" imms=").append(dump.take(220))
         } catch (_: Exception) { }
         return sb.toString()
+    }
+
+
+    /** 233: system decorations = status/nav/taskbar/launcher/IME.
+     *  Exact (int,boolean) signature + readbacks; Samsung DeX
+     *  SecondaryLauncher/taskbar only persist while this is true. */
+    private fun setSystemDecors233(displayId: Int): String {
+        val ctx = context ?: return "decors=no-context"
+        return try {
+            val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+            val set = wm.javaClass.methods.firstOrNull {
+                it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Boolean::class.javaPrimitiveType }
+                ?: return "decors=no-api"
+            set.invoke(wm, displayId, true)
+            val should = wm.javaClass.methods.firstOrNull {
+                it.name == "shouldShowSystemDecors" && it.parameterTypes.size == 1 }
+                ?.invoke(wm, displayId)
+            val nav = wm.javaClass.methods.firstOrNull {
+                it.name == "hasNavigationBar" && it.parameterTypes.size == 1 }
+                ?.invoke(wm, displayId)
+            "decors=set shouldShow=$should hasNavBar=$nav"
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            "decors FAILED ${c.javaClass.simpleName}: ${c.message}"
+        }
+    }
+
+    /** 233: enable Samsung DeX / Android desktop mode on the mini
+     *  display (Dashboard car session only, keepAlive=true).
+     *  230 decors flag alone made DeX appear, then our fullscreen
+     *  windowing + private/steal-focus display let One UI tear the
+     *  SecondaryLauncher/taskbar down. Desktop needs: decors on,
+     *  freeform windowing (wm mode 5), desktop/freeform globals and
+     *  Samsung's dex_on_external_display system flag (wallpaper +
+     *  full taskbar). Previous values saved, restored on release --
+     *  never a silent permanent settings change. Preview
+     *  (keepAlive=false) gets per-display decors/freeform only. */
+    private fun enableDex233(displayId: Int, applySettings: Boolean): String {
+        val sb = StringBuilder("dex233 display=$displayId")
+        if (applySettings) {
+            val settings233 = listOf(
+                Triple("global", "enable_freeform_support", "1"),
+                Triple("global", "force_desktop_mode_on_external_displays", "1"),
+                Triple("global", "enable_non_resizable_multi_window", "1"),
+                Triple("global", "taskbar_recent_apps_enabled", "1"),
+                Triple("global", "taskbar_max_recent_count", "8"),
+                Triple("system", "dex_on_external_display", "1"))
+            for ((ns, key, value) in settings233) {
+                val id = "$ns/$key"
+                if (!dexSaved233.containsKey(id)) {
+                    val prev = execShell("settings get $ns $key")
+                        .substringAfter("out=").substringBefore(" err=").trim()
+                    dexSaved233[id] = prev.takeIf { it.isNotBlank() && it != "null" }
+                }
+                execShell("settings put $ns $key $value")
+            }
+            sb.append(" settings=on saved=").append(dexSaved233.size)
+        }
+        val wm233 = execShell("wm set-display-windowing-mode -d $displayId 5")
+        sb.append(" windowing5=").append(
+            if (wm233.contains("exit=0")) "ok" else wm233.take(90))
+        sb.append(" ").append(setSystemDecors233(displayId))
+        return sb.toString()
+    }
+
+    private fun restoreDex233() {
+        if (dexSaved233.isEmpty()) return
+        for ((id, prev) in dexSaved233) {
+            val ns = id.substringBefore('/'); val key = id.substringAfter('/')
+            if (prev == null) execShell("settings delete $ns $key")
+            else execShell("settings put $ns $key $prev")
+        }
+        dexSaved233.clear()
+        lastErr = "KEEP dex233 settings restored"
     }
 
     override fun prepareBankMode(pkg: String?): String {
@@ -504,51 +563,46 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * (that refusal is what build 81 hit). Same flag set scrcpy's
      * new-display mode uses. Returns display id, or code|reason.
      */
-    /** 230 flag set. 512 SHOULD_SHOW_SYSTEM_DECORATIONS is the
-     *  keyboard fix: AOSP DisplayManager -- virtual displays
-     *  without it "shouldn't show home, IME or any other system
-     *  decorations" (needs TRUSTED, present). 226 set IME policy
-     *  LOCAL (policyAfter=0, Gboard default) but never this flag,
-     *  so IMMS could not host Gboard on the mini display and the
-     *  field tap showed nothing. Side effect: status/nav decors
-     *  may appear on mini display (scrcpy vd-system-decorations
-     *  default-on does the same). */
-    private fun miniDisplayFlags230(): Int =
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-        64 /* SUPPORTS_TOUCH */ or
-        512 /* SHOULD_SHOW_SYSTEM_DECORATIONS: IME/home/decors */ or
-        1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
-        4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */ or
-        16384 /* OWN_FOCUS */ or
-        (if (android.os.Build.VERSION.SDK_INT >= 34) 65536 else 0)
+    /** 233 flag set: scrcpy/Android-17 desktop-mode set, because
+     *  owner wants Samsung DeX in Dashboard. 230 private display
+     *  (NEVER_BLANK) + STEAL_TOP_FOCUS_DISABLED made DeX appear
+     *  then disappear: private displays restrict SystemUI/launcher
+     *  windows, steal-focus-disabled stops the mini display taking
+     *  top focus after lock (touch inject=true, dropped), and no
+     *  desktop eligibility. API 37: ALLOWS_CONTENT_MODE_SWITCH
+     *  (1<<17) replaces OWN_CONTENT_ONLY+DECORS -- system manages
+     *  decors/launcher itself (scrcpy vd-desktop-mode). Older:
+     *  OWN_CONTENT_ONLY + SHOULD_SHOW_SYSTEM_DECORATIONS.
+     *  PUBLIC+PRESENTATION+ROTATES+DEVICE_DISPLAY_GROUP are the
+     *  proven scrcpy DeX set. Trade-off: public loses NEVER_BLANK,
+     *  so screen-off survival now relies on own display group +
+     *  ALWAYS_UNLOCKED + panel-off-only userActivity (below),
+     *  NOT on bright wake locks / always-on pokes (owner: panel
+     *  stayed on). */
+    private fun miniDisplayFlags230(dex233: Boolean): Int =
+        miniDisplayFlags233(android.os.Build.VERSION.SDK_INT, dex233)
 
-    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean): String {
+    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String {
         val ctx = context ?: return "-1|no context"
         if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
         // Build 145: same app at same size reuses its display
         // (diagnostics showed ids 155-179 churn from recreating).
         // Move it to the new surface and bring the app forward.
         val existing = miniDisplay
-        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230()) {
+        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230(dexPresentation233)) {
             try {
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
+                val dex233 = if (dexPresentation233) enableDex233(id, keepAlive) else "presentation233=standard"
                 val path = launchMiniApp(ctx, pkg, id)
-                if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus" }
+                if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus $dex233" }
             } catch (_: Exception) { }
             // Reuse failed: fall through to a fresh display.
         }
         releaseMiniAppDisplay()
-        // 230: NO public flag (1<<0). AOSP
-        // VirtualDisplayAdapter only grants FLAG_NEVER_BLANK
-        // (+OWN_CONTENT_ONLY) to PRIVATE virtual displays; a
-        // PUBLIC mini display blanks/dozes with the panel
-        // (owner: first lock image+touch off, wake once fixes).
-        // Declared before try: miniFlags230 assignment after the
-        // try (line ~561) needs it in scope (230 compile fix).
-        val flags = miniDisplayFlags230()
+        // 233: public desktop/DeX display (see flags above).
+        val flags = miniDisplayFlags230(dexPresentation233)
         val display = try {
             // Build 84: create as shell too — Android 17 refuses when
             // the context package (the app) does not match the owner
@@ -568,11 +622,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake(displayId)
+        val dex233 = if (dexPresentation233) enableDex233(displayId, keepAlive) else "presentation233=standard"
         val path = launchMiniApp(ctx, pkg, displayId)
         // Build 146: second launch brings the activity to front /
         // gives the display input focus; first launch alone left
         // touch dead on the owner's phone (path=atm, no -12).
-        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus $kb226" }
+        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus $kb226 $dex233" }
         releaseMiniAppDisplay()
         return "-12|all launch paths refused (see log)"
     }
@@ -746,7 +801,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private fun keepAwakeActionSvc(interactive: Boolean, virtualState: Int, powerRequestDisabled: Boolean): String = when {
         interactive -> "observe-on"
         virtualState == android.view.Display.STATE_ON -> "observe-off-virtual-on"
-        powerRequestDisabled -> "observe-off-virtual-off-no-poke"
+        // 233: even latched, wakeMiniGroup refocuses (power gated inside)
         else -> "request-virtual-power-only"
     }
 
@@ -806,86 +861,40 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
 
-    // 226: userActivity is ignored while a power group is asleep/
-    // dozing (AOSP PMS), and requestDisplayPower(STATE_UNKNOWN)
-    // only resets to the power-manager state (223 log: =false,
-    // virtualState stayed 4 DOZE_SUSPEND). The only group-scoped
-    // wake is IPowerManager.wakeUpWithDisplayId(long,int,String,
-    // String,int) — displayId LAST. Panel-woke latch in caller.
-    private fun wakeUpMiniGroup(displayId: Int): String {
-        if (displayId <= 0) return "bad-display"
-        return try {
-            val sm = Class.forName("android.os.ServiceManager")
-            val binder = sm.getMethod("getService", String::class.java).invoke(null, "power")
-                ?: return "no-power-service"
-            val stub = Class.forName("android.os.IPowerManager\$Stub")
-            val pm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-            val m = pm.javaClass.methods.firstOrNull {
-                it.name == "wakeUpWithDisplayId" && it.parameterTypes.size == 5 &&
-                    it.parameterTypes[4] == Int::class.javaPrimitiveType }
-                ?: return "no-wakeUpWithDisplayId"
-            m.invoke(pm, SystemClock.uptimeMillis(), 0, "AionLink:mini-touch226", "com.android.shell", displayId)
-            "wakeUpWithDisplayId=ok"
-        } catch (e: Exception) {
-            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            "wakeUp-error ${c.javaClass.simpleName}: ${c.message}"
-        }
-    }
-
-    // 224: power -> poll virtual ON (<=600ms) -> refocus launch x2.
-    // Shared panel-woke latch: if the panel turns interactive while
-    // it was off, disable all pokes for this display session.
+    // 233: wake/refocus ONLY the mini group, never the panel.
+    // Removed group wake-up call + bright display lock:
+    // on Samsung both kept/woke the physical panel (owner 232:
+    // screen always on for the image), then the panel-woke latch
+    // disabled ALL recovery and screen-off touch died. Now:
+    // display-scoped userActivity (panel-off only, caller-gated),
+    // requestDisplayPower only if virtual not ON and not latched,
+    // refocus launch x2 ALWAYS (latch gates power request only,
+    // never refocus). No wake key, no bright lock.
     private fun wakeMiniGroup(displayId: Int): String {
         val panelWasOff = !isPanelInteractive()
-        if (virtualPowerWakesPanel) return "latched-off"
-        var note = wakeUpMiniGroup(displayId) + " " + userActivityMini(displayId) + " " + acquireDisplayWakeLock(displayId)
-        var waited = 0
-        while (waited < 600 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
-            Thread.sleep(100); waited += 100
+        var note = userActivityMini(displayId)
+        val stateBefore = miniDisplay?.display?.state ?: -1
+        if (stateBefore != android.view.Display.STATE_ON && !virtualPowerWakesPanel) {
+            note += " " + requestVirtualDisplayPower(displayId)
+            var waited = 0
+            while (waited < 600 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
+                Thread.sleep(100); waited += 100
+            }
+            note += " pollMs=$waited"
         }
-        note += " pollMs=$waited virtualState=${miniDisplay?.display?.state ?: -1}"
+        note += " virtualState=${miniDisplay?.display?.state ?: -1}"
         val pkg = miniPkg
         if (pkg != null && displayId == miniDisplay?.display?.displayId && context != null) {
             val path = launchMiniApp(context!!, pkg, displayId)
             if (path != null) launchMiniApp(context!!, pkg, displayId)
             note += " refocus=$path"
+            Thread.sleep(150) // 233 let activity resume before DOWN inject
         }
         if (panelWasOff && isPanelInteractive()) {
             virtualPowerWakesPanel = true
-            note += " panelWoke=powerRequestDisabledSession"
+            note += " panelWoke=powerRequestDisabledSession(refocusStillOn)"
         }
         return note
-    }
-
-    // 224: display-scoped screen wake lock (hidden 3-arg
-    // PowerManager.newWakeLock(level, tag, displayId), as AOSP
-    // VirtualDeviceImpl does). No ACQUIRE_CAUSES_WAKEUP: acquired
-    // at create (panel usually on) it prevents the mini group
-    // sleeping when the panel later turns off, without waking it.
-    private fun acquireDisplayWakeLock(displayId: Int): String {
-        if (displayId <= 0 || virtualPowerWakesPanel) return "displayLock=skipped"
-        if (miniDisplayWakeLock?.isHeld == true) return "displayLock=held"
-        val panelWasOff = !isPanelInteractive()
-        return try {
-            val pm = context?.getSystemService(PowerManager::class.java) ?: return "displayLock=no-pm"
-            val m = pm.javaClass.methods.firstOrNull {
-                it.name == "newWakeLock" && it.parameterTypes.size == 3 }
-                ?: return "displayLock=no-3arg-newWakeLock"
-            // SCREEN_BRIGHT_WAKE_LOCK = 10, no ACQUIRE_CAUSES_WAKEUP.
-            val lock = m.invoke(pm, 10, "AionLink:miniapp-display", displayId) as PowerManager.WakeLock
-            lock.setReferenceCounted(false)
-            lock.acquire(4 * 60 * 60 * 1000L)
-            miniDisplayWakeLock = lock
-            if (panelWasOff && isPanelInteractive()) {
-                virtualPowerWakesPanel = true
-                try { if (lock.isHeld) lock.release() } catch (_: Exception) { }
-                miniDisplayWakeLock = null
-                "displayLock=panelWoke-released-latched"
-            } else "displayLock=acquired"
-        } catch (e: Exception) {
-            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            "displayLock-error ${c.javaClass.simpleName}: ${c.message}"
-        }
     }
 
     // 230: react the instant the panel turns off instead of
@@ -898,9 +907,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 if (intent?.action != Intent.ACTION_SCREEN_OFF) return
                 Thread({
                     val id = keepDisplayId
-                    if (id > 0 && miniDisplay != null && !virtualPowerWakesPanel) {
+                    if (id > 0 && miniDisplay != null) {
                         lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                        keepLog = "screenOff230 instant wake=" + wakeMiniGroup(id)
+                        // 233: poke mini group only; waking/refocusing
+                        // at lock woke Samsung panel. First DOWN
+                        // preflight refocuses if needed.
+                        keepLog = "screenOff233 poke=" + userActivityMini(id) +
+                            " virtualState=" + (miniDisplay?.display?.state ?: -1)
                         lastErr = "KEEP $keepLog"
                     }
                 }, "AionLink-screenoff230").apply { isDaemon = true; start() }
@@ -954,7 +967,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
             }
         } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
-        keepLog = acquireDisplayWakeLock(displayId) // 224 prevent group sleep
+        keepLog = "keep233 cpuLockOnly display=$displayId" // 233 no bright lock
         registerScreenOffReceiver230() // 230 instant reaction at lock
         if (keepAwake) return
         keepAwake = true
@@ -969,7 +982,6 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AionLink:miniapp")
                         ?.also { it.setReferenceCounted(false); it.acquire(4 * 60 * 60 * 1000L) }
                 } catch (_: Exception) {} // 209 expiry re-acquire in loop
-                if (miniDisplayWakeLock?.isHeld != true) acquireDisplayWakeLock(keepDisplayId) // 224
                 val interactive = try {
                     context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 } catch (_: Exception) { true }
@@ -983,22 +995,22 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
                 }
-                // 226: reset mini-group timeout BEFORE doze; after
-                // doze userActivity is ignored. 15s << screen timeout.
-                // 230: poke ALWAYS (panel on too) every 10s. Before,
-                // pokes only ran panel-off, so at first lock the mini
-                // group timer was already stale and it dozed at once;
-                // waking the panel once reset it, hence "wake once".
-                if (state == 2 && !virtualPowerWakesPanel &&
+                // 233: poke ONLY while panel off. 230 poked every
+                // 10s always + bright lock: Samsung kept the panel
+                // on (owner 232). Panel-on car touch / phone use
+                // resets timers; SCREEN_OFF receiver pokes at lock,
+                // then this loop sustains the mini group panel-off.
+                if (!interactive && state == 2 &&
                     SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 10_000) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
                     val ua230 = userActivityMini(keepDisplayId)
-                    if (!interactive) keepLog = "screen=off virtualState=2 userActivity230=$ua230"
+                    keepLog = "screen=off virtualState=2 userActivity230=$ua230"
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&
                     SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 5_000) {
+                    // 233 wakeMiniGroup refocuses even if power latched
                     lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 224 throttle refocus
                     requestedAt = SystemClock.elapsedRealtime() // 230 stamp BEFORE wake
                     val result = wakeMiniGroup(keepDisplayId)
@@ -1025,7 +1037,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver230 = null // 230
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
-        miniDisplayWakeLock?.let { if (it.isHeld) it.release() }; miniDisplayWakeLock = null // 224
+        restoreDex233() // 233 settings back to stock
         virtualPowerWakesPanel = false // 224 latch is per display session
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
         try { miniDisplay?.release() } catch (_: Exception) { }
@@ -1087,4 +1099,27 @@ internal fun keepAwakeAction171(interactive: Boolean, virtualState: Int, powerRe
 // when the virtual display is not ON, or focus may have been lost
 // since the last recovery. Panel on = never preflight.
 internal fun screenOffPreflight224(interactive: Boolean, virtualState: Int, msSinceRecovery: Long): Boolean =
-    !interactive && (virtualState != 2 /* STATE_ON */ || msSinceRecovery > 20_000)
+    !interactive && (virtualState != 2 /* STATE_ON */ || msSinceRecovery > 2_000)
+
+// 233 pure flag sets (unit/emulator asserted). Standard (default):
+// private never-blank + decors for Gboard, no desktop switch.
+// DeX (Samsung opt-in): public desktop, no steal-focus-disabled.
+internal fun miniDisplayFlags233(sdkInt: Int, dex233: Boolean = false): Int {
+    var f = android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+        64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */
+    f = if (dex233) {
+        f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+            (if (sdkInt >= 37) 131072 /* ALLOWS_CONTENT_MODE_SWITCH: desktop/DeX */
+            else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                512 /* SHOULD_SHOW_SYSTEM_DECORATIONS */)
+    } else {
+        // Standard: no PUBLIC = private/NEVER_BLANK; decors only so
+        // Gboard can show locally. No DeX settings/freeform applied.
+        f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+            512 /* SHOULD_SHOW_SYSTEM_DECORATIONS */
+    }
+    if (sdkInt >= 33) f = f or 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
+        4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */
+    if (sdkInt >= 34) f = f or 16384 /* OWN_FOCUS */ or 32768 /* DEVICE_DISPLAY_GROUP */
+    return f
+}
