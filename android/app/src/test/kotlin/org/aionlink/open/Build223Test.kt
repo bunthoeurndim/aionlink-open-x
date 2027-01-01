@@ -22,7 +22,9 @@ class Build223Test {
   @Test fun displayGroupWakeAndExactPower(){
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
     assertFalse(svc.contains("acquireDisplayWakeLock")) // 233 bright lock kept panel on
-    assertTrue(svc.contains("AionLink:miniapp-display"))
+    assertFalse(svc.contains("SCREEN_BRIGHT")) // 233 no bright lock
+    assertTrue(svc.contains("wakeMiniGroup"))
+    assertTrue(svc.contains("refocusStillOn"))
     assertTrue(svc.contains("requestDisplayPower(int,boolean=true)"))
     assertTrue(svc.contains("requestDisplayPower(int,STATE_UNKNOWN)"))
     assertTrue(svc.contains("userActivityMini"))

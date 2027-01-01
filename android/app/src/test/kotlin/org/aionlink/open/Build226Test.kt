@@ -10,8 +10,9 @@ class Build226Test {
   }
   @Test fun dozeWake226(){
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
-    assertTrue(svc.contains("wakeUpMiniGroup"))
-    assertTrue(svc.contains("parameterTypes.size == 5"))
+    assertTrue(svc.contains("wakeMiniGroup")) // 233 group wake-up removed, woke panel
+    assertFalse(svc.contains("wakeUpWithDisplayId("))
+    assertTrue(svc.contains("parameterTypes.size == 4")) // 233 userActivity(displayId) exact
     assertTrue(svc.contains("userActivity230"))
     assertTrue(svc.contains("lastMiniUserActivityAt"))
     assertFalse(svc.contains("KEYCODE_WAKEUP,"))
