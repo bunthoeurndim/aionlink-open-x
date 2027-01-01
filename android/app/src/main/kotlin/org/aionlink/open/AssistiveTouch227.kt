@@ -75,10 +75,16 @@ class AssistiveTouch227(
     val buttonY227: Float get() = posY
     val buttonAlpha227: Float get() = button.alpha
 
-    private val idle = Runnable {
-        if (dragging) { postDelayed(this, 1000); return@Runnable }
-        if (!menuOpen && visibility == View.VISIBLE)
-            button.animate().alpha(IDLE_ALPHA).setDuration(400).start()
+    // Object expression, not a SAM lambda: inside `Runnable { }`
+    // `this` is the enclosing view, so re-posting `this` does not
+    // type-check. Here `this` is the Runnable itself, and the
+    // stable val identity keeps removeCallbacks(idle) working.
+    private val idle: Runnable = object : Runnable {
+        override fun run() {
+            if (dragging) { postDelayed(this, 1000); return }
+            if (!menuOpen && visibility == View.VISIBLE)
+                button.animate().alpha(IDLE_ALPHA).setDuration(400).start()
+        }
     }
 
     private val button: View = View(context).apply {
