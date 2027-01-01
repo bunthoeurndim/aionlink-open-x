@@ -1762,13 +1762,13 @@ class MainActivity : ComponentActivity() {
             var sizeStandard235 by remember { mutableStateOf(DisplaySizePrefs235.standard(context)) }
             DisplaySizeRow235("Display size — Standard", sizeStandard235) { size ->
                 sizeStandard235 = size; DisplaySizePrefs235.setStandard(context, size)
-                model.event("Display size Standard ${size.label} (${size.dpi}dpi) — next connect")
+                model.event("Display size Standard ${size.label} (${size.dpi}dpi) — Preview now, car next connect")
             }
             if (SamsungDex233.isSamsung()) {
                 var sizeDex235 by remember { mutableStateOf(DisplaySizePrefs235.dex(context)) }
                 DisplaySizeRow235("Display size — Samsung DeX", sizeDex235) { size ->
                     sizeDex235 = size; DisplaySizePrefs235.setDex(context, size)
-                    model.event("Display size DeX ${size.label} (${size.dpi}dpi) — next connect")
+                    model.event("Display size DeX ${size.label} (${size.dpi}dpi) — Preview now, car next connect")
                 }
             }
             Text("Small shows more on the wide car screen; Zoomed makes text and touch targets bigger. " +
@@ -2002,7 +2002,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(10.dp))
-                        Text("Performance (236): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                        Text("Performance (237): $perfStatus", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         Text(if (perfExpanded) "\u25BE" else "\u25B8")
                     }

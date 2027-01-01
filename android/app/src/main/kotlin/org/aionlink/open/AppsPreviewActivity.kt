@@ -71,6 +71,8 @@ class AppsPreviewActivity : ComponentActivity() {
     private var dexPreview236 = false
     /** 236: uptime of last Back in pure DeX Preview; double-Back exits. */
     private var lastDexBack236 = 0L
+    /** 237: size applied to this Preview; onResume recreates if changed. */
+    private var appliedSize237: DisplaySize235? = null
     private var rootView: FrameLayout? = null
     private var themeListener: ((Boolean) -> Unit)? = null
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
@@ -141,6 +143,7 @@ class AppsPreviewActivity : ComponentActivity() {
             initPureDexPreview236(); return
         }
         MiniAppLog.add("preview236 standard dashboard (DeX toggle OFF)")
+        appliedSize237 = DisplaySizePrefs235.standard(this)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
@@ -302,6 +305,7 @@ class AppsPreviewActivity : ComponentActivity() {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
         webView = web
+        applyPreviewScale237(DisplaySizePrefs235.standard(this)) // 237 first open
         DashboardBridge.aaMapTapListener = { runOnUiThread { web.evaluateJavascript("window.__aaFocusMap&&window.__aaFocusMap()", null) } }
         var lastAaPillKey = "" // 221 dedupe (see listener)
         DashboardBridge.aaMapButtonListener = { label, visible, x, y, w, h, scale, stageX, stageY ->
@@ -547,7 +551,8 @@ class AppsPreviewActivity : ComponentActivity() {
      *  goes into DeX; double-Back exits Preview (no rail/exit UI). */
     private fun initPureDexPreview236() {
         dexPreview236 = true
-        MiniAppLog.add("preview236 pure-dex standalone (no dashboard/rail)")
+        appliedSize237 = DisplaySizePrefs235.dex(this)
+        MiniAppLog.add("preview236 pure-dex standalone (no dashboard/rail) size=${appliedSize237?.label} dpi=${appliedSize237?.dpi}")
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -723,7 +728,51 @@ class AppsPreviewActivity : ComponentActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    override fun onResume() { super.onResume(); bridge?.start(); webView?.onResume() }
+    override fun onResume() {
+        super.onResume(); bridge?.start(); webView?.onResume()
+        // 237: display-size changes apply in Preview immediately
+        // (owner: size did nothing in Preview -- it was next-connect
+        // only and the running host/dashboard never recreated).
+        val want237 = DisplaySizePrefs235.forMode(this, dexPreview236)
+        if (appliedSize237 != null && appliedSize237 != want237) {
+            MiniAppLog.add("preview237 display size ${appliedSize237?.label} -> ${want237.label} (${want237.dpi}dpi) recreating")
+            if (dexPreview236) {
+                // Recreate pure DeX host at new density.
+                miniAppHost?.close(); miniAppHost = null; miniAppDisplayId = -1
+                val surf = miniAppSurface
+                if (surf != null && surf.holder.surface.isValid) {
+                    val host = MiniAppHost(this, surf.holder.surface,
+                        SamsungDex233.DEX_HOME_PKG, keepAlive = false, dex234 = true) { displayId, error ->
+                        if (error == null && displayId >= 0) {
+                            miniAppDisplayId = displayId
+                            MiniAppLog.add("preview237 pure-dex resized display=$displayId dpi=${want237.dpi}")
+                        } else MiniAppLog.add("preview237 pure-dex resize failed: $error")
+                    }
+                    miniAppHost = host; host.start()
+                }
+            } else {
+                // Standard: dashboard scale + mini-apps reopen at new dpi.
+                applyPreviewScale237(want237)
+                miniViews.values.forEach { it.close() }
+                miniAppHost?.close(); miniAppHost = null; miniAppDisplayId = -1
+                webView?.reload()
+            }
+        }
+        appliedSize237 = want237
+    }
+
+    /** 237: Preview dashboard follows Standard display size
+     *  (car dashboard gets it via virtual-display dpi). */
+    private fun applyPreviewScale237(size: DisplaySize235) {
+        val pct = when (size) {
+            DisplaySize235.SMALL -> 75
+            DisplaySize235.NORMAL -> 100
+            DisplaySize235.ZOOMED -> 125
+        }
+        webView?.setInitialScale(pct)
+        webView?.settings?.textZoom = pct
+        MiniAppLog.add("preview237 dashboard scale=$pct% size=${size.label}")
+    }
 
     override fun onStart() {
         super.onStart()

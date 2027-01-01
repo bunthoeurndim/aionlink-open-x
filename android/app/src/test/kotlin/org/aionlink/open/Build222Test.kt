@@ -10,7 +10,7 @@ import java.io.File
 class Build222Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version222(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 236"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 237"))
     assertTrue(read("build.gradle.kts").contains("0.42.0.236-research"))
   }
   @Test fun lightPixelSampleUsesWebViewOriginAndDpr(){

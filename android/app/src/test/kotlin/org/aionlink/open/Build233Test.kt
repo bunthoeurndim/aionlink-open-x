@@ -5,8 +5,8 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 236"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 236"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 237"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 237"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
@@ -30,7 +30,7 @@ class Build233Test {
   assertTrue(main.contains("Samsung DeX presentation (beta)"))
   assertTrue(main.contains("SamsungDexToggle233(SamsungDex233.isSamsung()"))
   assertTrue(s.contains("if (dexPresentation233) enableDex233(displayId, true)"))
-  assertTrue(s.contains("presentation236=standard"))
+  assertTrue(s.contains("presentation237=standard"))
   // DeX enable: freeform windowing, decors readback, settings save/restore
   assertTrue(s.contains("enableDex233"))
   assertTrue(s.contains("wm set-display-windowing-mode -d \$displayId 5"))

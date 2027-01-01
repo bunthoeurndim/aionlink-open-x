@@ -56,6 +56,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniDpi235 = -1 // 235 recreate if display size changed
     private var miniWakeLock: PowerManager.WakeLock? = null // CPU only, never screen
     private val dexSaved233 = mutableMapOf<String, String?>() // 233 restore on release
+    @Volatile private var miniDex237 = false // 237 pure DeX: mouse injection + density force
+    // 237: saved DeX settings persist across shell restarts (236 log:
+    // in-memory map lost -> dex_on_external_display stayed 1 ->
+    // DeX taskbar inside Standard mini-app, owner screenshot).
+    private fun dexPrefs237() = context?.getSharedPreferences("aionlink_dex_saved237", Context.MODE_PRIVATE)
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
     @Volatile private var lastMiniUserActivityAt = 0L // 226 pre-doze poke
@@ -88,7 +93,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val now = SystemClock.uptimeMillis()
             var ok = true
             for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
-                val ev = android.view.KeyEvent(now, SystemClock.uptimeMillis(), action, keyCode, 0)
+                // 237: explicit keyboard source; DeX nav/Recents ignore
+                // source-less key events on some One UI builds.
+                val ev = android.view.KeyEvent(now, SystemClock.uptimeMillis(), action, keyCode, 0, 0, -1, 0, 0,
+                    android.view.InputDevice.SOURCE_KEYBOARD)
                 try {
                     android.view.KeyEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
                         .invoke(ev, displayId)
@@ -147,7 +155,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // creation, below) and the mini app must hold input focus.
         // Re-assert decors via WindowManager when available, refocus
         // the mini app, and log IMMS state for proof.
-        sb.append(" ").append(setSystemDecors233(displayId))
+        // 237: Standard mini-app = pre-DeX look. Decors at create
+        // invited the DeX taskbar when DeX globals leaked (236
+        // screenshot). Only pure DeX re-asserts decors here.
+        sb.append(if (miniDex237) " " + setSystemDecors233(displayId) else " decors=standard-off237")
         val pkg230 = miniPkg
         if (pkg230 != null && pkg230 != SamsungDex233.DEX_HOME_PKG && displayId == miniDisplay?.display?.displayId) {
             sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
@@ -210,9 +221,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             for ((ns, key, value) in settings233) {
                 val id = "$ns/$key"
                 if (!dexSaved233.containsKey(id)) {
-                    val prev = execShell("settings get $ns $key")
-                        .substringAfter("out=").substringBefore(" err=").trim()
-                    dexSaved233[id] = prev.takeIf { it.isNotBlank() && it != "null" }
+                    val prefs237 = dexPrefs237()
+                    if (prefs237?.contains(id) == true) {
+                        dexSaved233[id] = prefs237.getString(id, null)?.takeIf { it.isNotEmpty() }
+                    } else {
+                        val prev = execShell("settings get $ns $key")
+                            .substringAfter("out=").substringBefore(" err=").trim()
+                        dexSaved233[id] = prev.takeIf { it.isNotBlank() && it != "null" }
+                        prefs237?.edit()?.putString(id, dexSaved233[id] ?: "")?.apply()
+                    }
                 }
                 execShell("settings put $ns $key $value")
             }
@@ -226,14 +243,52 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     private fun restoreDex233() {
-        if (dexSaved233.isEmpty()) return
+        // 237: merge persisted saves (shell may have restarted since
+        // enable). If nothing was ever saved, our own DeX keys are
+        // still forced off -- 236 Standard mini-app showed the DeX
+        // taskbar because dex_on_external_display stayed 1.
+        val prefs237 = dexPrefs237()
+        prefs237?.all?.forEach { (id, v) ->
+            if (!dexSaved233.containsKey(id))
+                dexSaved233[id] = (v as? String)?.takeIf { it.isNotEmpty() }
+        }
+        if (dexSaved233.isEmpty()) {
+            execShell("settings delete system dex_on_external_display")
+            execShell("settings delete global force_desktop_mode_on_external_displays")
+            lastErr = "KEEP dex237 standard forced-off (no saved values)"
+            return
+        }
         for ((id, prev) in dexSaved233) {
             val ns = id.substringBefore('/'); val key = id.substringAfter('/')
-            if (prev == null) execShell("settings delete $ns $key")
+            // 237: a saved "1" for our DeX keys is the leak itself
+            // (saved after a failed restore); Standard must be off.
+            if (prev == null || (prev == "1" && (key == "dex_on_external_display" ||
+                key == "force_desktop_mode_on_external_displays")))
+                execShell("settings delete $ns $key")
             else execShell("settings put $ns $key $prev")
         }
-        dexSaved233.clear()
-        lastErr = "KEEP dex233 settings restored"
+        dexSaved233.clear(); prefs237?.edit()?.clear()?.apply()
+        lastErr = "KEEP dex237 settings restored"
+    }
+
+    /** 237: force density on the display itself. DeX/One UI can
+     *  ignore the virtual-display dpi (owner: DeX size did nothing
+     *  in Preview); wm density -d is the override it honours.
+     *  Readback logged for proof. */
+    private fun forceDensity237(displayId: Int, dpi: Int): String {
+        val set = execShell("wm density $dpi -d $displayId")
+        val get = execShell("wm density -d $displayId")
+            .substringAfter("out=").substringBefore(" err=").trim().replace("\n", " ")
+        return "density237 dpi=$dpi set=${if (set.contains("exit=0")) "ok" else set.take(60)} readback=$get"
+    }
+
+    /** 237: Standard = pre-DeX: fullscreen windowing (mode 1),
+     *  DeX globals restored/forced off. */
+    private fun standard237(displayId: Int): String {
+        restoreDex233()
+        val wm = execShell("wm set-display-windowing-mode -d $displayId 1")
+        return "presentation237=standard windowing1=" +
+            (if (wm.contains("exit=0")) "ok" else wm.take(60))
     }
 
     override fun prepareBankMode(pkg: String?): String {
@@ -595,7 +650,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
-                val dex233 = if (dexPresentation233) enableDex233(id, true) else { restoreDex233(); "presentation236=standard" }
+                miniDex237 = dexPresentation233
+                val dex233 = (if (dexPresentation233) enableDex233(id, true) else standard237(id)) + " " + forceDensity237(id, dpi)
                 // 234: pure DeX reuse = surface+settings only, NO
                 // relaunch (relaunch covered Recents/multitask).
                 if (pkg == SamsungDex233.DEX_HOME_PKG)
@@ -622,12 +678,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags; miniDpi235 = dpi
         val displayId = display.display.displayId
         // 226: keyboard local to this trusted display from the start.
+        miniDex237 = dexPresentation233 // 237 before keyboard/decors decision
         val kb226 = prepareKeyboard226(displayId)
         // Build 108: keep-alive only for car-connected mini-apps.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake(displayId)
-        val dex233 = if (dexPresentation233) enableDex233(displayId, true) else { restoreDex233(); "presentation236=standard" }
+        miniDex237 = dexPresentation233
+        val dex233 = (if (dexPresentation233) enableDex233(displayId, true) else standard237(displayId)) + " " + forceDensity237(displayId, dpi)
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             val home234 = launchDexHome234(ctx, displayId)
             return "$displayId|path=$home234+pure-dex234 displaySize235 dpi=$dpi $kb226 $dex233"
@@ -744,17 +802,31 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         val ctx = context ?: return "no-context"
         if (ids == null || xs == null || ys == null || ids.isEmpty()) return "bad-input"
         fun attempt(): Boolean {
+            // 237: DeX taskbar Back/Recents/drawer are mouse UI --
+            // finger-touch injection opened apps but nav buttons
+            // ignored it (owner 236). Pure DeX injects as mouse
+            // with primary button; Standard stays finger touch.
+            val mouse237 = miniDex237
             val props = Array(ids!!.size) { i ->
                 MotionEvent.PointerProperties().apply {
-                    id = ids!![i]; toolType = MotionEvent.TOOL_TYPE_FINGER
+                    id = ids!![i]
+                    toolType = if (mouse237) MotionEvent.TOOL_TYPE_MOUSE
+                        else MotionEvent.TOOL_TYPE_FINGER
                 }
             }
             val coords = Array(ids!!.size) { i ->
                 MotionEvent.PointerCoords().apply { x = xs!![i]; y = ys!![i]; pressure = 1f; size = 1f }
             }
+            val masked237 = action and MotionEvent.ACTION_MASK
             val event = MotionEvent.obtain(
                 downTime, SystemClock.uptimeMillis(), action, ids!!.size,
-                props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+                props, coords, 0,
+                if (mouse237 && masked237 != MotionEvent.ACTION_UP &&
+                    masked237 != MotionEvent.ACTION_CANCEL)
+                    MotionEvent.BUTTON_PRIMARY else 0,
+                1f, 1f, 0, 0,
+                if (mouse237) InputDevice.SOURCE_MOUSE
+                else InputDevice.SOURCE_TOUCHSCREEN, 0)
             try {
                 setDisplayId232.invoke(event, displayId)
                 // 224: never silently inject into display 0 (panel).
@@ -805,7 +877,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val interactive = try {
                 ctx.getSystemService(PowerManager::class.java)?.isInteractive ?: true
             } catch (_: Exception) { true }
-            "inject=$ok display=$displayId virtualState=$vState physicalInteractive=$interactive$note"
+            "inject=$ok display=$displayId virtualState=$vState physicalInteractive=$interactive dex237=$miniDex237$note"
         } catch (e: Exception) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
             "inject-error ${cause.javaClass.simpleName}: ${cause.message}"

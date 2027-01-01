@@ -136,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (236)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (237)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -852,6 +852,9 @@ class EmulatorScreenshotTest {
         assertEquals(DisplaySize235.NORMAL, DisplaySizePrefs235.defaultFor(false))
         assertEquals(180, DisplaySize235.SMALL.dpi)
         assertEquals(300, DisplaySize235.ZOOMED.dpi)
+        // 237: Standard flags stay private/no-desktop; DeX public
+        assertTrue(miniDisplayFlags233(37, false) and 131072 == 0)
+        assertTrue(miniDisplayFlags233(37, true) and 131072 != 0)
         ActivityScenario.launch<Activity>(Intent(instr.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
             scenario.onActivity { act ->
