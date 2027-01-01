@@ -102,15 +102,18 @@ class CarModeDisplay(
             // fall back to the proven flags and the Keyboard button
             // then refuses instead of falling back to the phone.
             val dm226 = context.getSystemService(DisplayManager::class.java)
+            // 235: Standard display size (default Normal=240).
+            val size235 = DisplaySizePrefs235.standard(context)
+            onNote("displaySize235 standard=${size235.label} dpi=${size235.dpi}")
             val virtual = try {
-                dm226.createVirtualDisplay("AionLink-car", width, height, DENSITY, input,
+                dm226.createVirtualDisplay("AionLink-car", width, height, size235.dpi, input,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                     1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or 16384 /* OWN_FOCUS */)
                     ?: error("No virtual display")
             } catch (e: Exception) {
                 onNote("226 dashboard trusted display refused (${e.javaClass.simpleName}); keyboard stays gated")
-                dm226.createVirtualDisplay("AionLink-car", width, height, DENSITY, input,
+                dm226.createVirtualDisplay("AionLink-car", width, height, size235.dpi, input,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION)
                     ?: error("No virtual display")

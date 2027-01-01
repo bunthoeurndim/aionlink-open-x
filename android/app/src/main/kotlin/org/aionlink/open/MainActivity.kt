@@ -1361,6 +1361,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 235: Small/Normal/Zoomed selector, saved per mode. */
+@Composable internal fun DisplaySizeRow235(
+    title: String, selected: DisplaySize235,
+    onSelect: (DisplaySize235) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DisplaySize235.values().forEach { size ->
+                if (size == selected)
+                    Button(onClick = { }, modifier = Modifier.weight(1f)) { Text(size.label) }
+                else OutlinedButton(onClick = { onSelect(size) },
+                    modifier = Modifier.weight(1f)) { Text(size.label) }
+            }
+        }
+    }
+}
+
 @Composable fun AionLinkScreen(model: DiagnosticsViewModel = viewModel()) {
     val state by model.session.state.collectAsStateWithLifecycle()
     val devices by model.discovery.devices.collectAsStateWithLifecycle()
@@ -1740,6 +1757,23 @@ class MainActivity : ComponentActivity() {
                 dex233 = on; SamsungDex233.setEnabled(context, on)
                 model.event("Samsung DeX presentation " + if (on) "ON (beta)" else "OFF — Standard mini-app")
             }
+            // 235: display size per mode (DeX Small / Standard
+            // Normal defaults; override saved separately).
+            var sizeStandard235 by remember { mutableStateOf(DisplaySizePrefs235.standard(context)) }
+            DisplaySizeRow235("Display size — Standard", sizeStandard235) { size ->
+                sizeStandard235 = size; DisplaySizePrefs235.setStandard(context, size)
+                model.event("Display size Standard ${size.label} (${size.dpi}dpi) — next connect")
+            }
+            if (SamsungDex233.isSamsung()) {
+                var sizeDex235 by remember { mutableStateOf(DisplaySizePrefs235.dex(context)) }
+                DisplaySizeRow235("Display size — Samsung DeX", sizeDex235) { size ->
+                    sizeDex235 = size; DisplaySizePrefs235.setDex(context, size)
+                    model.event("Display size DeX ${size.label} (${size.dpi}dpi) — next connect")
+                }
+            }
+            Text("Small shows more on the wide car screen; Zoomed makes text and touch targets bigger. " +
+                "Each mode remembers its own size; changes apply on the next connection.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (streaming || connecting) {
                 Button(onClick = model::stop, modifier = Modifier.fillMaxWidth().height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Disconnect") }
@@ -1968,7 +2002,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(10.dp))
-                        Text("Performance (234): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                        Text("Performance (235): $perfStatus", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         Text(if (perfExpanded) "\u25BE" else "\u25B8")
                     }

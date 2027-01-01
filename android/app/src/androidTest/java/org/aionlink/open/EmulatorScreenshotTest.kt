@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -135,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (234)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (235)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -838,6 +839,36 @@ class EmulatorScreenshotTest {
             }
             Thread.sleep(1200); shotFast("samsung-dex-toggle233")
             assertTrue(device.findObject(androidx.test.uiautomator.By.textContains("Samsung DeX")) != null)
+        }
+    }
+
+    // 235: display size defaults (DeX Small, Standard Normal) +
+    // both selector rows screenshot.
+    @Test fun displaySize235Screenshot() {
+        assertEquals(DisplaySize235.SMALL, DisplaySizePrefs235.defaultFor(true))
+        assertEquals(DisplaySize235.NORMAL, DisplaySizePrefs235.defaultFor(false))
+        assertEquals(180, DisplaySize235.SMALL.dpi)
+        assertEquals(300, DisplaySize235.ZOOMED.dpi)
+        ActivityScenario.launch<Activity>(Intent(instr.targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
+            scenario.onActivity { act ->
+                (act as androidx.activity.ComponentActivity).setContent {
+                    androidx.compose.material3.MaterialTheme {
+                        androidx.compose.foundation.layout.Column(
+                            Modifier.padding(24.dp)) {
+                            DisplaySizeRow235("Display size — Standard",
+                                DisplaySize235.NORMAL) {}
+                            DisplaySizeRow235("Display size — Samsung DeX",
+                                DisplaySize235.SMALL) {}
+                            DisplaySizeRow235("Display size — Zoomed sample",
+                                DisplaySize235.ZOOMED) {}
+                        }
+                    }
+                }
+            }
+            Thread.sleep(1200); shotFast("display-size235")
+            assertTrue(device.findObject(androidx.test.uiautomator.By.textContains("Display size")) != null)
+            assertTrue(device.findObject(androidx.test.uiautomator.By.text("Zoomed")) != null)
         }
     }
 }

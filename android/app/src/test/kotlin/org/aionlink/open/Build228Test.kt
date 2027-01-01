@@ -5,10 +5,10 @@ import java.io.File
 class Build228Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version228(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 234"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.234-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 234"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/PerfMonitor.kt").contains("Performance monitor (234)"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 235"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.235-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 235"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/PerfMonitor.kt").contains("Performance monitor (235)"))
   }
   @Test fun appleStyle228(){
     val at=read("src/main/kotlin/org/aionlink/open/AssistiveTouch227.kt")

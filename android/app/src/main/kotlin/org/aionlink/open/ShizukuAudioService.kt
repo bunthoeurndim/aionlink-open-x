@@ -53,6 +53,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniW = -1
     private var miniH = -1
     private var miniFlags230 = 0 // 233 recreate if flag set changed (desktop/DeX)
+    private var miniDpi235 = -1 // 235 recreate if display size changed
     private var miniWakeLock: PowerManager.WakeLock? = null // CPU only, never screen
     private val dexSaved233 = mutableMapOf<String, String?>() // 233 restore on release
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
@@ -589,7 +590,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // (diagnostics showed ids 155-179 churn from recreating).
         // Move it to the new surface and bring the app forward.
         val existing = miniDisplay
-        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230(dexPresentation233)) {
+        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230(dexPresentation233) && miniDpi235 == dpi) { // 235 dpi in reuse identity
             try {
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
@@ -598,9 +599,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 // 234: pure DeX reuse = surface+settings only, NO
                 // relaunch (relaunch covered Recents/multitask).
                 if (pkg == SamsungDex233.DEX_HOME_PKG)
-                    return "$id|path=reuse+dex234-no-relaunch $dex233"
+                    return "$id|path=reuse+dex234-no-relaunch displaySize235 dpi=$dpi $dex233"
                 val path = launchMiniApp(ctx, pkg, id)
-                if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus $dex233" }
+                if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus displaySize235 dpi=$dpi $dex233" }
             } catch (_: Exception) { }
             // Reuse failed: fall through to a fresh display.
         }
@@ -618,7 +619,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (error: Exception) {
             return "-11|${error.javaClass.simpleName}: ${error.message}"
         }
-        miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags
+        miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags; miniDpi235 = dpi
         val displayId = display.display.displayId
         // 226: keyboard local to this trusted display from the start.
         val kb226 = prepareKeyboard226(displayId)
@@ -629,13 +630,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         val dex233 = if (dexPresentation233) enableDex233(displayId, keepAlive) else "presentation233=standard"
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             val home234 = launchDexHome234(ctx, displayId)
-            return "$displayId|path=$home234+pure-dex234 $kb226 $dex233"
+            return "$displayId|path=$home234+pure-dex234 displaySize235 dpi=$dpi $kb226 $dex233"
         }
         val path = launchMiniApp(ctx, pkg, displayId)
         // Build 146: second launch brings the activity to front /
         // gives the display input focus; first launch alone left
         // touch dead on the owner's phone (path=atm, no -12).
-        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus $kb226 $dex233" }
+        if (path != null) { launchMiniApp(ctx, pkg, displayId); return "$displayId|path=$path+focus displaySize235 dpi=$dpi $kb226 $dex233" }
         releaseMiniAppDisplay()
         return "-12|all launch paths refused (see log)"
     }
@@ -1085,7 +1086,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         virtualPowerWakesPanel = false // 224 latch is per display session
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
         try { miniDisplay?.release() } catch (_: Exception) { }
-        miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1
+        miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1; miniDpi235 = -1
     }
 
     @Synchronized

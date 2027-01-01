@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="GPL v3 or later license" src="https://img.shields.io/badge/licencia-GPL--3.0--or--later-22c55e?style=flat-square" /></a>
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.1.20-7f52ff?style=flat-square&amp;logo=kotlin&amp;logoColor=white" />
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" />
-  <img alt="Version 0.42" src="https://img.shields.io/badge/versi%C3%B3n-0.42-1f5fd1?style=flat-square" />
+  <img alt="Version 0.42.0.235 research" src="https://img.shields.io/badge/version-0.42.0.235--research-1f5fd1?style=flat-square" />
   <a href="docs/PROGRESS.md"><img alt="Experimental status" src="https://img.shields.io/badge/estado-experimental-f59e0b?style=flat-square" /></a>
 </p>
 
@@ -32,36 +32,65 @@
 
 The GAC AION i60 only offers **ICCOA CarLink**, a Chinese projection protocol
 that international phones do not include. AionLink Open X implements the phone
-side of that protocol with public Android APIs and brings to the car:
+side of that protocol and brings four presentations to the car:
 
-- **Android Auto**, via [OpenHeadunit Lite](#openheadunit-lite), with the
-  phone screen off.
-- **The phone screen** (mirror mode), with touch and sound.
-- **An own Dashboard panel** (Night Map): dark map-first home with music,
-  weather and clock cards, light/dark, English/Khmer, also with the screen off.
-- **Google Maps home**: use real Google Maps as the home map (saved
-  OpenStreetMap/Google choice), cards in a strip below the map.
+- **Lite — Android Auto**, via [OpenHeadunit Lite](#openheadunit-lite).
+  Lite needs OpenHeadunit Lite installed first and Android Auto's head unit
+  server started; it needs neither screen sharing nor AionLink's shell.
+- **Mirror — the phone screen**, with screen sharing, touch and sound.
+  Mirror needs screen sharing, but not AionLink's shell.
+- **Dashboard — AionLink's own panel**: rail, Home map + media, GNav,
+  Media/Radio/Podcast, Apps & Web, Notifications, light/dark and
+  English/Khmer. Dashboard uses screen sharing plus AionLink's embedded
+  shell for mini-apps and car sound.
+- **Samsung DeX presentation (beta, Samsung only, Build 234)**: an opt-in
+  toggle replaces the Dashboard with a separate, pure, full-screen DeX
+  desktop — no AionLink rail. Toggle off keeps Standard Dashboard exactly
+  as before. DeX is new: Build 233 proved DeX can appear, but embedded in
+  the mini-app area it went off-screen and Recents got stuck, so 234 moves
+  it to its own full-frame display. Car proof is still pending (see
+  [Status](#status)).
+
+Dashboard features include:
+
 - **Mini-apps**: run installed phone apps (Google Maps, ReVanced YouTube, or
-  any app you pick) inside the Dashboard beside the rail, with real logos,
-  pin-to-rail, drag reorder, keep-alive return, long-press to close, and
-  touch that matches the picture. Landscape apps lock to landscape;
-  portrait-only apps sit upright in the middle.
-- **Sound routes**: screen-share capture with phone mute, Bluetooth, or
-  AionLink shell sound (all apps or chosen apps, no share prompt).
-- **Embedded shell (no Shizuku)**: AionLink pairs with its own wireless
-  debugging once (notification code entry), then runs its own shell-uid
-  service for sound and mini-apps. Auto-starts on car connect; local-only
-  hotspot fallback when no Wi-Fi. **Bank mode**: shell stopped + wireless
-  debugging off so bank apps open; developer options stay on.
+  any app you pick) beside the rail, with real logos, pin-to-rail, drag
+  reorder, keep-alive return, long-press to close, Add Mini-app loading
+  state, and touch mapped dynamically to the picture. An Apple
+  AssistiveTouch-style floating button (drag, edge snap, idle fade) opens
+  Back / Home / Keyboard / Close over embedded and full-screen mini-apps.
+- **Embedded shell (no Shizuku required)**: AionLink pairs once with its own
+  wireless debugging (in-app PIN or notification code), then runs its own
+  shell-uid (2000) service, daemonized by a native starter before the JVM,
+  for mini-apps, touch injection, keyboard policy and car sound. A running
+  shell survives Wi-Fi disconnect (owner-proven for hours); starting a dead
+  shell still needs real Wi-Fi once. Shizuku remains only a legacy fallback.
+- **Bank mode**: resting state keeps wireless debugging **off** so bank apps
+  such as ABA Mobile open (ABA blocks while wireless debugging / a Shizuku
+  server is running); connecting to the car or tapping Resume turns wireless
+  debugging on only when the shell is dead. Developer options stay on.
+  Bank mode only presents a clean phone when nothing is actually being
+  shared — it never hides live screen sharing from a bank app.
+- **Car sound**: shell audio capture at 48 kHz stereo (media, guidance and
+  other usages; no share prompt), steering-wheel next / previous /
+  play-pause, media paused automatically when the car disconnects, and an
+  audio/video sync offset tuned from owner testing (sound was 0.5–1 s late;
+  Build 231 moved the offset to −650 ms, car confirmation pending).
+- **Native keyboard (in progress)**: Keyboard sets the mini display's IME
+  policy to LOCAL and prefers Gboard, so tapping a text field should raise
+  Gboard on the car screen, never the phone. Policy readback is proven
+  (`policyAfter=0`); Gboard actually appearing is still being verified
+  (Build 230 added the system-decorations flag the IME needs).
 - **Quick reconnect**: after the first pairing, later connections skip the
   code — the phone keeps a stored key for the car and proves it instead of
-  asking for a PIN.
+  asking for a PIN. Auto-reconnect after an unexpected drop retries with
+  QUICK up to 3 times.
 - **Car watch and mode picker**: the app watches in the background for the
   car and notifies when it is near; the home screen picks the projection
-  mode (Mirror, Dashboard, or Lite) for the next connection.
-- **Auto-reconnect after a drop**: if a live session ends unexpectedly, the
-  app retries by itself with QUICK (no code), up to 3 attempts, then falls
-  back to the car watch.
+  mode for the next connection.
+- **Performance monitor**: expandable graphical card (CPU, temperature,
+  fps, bitrate, encode time, memory, battery, shell uptime) with a thermal
+  ladder that lowers load when the phone heats up.
 
 ```text
 Galaxy S25 Ultra                                              GAC AION i60
@@ -87,31 +116,55 @@ Galaxy S25 Ultra** with Android 17.
 
 ## Status
 
-Each row says **how** it was checked: in the car, only on the phone, or by
-owner report. The detail with hashes and dates is in
-[docs/PROGRESS.md](docs/PROGRESS.md).
+**Current situation (2027-01-01).** Build **234**
+(`0.42.0.234-research`, commit `bbb4aae`, pure Samsung DeX presentation)
+passed CI and the GitHub emulator and was released as **Latest**; its car
+test is still pending. Build **235** is included in this push: display size
+Small / Normal / Zoomed (DeX defaults Small, Standard defaults Normal,
+override saved per mode). Its CI, emulator run, release and car test follow
+this push — check the [Releases page](https://github.com/bunthoeurndim/aionlink-open-x/releases)
+for the build marked Latest before installing. Every build gets a GitHub
+release with release notes; the per-build history is in
+[CHANGELOG.md](CHANGELOG.md) and [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
+
+Each row says **how** it was checked: in the car, only on the phone, in the
+GitHub emulator, or by owner report. "Implemented" means code-complete with
+CI/emulator proof where stated — not car-proven.
 
 | Feature | Status | Evidence |
 |---|---|---|
 | ICCOA session: BLE, Wi-Fi Direct, AUTH, CONTROL, RTSP | ✅ Works | On the AION since 0.25 |
-| Mirror 1920x960 at 30 fps with AAC audio | ✅ Works | On the AION with 0.34: 11 Mbps, 31 fps, 6175 AAC frames; sound reaches the car, and the phone is not muted |
-| Mirror touch | 🟡 Partial | Video and audio work, but the owner reports touch mostly does not work: taps outside the middle strip are dropped when the phone is portrait, and the "Car touch" accessibility service must be on |
-| Android Auto via OpenHeadunit Lite (video, audio, reconnection) | ✅ Works | On the phone (0.42): 24–28 fps, real audio, 5/5 reconnections; video streaming in the car on 2026-11-17 (build 45), touch confirmed |
-| Android Auto with the screen off | ✅ Works | On the phone: stable 20 fps with the screen off |
-| Android Auto touch in the car | ✅ Works | On the AION (build 45): 233 touches applied, 0 dropped in one session; 794 applied of 796 in a longer one. Lite logs every bridge touch (OPENHU tag) |
-| Steering wheel next/previous in Android Auto | ❌ Car limitation | Timed presses in the car (2026-11-17) produced no UIBC key event and no CONTROL custom_key_event at all: the i60 routes the wheel to its own player and never sends the presses to the phone. The forwarding code is complete (bridge KEY=4 → Android Auto) and would work if the car ever sent them; nothing more can be built on the phone side |
-| Quick reconnect without the code (QUICK) | ✅ Works | Proven in the car 2026-11-16 and 2026-11-17: the i60 accepts QUICK from AionLink (3 for 3, then again on later sessions). First connection saves the key, later ones skip the code; any failure falls back to the PIN dialog |
-| Auto-reconnect after a drop | ✅ Implemented | Built 2026-11-17 (build 47): if a live session ends unexpectedly (network error, car closes it, P2P drop) the app retries by itself with QUICK, max 3 attempts (right away, +15 s, +45 s), then falls back to the watch; never on a user Stop. Awaiting a car test of a real drop |
-| Car watch and projection mode picker | 🟡 Partial | Watch notifies when the car is near and restarts itself after a disconnect, an app update, and a phone restart (builds 44–45). It opens the app by itself only with the full-screen alert permission granted and the screen off or locked; with the phone awake it shows a banner. Mode picker works (Lite default); mid-session switch applies on the next PLAY |
-| Own panel with the screen off | 🟡 Implemented | Encoding measured 10 min on the phone |
+| Mirror 1920x960 at 30 fps with AAC audio | ✅ Works | On the AION with 0.34; phone not muted |
+| Mirror touch | 🟡 Partial | Taps outside the middle strip can drop in portrait; "Car touch" accessibility service must be on |
+| Android Auto via OpenHeadunit Lite | ✅ Works | Video, audio, touch and reconnection proven in the car (build 45 onwards) |
+| Quick reconnect without the code (QUICK) | ✅ Works | Proven in the car 2026-11-16/17; failure falls back to the PIN dialog |
+| Auto-reconnect after a drop | 🟡 Implemented | QUICK retries (max 3); real-drop car test still open |
+| Car watch and projection mode picker | 🟡 Partial | Watch notifies and restarts after disconnect/update/restart; auto-open needs full-screen alert permission |
+| Dashboard (rail, Home map + media, light/dark, Add Mini-app loading) | ✅ Works | Owner phone/car tested through Builds 220–221 (Preview, light mode, loading accepted 2026-12-30) |
+| Mini-apps (Maps/ReVanced/picked apps) via embedded shell | ✅ Works | Own shell, no Shizuku needed; Preview mini-surface proven in emulator (220) and on phone (221) |
+| Embedded shell survival | ✅ Works | Native starter daemonizes before JVM (212); owner drives: shell alive ~6.8 h and later 28.7 h, Wi-Fi disconnected, restarts=0 |
+| Shell restart without Wi-Fi | ❌ Not possible so far | Dead shell needs real Wi-Fi once: wireless debugging does not advertise over cellular, local hotspot or car Wi-Fi Direct (proven 164/165); Samsung blocks the legacy TCP port arm (160) |
+| Bank mode / ABA | ✅ Works | Bank ON = wireless debugging OFF (shell may stay alive; ABA opens), developer options stay on; Resume on real Wi-Fi |
+| Car sound (shell capture) | ✅ Works | 48 kHz stereo to car proven Build 222 (213's privileged-capture regression fixed); guidance voice included, cellular call voice not capturable |
+| Steering-wheel next / previous / play-pause | ✅ Works | CONTROL custom-key events proven in car Build 222; 226 long-press Back broke it and was removed in 229 (keys work again, owner-confirmed); Back is on AssistiveTouch |
+| Media stops on car disconnect | 🟡 Implemented | Build 224 pauses all players on real session end; car proof pending |
+| AssistiveTouch button/menu | ✅ Works | Apple-style rings + menu (227/228), owner screenshots; drag/snap/idle fade |
+| Native Gboard keyboard on car | 🟡 In progress | IME policy LOCAL proven (`policyAfter=0`, Gboard default) but keyboard did not appear (229 log); 230 added system decorations + refocus — appearance still to confirm |
+| Full-map button | 🟡 Implemented | 231 fixed touch latch eating the pill tap; car proof pending |
+| Maps AI (Gemini) route black screen | 🟡 Implemented | 231 watchdog relaunches mini-app only when no resumed activity; car proof pending |
+| A/V sync | 🟡 Implemented | Sound 0.5–1 s late (owner); 231 offset −650 ms; car proof pending (next −900 / −450 ms) |
+| Swipe smoothness | 🟡 Implemented | 232 async MOVE injection (was WAIT, dropping samples); 30 fps video floor remains; car proof pending |
+| Mini-app image + touch with phone screen off | 🟡 In progress | Still failing on 232 owner test (first lock image off, touch dropped; panel stayed on). 230 private never-blank display + 233 panel/refocus fixes + 234 parity work are implemented; smooth first-lock behaviour is **not yet owner-proven** |
+| Samsung DeX presentation | 🧪 Beta, implemented | 233: DeX appeared inside Dashboard but off-screen/Recents stuck (owner screenshot). 234: pure full-screen DeX, no rail, forced car audio, screen-off parity — CI/emulator passed, released Latest; car proof pending |
+| Display size Small / Normal / Zoomed | 🟡 Implemented | Build 235 included in this push; defaults DeX Small / Standard Normal, override saved per mode; CI/emulator/release/car proof pending |
+| Performance monitor | ✅ Works | Graphical expandable card, thermal ladder (213/214); phone still runs hot on long drives (thermal level 2 seen) |
 | Wired USB/AOA connection | 🧪 Experimental | No authentication with the AION |
-| Dashboard Night Map + Google Maps home | 🟡 In car testing | Builds 88–99; strip below map, rail touch fixed build 99 |
-| Mini-apps (Maps/ReVanced/picked apps) | ✅ Works | Own embedded shell (no Shizuku needed); screen-off touch + dynamic touch mapping owner-tested build 213, merged to main build 214 |
-| Android Auto home theme | ✅ Works | Split map/media, tap-to-focus, full-map; owner-tested build 213, merged build 214 |
-| Own shell survival | ✅ Works | Native starter daemonizes before JVM (212); owner drive shell alive ~6.8h, Wi-Fi disconnected, restarts=0 |
-| Bank mode / ABA | ✅ Works | Bank ON = wireless debugging OFF, shell intent persisted; only explicit Resume restarts shell on real Wi-Fi |
-| Performance monitor | ✅ Works | Graphical expandable card (bars/sparklines), thermal ladder, mini-app 30fps cap (213/214) |
-| Shizuku sound to car | 🟡 Legacy fallback | Own shell is primary; Maps guidance voice to car in 213, cellular call voice not capturable |
+
+Known gaps: no beta release yet (car-test gate still open — screen-off
+mini-app behaviour is the main blocker); release notes for Builds 165 and
+175 are missing from the Releases page (their fixes shipped inside later
+builds); Shizuku removal (phase 4) not done; Media/Local empty states and
+main-thread binder blocking still open.
 
 No compatibility with other vehicles or phones is claimed. Published versions
 are research builds (`-research`).
@@ -127,13 +180,17 @@ Download the latest APK from the [Releases page](https://github.com/bunthoeurndi
 | **AionLink Open X** | Everything | [Releases](https://github.com/bunthoeurndim/aionlink-open-x/releases) |
 | **OpenHeadunit Lite** | Android Auto mode only | [Releases](https://github.com/bunthoeurndim/open-headunit/releases) |
 | **Android Auto** | Lite mode only (head unit server) | Preinstalled / Play Store |
-| **Shizuku** (chaoscreater fork) | Mini-apps + Shizuku sound only; starts with USB debugging OFF (bank apps), Wireless debugging ON | [Fork APK](https://github.com/chaoscreater/Shizuku/blob/master/out/apk/shizuku-v13.6.0.r1349-thedjchi-release.apk) · [Official Shizuku](https://shizuku.rikka.app/) |
+| **Shizuku** | **Not required** — legacy fallback only; AionLink runs its own embedded shell. Note bank apps block while a Shizuku server runs | [Official Shizuku](https://shizuku.rikka.app/) |
 | **Google Maps / ReVanced YouTube** | Optional mini-apps | Play Store / your own install |
 
-Dashboard and Mirror modes need only AionLink. Mini-apps and Shizuku sound
-need Shizuku running and permission granted to AionLink. Note: some bank
-apps refuse to run while Shizuku is running ("screen sharing detected") —
-use AionLink's Bank mode button (Advanced options) before banking, then tap again and Start Shizuku for the car. The fork alone does not pass ABA Mobile, which blocks while Shizuku runs.
+Dashboard and Mirror modes need only AionLink. Mini-apps and car sound use
+AionLink's own embedded shell: pair once (in-app PIN or the notification
+code from Wireless debugging settings), with real Wi-Fi connected. After
+that a running shell survives Wi-Fi disconnect; only restarting a dead
+shell needs real Wi-Fi again. Some bank apps refuse to run while wireless
+debugging or a Shizuku server is running ("screen sharing detected") — that
+is what Bank mode is for: resting state keeps wireless debugging off, and
+connecting to the car turns it back on only if the shell is dead.
 
 1. **AionLink Open X** (`org.aionlink.open.lab`), built from this repository.
 2. **OpenHeadunit Lite** (`org.aionlink.headunit.lite`), built from the `main`
@@ -202,6 +259,15 @@ connections skip the code (verified 2026-11-16 and 2026-11-17).
   default for the next connection (Lite is the default). Switching mode in
   the middle of a session stops only the video stream; the new mode applies
   when the car next sends PLAY, with no new PIN.
+- **Samsung DeX presentation (beta)** (main screen, Samsung only, default
+  off, Build 234): when on, the next Dashboard connection is a pure
+  full-screen DeX desktop instead of the rail Dashboard — open apps from
+  the DeX drawer/taskbar, sound goes through the car, and you exit by
+  disconnecting or turning the toggle off and reconnecting. When off,
+  Standard Dashboard is unchanged. Display size (main screen, Build 235):
+  Small / Normal / Zoomed, defaulting Small for DeX and Normal for
+  Standard, with the override saved per mode and applied on the next
+  connection / mini-app open.
 
 Mirror and panel modes, image quality, car-free tests, the USB connection, and
 diagnostics export are under **Advanced options and diagnostics**.
@@ -313,8 +379,12 @@ android/
 4. **Video and audio.** The car negotiates Wi-Fi Display over RTSP. AionLink
    encodes H.264 at the car's resolution (1920x960) and AAC-LC, and sends them
    in MPEG-TS over RTP.
-5. **Touch.** The car sends UIBC: it goes to Android Auto via the bridge or to
-   the phone screen via accessibility.
+5. **Touch.** The car sends UIBC: Android Auto via the Lite bridge, the phone
+   screen via accessibility (Mirror), or shell injection into the mini-app /
+   DeX virtual display (Dashboard / DeX; MOVE events inject asynchronously
+   so swipes keep their samples). Steering-wheel media keys arrive as
+   encrypted CONTROL custom-key events and are dispatched to the active
+   media session.
 
 Version-by-version explanation in [docs/protocol-research/](docs/protocol-research/).
 
@@ -339,15 +409,21 @@ See [tool usage](docs/troubleshooting/TOOLS.md) and the
 
 - [x] BLE discovery, Wi-Fi Direct link, and ICCOA AUTH with the AION.
 - [x] Phone projection at 1920x960 with audio and touch, verified on the AION.
-- [x] Own panel and encoding with the screen off.
-- [x] Android Auto via OpenHeadunit Lite, with audio and reconnection.
-- [x] Simplified screens and own icon (0.42).
-- [x] Signed build to install without compiling (shared key, GitHub Actions).
-- [x] Android Auto touch on the AION (233 touches applied, 0 dropped).
-- [x] Quick reconnect without the code: verified in the car (second connection
-  skips the code).
-- [x] Auto-reconnect after a drop (build 47): retries with QUICK, up to 3
-  attempts, then falls back to the watch; needs a car test of a real drop.
+- [x] Android Auto via OpenHeadunit Lite, with audio, touch and reconnection.
+- [x] Quick reconnect without the code, verified in the car.
+- [x] Dashboard with rail, Home map + media, light/dark, mini-apps.
+- [x] Embedded shell (own pairing, native starter, survival across Wi-Fi
+  disconnect) — Shizuku no longer required.
+- [x] Bank mode that coexists with ABA Mobile.
+- [x] Car sound, steering-wheel media keys, AssistiveTouch, performance
+  monitor.
+- [x] Samsung DeX presentation toggle; pure full-screen DeX (Build 234,
+  car proof pending).
+- [ ] Smooth mini-app image + touch from the first screen lock.
+- [ ] Gboard visibly appearing on the car display.
+- [x] Display size Small / Normal / Zoomed (Build 235, car proof pending).
+- [ ] Beta release after the car-test gate passes.
+- [ ] Remove the Shizuku dependency entirely (phase 4).
 - [ ] Measure consumption and stability on long trips.
 - [ ] Full wired connection.
 
@@ -355,7 +431,9 @@ See [tool usage](docs/troubleshooting/TOOLS.md) and the
 
 | Guide | Contents |
 |---|---|
-| [Progress](docs/PROGRESS.md) | Per-version log: changes, tests, hashes, and pending items |
+| [Changelog](CHANGELOG.md) | Per-build changes, newest first (current) |
+| [Release notes](docs/RELEASE_NOTES.md) | Every-build release rule and pending releases |
+| [Progress](docs/PROGRESS.md) | Early per-version log (ends at Build 74) |
 | [Tests](docs/TESTING.md) | Automated and hardware verification |
 | [Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) | Modules, states, and limits |
 | [AUTH 0.17](docs/protocol-research/AUTH_CONFIRM_017.md) | Sequence, workModes, session key, and AuthConfirm |

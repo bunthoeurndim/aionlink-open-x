@@ -61,6 +61,43 @@ object SamsungDex233 {
     }
 }
 
+/** 235: display size for the wide car screen. Density only --
+ *  pixel size/touch mapping unchanged. Small = 0.75x density
+ *  (more content), Normal = proven 240dpi, Zoomed = 1.25x
+ *  (bigger text/touch targets). Dynamic rule: DeX defaults
+ *  Small (desktop needs room), Standard defaults Normal;
+ *  each mode's override is saved separately. */
+enum class DisplaySize235(val dpi: Int, val label: String) {
+    SMALL(180, "Small"), NORMAL(240, "Normal"), ZOOMED(300, "Zoomed")
+}
+
+object DisplaySizePrefs235 {
+    private const val PREFS = "aionlink_presentation"
+    private const val KEY_STANDARD = "display_size_standard_235"
+    private const val KEY_DEX = "display_size_dex_235"
+    fun defaultFor(dex: Boolean): DisplaySize235 =
+        if (dex) DisplaySize235.SMALL else DisplaySize235.NORMAL
+    fun parse(stored: String?, dex: Boolean): DisplaySize235 =
+        DisplaySize235.values().firstOrNull { it.name == stored } ?: defaultFor(dex)
+    fun standard(context: Context): DisplaySize235 = parse(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_STANDARD, null), dex = false)
+    fun dex(context: Context): DisplaySize235 = parse(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_DEX, null), dex = true)
+    fun forMode(context: Context, dex: Boolean): DisplaySize235 =
+        if (dex) dex(context) else standard(context)
+    fun setStandard(context: Context, size: DisplaySize235) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_STANDARD, size.name).apply()
+    }
+    fun setDex(context: Context, size: DisplaySize235) {
+        if (!SamsungDex233.isSamsung()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_DEX, size.name).apply()
+    }
+}
+
 /**
  * One mini-app session: bind the Shizuku service, ask it to create the
  * trusted display on [surface] and launch [pkg]. [onResult] runs on the
@@ -96,7 +133,10 @@ class MiniAppHost(
             service = svc
             Thread {
                 val raw = try {
-                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive, dex234)
+                    // 235: per-mode display size (DeX Small /
+                    // Standard Normal defaults, saved override).
+                    val size235 = DisplaySizePrefs235.forMode(context, dex234)
+                    svc.createMiniAppDisplay(surface, width, height, size235.dpi, pkg, keepAlive, dex234)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
                 if (closed) {
                     // Build 108: closed while creating (e.g. car
