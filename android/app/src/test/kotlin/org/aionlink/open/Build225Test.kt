@@ -5,14 +5,14 @@ import java.io.File
 class Build225Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version225(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 225"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 225"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 226"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 226"))
   }
   @Test fun dozeWake225(){
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
     assertTrue(svc.contains("wakeUpMiniGroup"))
     assertTrue(svc.contains("parameterTypes.size == 5"))
-    assertTrue(svc.contains("userActivity225"))
+    assertTrue(svc.contains("userActivityMini"))
     assertTrue(svc.contains("lastMiniUserActivityAt"))
     assertFalse(svc.contains("KEYCODE_WAKEUP,"))
   }

@@ -48,7 +48,7 @@ class Build224Test {
     assertTrue(ms.contains("LocalMusicPlayer.pause()"))
     val ps=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
     assertTrue(ps.contains("if (reason != null && hadSession) MediaStop224.pauseAllOnDisconnect"))
-    assertTrue(ps.indexOf("pauseAllOnDisconnect") < ps.indexOf("stopStream(reason"))
+    assertTrue(ps.indexOf("pauseAllOnDisconnect") < ps.indexOf("stopStream(reason ?:"))
     assertTrue(ps.contains("MediaStop224.cancelPending()"))
   }
 }

@@ -159,6 +159,8 @@ class EmulatorScreenshotTest {
             override fun prepareBankMode(p: String?) = "ok"
             override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
             override fun execShell(cmd: String?) = "exec:$cmd"
+            override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
+            override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         BankMode.setBankIntent(ctx, false)
@@ -246,6 +248,8 @@ class EmulatorScreenshotTest {
             override fun prepareBankMode(p: String?) = "ok"
             override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
             override fun execShell(cmd: String?) = "exec:$cmd"
+            override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
+            override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
