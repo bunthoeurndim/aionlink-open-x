@@ -235,10 +235,18 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 overlayAudit("first-touch")
             }
         }
-        val counted = if (input is UibcEvent.Touch && input.width > 0)
-            mutableTouch.value.copy(events = mutableTouch.value.events + 1, frameWidth = input.width, frameHeight = input.height)
-            else mutableTouch.value.copy(events = mutableTouch.value.events + 1)
-        mutableTouch.value = counted
+        // 232: MOVE events skip Compose state updates (was 2-3
+        // StateFlow copies per MOVE on the main thread, competing
+        // with touch dispatch + encoder). Counters flush on
+        // DOWN/UP/keys; diagnostics counts are gesture-level now.
+        val isMove232 = input is UibcEvent.Touch &&
+            (input.action and 0xFF) == android.view.MotionEvent.ACTION_MOVE
+        if (!isMove232) {
+            val counted = if (input is UibcEvent.Touch && input.width > 0)
+                mutableTouch.value.copy(events = mutableTouch.value.events + 1, frameWidth = input.width, frameHeight = input.height)
+                else mutableTouch.value.copy(events = mutableTouch.value.events + 1)
+            mutableTouch.value = counted
+        }
         main.post {
             if (input is UibcEvent.Key) {
                 // The car's steering wheel sends transport controls as UIBC keys. Until now every
@@ -264,11 +272,11 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         // mis-scale taps whenever the car negotiated a smaller video mode (e.g. 1280x720).
                         val frameWidth = input.width.takeIf { it > 0 } ?: videoWidth
                         val frameHeight = input.height.takeIf { it > 0 } ?: videoHeight
-                        mutableTouch.value = mutableTouch.value.copy(frameWidth = input.width, frameHeight = input.height)
+                        if (!isMove232) mutableTouch.value = mutableTouch.value.copy(frameWidth = input.width, frameHeight = input.height)
                         if (!car.isExternalContent()) {
                             // Build 76: all fingers, so pinch reaches the maps.
                             car.touch(input.action, input.pointers, frameWidth, frameHeight) // 213 dynamic frame->display
-                            mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
+                            if (!isMove232) mutableTouch.value = mutableTouch.value.copy(injected = mutableTouch.value.injected + 1)
                         } else {
                             val sent = headunitBridge?.touch(input.action, input.pointers.map { it.id }.toIntArray(),
                                 input.pointers.map { it.x }.toIntArray(), input.pointers.map { it.y }.toIntArray(), frameWidth, frameHeight)

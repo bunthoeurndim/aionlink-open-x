@@ -95,7 +95,10 @@ class MiniAppHost(
     // Maps sometimes ignored the gesture until re-show refocused.
     // Consecutive queued MOVEs coalesce to the latest (scroll
     // stays current, queue never backlogs behind a slow inject).
-    private val touchThread = android.os.HandlerThread("AionLink-mini-touch").apply { start() }
+    // 232: urgent-display priority; swipe MOVEs must not queue behind
+    // background work (owner video: page follows finger late).
+    private val touchThread = android.os.HandlerThread("AionLink-mini-touch",
+        android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val touchQueue = Handler(touchThread.looper)
     private val MOVE_TOKEN = Any()
 

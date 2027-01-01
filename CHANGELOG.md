@@ -1,4 +1,8 @@
-## 0.42.0.231-research — 2027-01-01
+## 0.42.0.232-research — 2027-01-01
+
+- Swipe lag (owner video, vertical paging follows finger late, weak snap): MOVE injection is now ASYNC instead of WAIT_FOR_RESULT -- waiting blocked the single ordered touch queue per MOVE, coalescing dropped most swipe samples. DOWN/UP keep WAIT for refusal/recovery. Hidden-API reflection (setDisplayId/getDisplayId/injectInputEvent) cached instead of getMethod() per MOVE; touch thread raised to URGENT_DISPLAY priority; UIBC MOVE events no longer do 2-3 Compose StateFlow copies on the main thread per event (counters flush on DOWN/UP). Remaining floor: 30fps car video + encode/decode latency. CI/emulator/car proof pending.
+
+## 0.42.0.232-research — 2027-01-01
 
 - Full map button fix: native Full-map/Split pill sits inside the mini-app rect, but car touch DOWN there latched to the mini-app (only AssistiveTouch was excluded), so the pill click never fired. DOWN inside pill bounds now goes to root dispatch; click logged (aaMapButton231).
 - A/V sync: mini-app sound reported 0.5-1 s late vs picture. Audio PTS offset -150 ms (build 108, capture age only) -> -650 ms total, adding the receiver's ~476 ms audio buffer (wfd_audio_latency, previously uncompensated); low end of reported error to avoid sound going early. Diagnostics show avOffsetMs=-650. Car proof pending: if still late next -900 ms, if early -450 ms.

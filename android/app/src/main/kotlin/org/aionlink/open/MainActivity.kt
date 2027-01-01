@@ -1948,7 +1948,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(10.dp))
-                        Text("Performance (231): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                        Text("Performance (232): $perfStatus", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         Text(if (perfExpanded) "\u25BE" else "\u25B8")
                     }

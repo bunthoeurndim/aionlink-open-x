@@ -646,6 +646,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // panel, disable it for the session (shared with keepAwake).
     @Volatile private var virtualPowerWakesPanel = false
 
+    // 232: cache hidden-API reflection; getMethod() per MOVE was
+    // pure overhead on the swipe hot path.
+    private val setDisplayId232 by lazy {
+        MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }
+    private val getDisplayId232 by lazy {
+        MotionEvent::class.java.getMethod("getDisplayId") }
+    private val inject232 by lazy {
+        android.hardware.input.InputManager::class.java.getMethod("injectInputEvent",
+            android.view.InputEvent::class.java, Int::class.javaPrimitiveType) }
+
     override fun injectTouchResult(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long): String {
         val ctx = context ?: return "no-context"
         if (ids == null || xs == null || ys == null || ids.isEmpty()) return "bad-input"
@@ -662,18 +672,20 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 downTime, SystemClock.uptimeMillis(), action, ids!!.size,
                 props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
             try {
-                MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-                    .invoke(event, displayId)
+                setDisplayId232.invoke(event, displayId)
                 // 224: never silently inject into display 0 (panel).
-                val got = try { MotionEvent::class.java.getMethod("getDisplayId").invoke(event) as? Int } catch (_: Exception) { null }
+                val got = try { getDisplayId232.invoke(event) as? Int } catch (_: Exception) { null }
                 if (got != null && got != displayId) { event.recycle(); return false }
             } catch (_: Exception) { event.recycle(); return false }
             val inputManager = ctx.getSystemService(android.hardware.input.InputManager::class.java)
-            // 213: WAIT_FOR_RESULT (1), not ASYNC (0): false must
-            // mean the dispatcher really refused (screen-off log).
-            val ok = inputManager.javaClass.getMethod("injectInputEvent",
-                android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
-                .invoke(inputManager, event, 1)
+            // 232: MOVE injects ASYNC (0): WAIT_FOR_RESULT (1) blocked
+            // the single touch queue until the dispatcher finished each
+            // MOVE, so coalescing dropped most swipe samples and the
+            // page followed late / flung weakly (owner video). DOWN/UP
+            // keep WAIT so refusal/recovery (213/224) still works.
+            val mode232 = if ((action and MotionEvent.ACTION_MASK) ==
+                MotionEvent.ACTION_MOVE) 0 else 1
+            val ok = inject232.invoke(inputManager, event, mode232)
             event.recycle()
             return ok == true
         }

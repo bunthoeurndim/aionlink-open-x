@@ -16,6 +16,6 @@ class Build216Test {
     assertTrue(s.contains("handleWheelKey")); assertTrue(s.contains("CONTROL12"))
     assertTrue(s.contains("wheel-key UIBC type2"))
     val gradle = File("build.gradle.kts").readText()
-    assertTrue(gradle.contains("versionCode = 231"))
+    assertTrue(gradle.contains("versionCode = 232"))
   }
 }

@@ -8,8 +8,8 @@ import java.io.File
 class Build224Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version224(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 231"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.231-research"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 232"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.232-research"))
     assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 231"))
   }
   @Test fun preflightDecision(){
