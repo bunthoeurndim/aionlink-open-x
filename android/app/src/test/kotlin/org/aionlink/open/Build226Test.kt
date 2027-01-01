@@ -24,14 +24,16 @@ class Build226Test {
     assertTrue(svc.contains("injectKey226"))
     val tb=read("src/main/kotlin/org/aionlink/open/AssistiveTouch227.kt") // 227 replaced bar
     listOf("\"Back\"","\"Home\"","\"Keyboard\"","\"Close\"","IDLE_ALPHA").forEach{assertTrue(tb.contains(it))}
-    assertFalse(WheelMiddle226.isLong(1000,1500))
-    assertTrue(WheelMiddle226.isLong(1000,1600))
+    // 229 removed wheel-middle long-press Back; AssistiveTouch Back remains.
     val car=read("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt")
     assertTrue(car.contains("assistive227.show227()"))
     assertTrue(car.contains("policyAfter=0"))
     assertTrue(car.contains("toolbarBack226"))
     val proj=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
-    assertTrue(proj.contains("middle long-press226"))
+    assertFalse(proj.contains("middle long-press226"))
+    assertFalse(proj.contains("middleLongRunnable"))
+    assertTrue(proj.contains("WheelKeyDedupe.accept"))
+    assertTrue(proj.contains("deliverMediaKey"))
     val aidl=read("src/main/aidl/org/aionlink/open/IShizukuAudioService.aidl")
     assertTrue(aidl.contains("prepareKeyboard226"))
   }
