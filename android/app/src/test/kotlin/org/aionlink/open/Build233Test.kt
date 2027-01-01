@@ -5,8 +5,8 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 233"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 233"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 234"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 234"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
@@ -26,7 +26,7 @@ class Build233Test {
   val main=read("src/main/kotlin/org/aionlink/open/MainActivity.kt")
   assertTrue(mini.contains("object SamsungDex233"))
   assertTrue(mini.contains("getBoolean(KEY, false)"))
-  assertTrue(mini.contains("SamsungDex233.enabled(context)"))
+  assertTrue(mini.contains("dex234")) // 234 embedded mini never DeX
   assertTrue(main.contains("Samsung DeX presentation (beta)"))
   assertTrue(main.contains("SamsungDexToggle233(SamsungDex233.isSamsung()"))
   assertTrue(s.contains("if (dexPresentation233) enableDex233"))

@@ -435,7 +435,18 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // playback to the car, no share grant, no phone mute. Only
             // when the toggle is on AND Shizuku is ready right now;
             // otherwise this connection uses share-screen as before.
-            val route = effectiveSoundRoute(quality.shizukuSound.value, quality.shizukuSoundMode.value, ShizukuAudio.ready(context))
+            // 234 pure DeX: audio thru car same as Standard.
+            // DeX apps are arbitrary (drawer), so APPS-mode chosen
+            // list / sound toggle OFF would leave them on phone.
+            // Pure DeX already requires shell; force shell ALL
+            // (media/game/unknown/guidance/sonification/voice
+            // usages, 222) whenever shell is ready. Standard
+            // route choice unchanged when toggle OFF.
+            val dexPure234 = SamsungDex233.pureDex234(
+                SamsungDex233.enabled(context), externalHeadunit) && carMode
+            val route = if (dexPure234 && ShizukuAudio.ready(context)) SoundRoute.SHIZUKU_ALL
+                else effectiveSoundRoute(quality.shizukuSound.value, quality.shizukuSoundMode.value, ShizukuAudio.ready(context))
+            if (dexPure234) event("dex234 audio route=$route (forced shell ALL when ready, same usages as Standard)")
             val shizukuAudio = route != SoundRoute.SHARE_SCREEN && !audioFromBridge &&
                 play.audioCodec == WfdFormats.AAC_48K_STEREO
             val withAudio = play.audioCodec == WfdFormats.AAC_48K_STEREO &&
@@ -569,7 +580,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
             // but if shell becomes ready after video start (e.g. wireless
             // debugging connects late), switch sound to shell/car instead
             // of staying on Bluetooth/phone for the whole session.
-            if (!shizukuAudio && !audioFromBridge && quality.shizukuSound.value &&
+            if (!shizukuAudio && !audioFromBridge && (quality.shizukuSound.value || dexPure234) &&
                 play.audioCodec == WfdFormats.AAC_48K_STEREO) {
                 event("Audio route: shell not ready at video start ($audioState); watching for shell to switch sound to car")
                 Thread {
@@ -578,7 +589,8 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                         Thread.sleep(2000)
                         if (!active || shizukuCapture != null || audioCapture != null) break
                         if (ShizukuAudio.ready(context)) {
-                            val lateRoute = effectiveSoundRoute(true, quality.shizukuSoundMode.value, true)
+                            val lateRoute = if (dexPure234) SoundRoute.SHIZUKU_ALL
+                                else effectiveSoundRoute(true, quality.shizukuSoundMode.value, true)
                             val uids = if (lateRoute == SoundRoute.SHIZUKU_APPS) quality.shizukuSoundApps.value.mapNotNull { pkg ->
                                 try { context.packageManager.getApplicationInfo(pkg, 0).uid } catch (_: Exception) { null }
                             }.toIntArray() else intArrayOf()

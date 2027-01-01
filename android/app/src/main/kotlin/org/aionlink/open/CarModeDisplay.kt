@@ -61,6 +61,12 @@ class CarModeDisplay(
         const val REQUEST_LOCATION = 7202
     }
 
+    /** 234: toggle ON = pure DeX: full car display, NO dashboard
+     *  Presentation/WebView/rail/AssistiveTouch at all. OFF =
+     *  Standard dashboard exactly as before. Decided once at
+     *  session start; toggling applies next connect. */
+    @Volatile var dexPure234 = false
+        private set
     private val main = Handler(Looper.getMainLooper())
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
@@ -88,6 +94,8 @@ class CarModeDisplay(
             // In direct mode the other app is the sole producer for the encoder's Surface.
             // External content: the producer draws into a GL relay that rescales into the encoder surface.
             if (externalContent) { relay = SurfaceRelay(input, width, height); watchThermal(); return } // 209 relay first
+            dexPure234 = SamsungDex233.pureDex234(SamsungDex233.enabled(context), externalContent)
+            if (dexPure234 && startPureDex234(input)) { watchThermal(); return } // blocked shell -> Standard below
             // 226: dashboard keyboard must show ON THE CAR, never the
             // phone. That needs a TRUSTED display + IME policy LOCAL
             // (shell-set, read back). App uid may be refused TRUSTED:
@@ -164,7 +172,31 @@ class CarModeDisplay(
     private var miniAppHost: MiniAppHost? = null
     private var miniAppPill: Presentation? = null
 
+    /** 234 pure DeX host on the encoder surface, full frame.
+     *  No dashboard display is created, so Home/mini switching
+     *  cannot resize/recreate the DeX display (233 off-screen)
+     *  and nothing relaunches over DeX Recents (multitask). */
+    private fun startPureDex234(encoderSurface: Surface): Boolean {
+        MiniApp.blockedReason(context)?.let { onNote("dex234 blocked: $it -- Standard dashboard instead"); dexPure234 = false; return false }
+        miniAppActive = true
+        val host = MiniAppHost(context, encoderSurface, SamsungDex233.DEX_HOME_PKG,
+            width, height, keepAlive = true, dex234 = true) { displayId, error ->
+            if (error != null || displayId < 0) {
+                onNote("dex234 could not open: ${error ?: displayId} -- toggle DeX off and reconnect for Standard")
+                miniAppActive = false; miniAppDisplayId = -1
+            } else {
+                miniAppDisplayId = displayId
+                PerfMonitor.miniAppPkg = SamsungDex233.DEX_HOME_PKG
+                onNote("dex234 pure DeX on car screen (display $displayId, ${width}x$height, no rail)")
+            }
+        }
+        miniAppHost = host
+        host.start()
+        return true
+    }
+
     fun openMiniApp(pkg: String): Boolean {
+        if (dexPure234) return false // 234 DeX owns the whole screen
         val virtual = display ?: return false
         val encoderSurface = surface ?: return false
         if (externalContent || miniAppActive) return false
@@ -232,6 +264,7 @@ class CarModeDisplay(
 
     /** Back to the dashboard; the mini-app display is released. */
     fun closeMiniApp() {
+        if (dexPure234) return // 234 exit = disconnect / toggle off + reconnect
         if (!miniAppActive) return
         miniAppActive = false; PerfMonitor.miniAppPkg = null // 210
         miniAppDisplayId = -1
@@ -306,6 +339,14 @@ class CarModeDisplay(
         if (miniAppActive) {
             val displayId = miniAppDisplayId
             if (displayId < 0) return
+            if (dexPure234) {
+                // 234: full-frame coordinates map 1:1 to DeX display;
+                // shell injection via host queue (232 async MOVE).
+                if ((action and 0xFF) == MotionEvent.ACTION_DOWN) downTime = SystemClock.uptimeMillis()
+                miniAppHost?.touch(displayId, action,
+                    pointers.map { Triple(it.id, it.x.toFloat(), it.y.toFloat()) }, downTime)
+                return
+            }
             val service = TouchInjectionService.instance
             if (service == null) {
                 onNote("Mini-app touch needs Car touch accessibility on")
@@ -433,7 +474,14 @@ class CarModeDisplay(
 
     fun key(keyCode: Int) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-            main.post { if (miniAppActive) closeMiniApp() else dashboard?.handleBackKey() }
+            main.post {
+                when {
+                    dexPure234 && miniAppDisplayId > 0 ->
+                        miniAppHost?.injectKey(miniAppDisplayId, android.view.KeyEvent.KEYCODE_BACK)
+                    miniAppActive -> closeMiniApp()
+                    else -> dashboard?.handleBackKey()
+                }
+            }
         }
     }
 

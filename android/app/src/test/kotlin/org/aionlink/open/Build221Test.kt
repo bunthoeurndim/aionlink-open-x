@@ -6,8 +6,8 @@ class Build221Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   private fun kt(name:String)=read("src/main/kotlin/org/aionlink/open/$name")
   @Test fun version221(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 233"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.233-research"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 234"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.234-research"))
   }
   @Test fun noBringToFrontFightAndHeal(){
     val mini=kt("MiniApp.kt")

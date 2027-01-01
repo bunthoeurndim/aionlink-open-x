@@ -40,6 +40,13 @@ object MiniApp {
  * Standard mini-app; ON = DeX desktop in Dashboard/Preview.
  * Non-Samsung devices never see or use it, even if pref copied. */
 object SamsungDex233 {
+    /** 234: sentinel pkg for the pure-DeX host -- no app is
+     *  force-launched; DeX home/taskbar owns the display. */
+    const val DEX_HOME_PKG = "aionlink.dex.home234"
+    /** 234: pure DeX only for the car Dashboard session, never
+     *  Lite/Mirror/external content, never embedded mini rect. */
+    fun pureDex234(enabled: Boolean, externalContent: Boolean): Boolean =
+        enabled && !externalContent
     private const val PREFS = "aionlink_presentation"
     private const val KEY = "samsung_dex_233"
     fun isSamsung(manufacturer: String? = Build.MANUFACTURER,
@@ -69,6 +76,11 @@ class MiniAppHost(
      * keep-alive wake lock stops with the car session. Phone-side
      * previews pass false and never hold it. */
     private val keepAlive: Boolean = true,
+    /** 234: true ONLY for the pure full-screen DeX host.
+     *  Embedded mini-apps (Standard Dashboard/Preview) always
+     *  pass false, so DeX can never start inside the mini rect
+     *  (233: off-screen switching Home/mini, multitask stuck). */
+    private val dex234: Boolean = false,
     private val onResult: (Int, String?) -> Unit,
 ) : AutoCloseable {
 
@@ -84,7 +96,7 @@ class MiniAppHost(
             service = svc
             Thread {
                 val raw = try {
-                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive, SamsungDex233.enabled(context))
+                    svc.createMiniAppDisplay(surface, width, height, CarModeDisplay.DENSITY, pkg, keepAlive, dex234)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
                 if (closed) {
                     // Build 108: closed while creating (e.g. car

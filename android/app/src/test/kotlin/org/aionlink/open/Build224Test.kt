@@ -8,9 +8,9 @@ import java.io.File
 class Build224Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version224(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 233"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.233-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 233"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 234"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.234-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 234"))
   }
   @Test fun preflightDecision(){
     assertTrue(screenOffPreflight224(false, 1, 0))       // panel off, virtual not ON

@@ -148,7 +148,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // the mini app, and log IMMS state for proof.
         sb.append(" ").append(setSystemDecors233(displayId))
         val pkg230 = miniPkg
-        if (pkg230 != null && displayId == miniDisplay?.display?.displayId) {
+        if (pkg230 != null && pkg230 != SamsungDex233.DEX_HOME_PKG && displayId == miniDisplay?.display?.displayId) {
             sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
         }
         try {
@@ -595,6 +595,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
                 val dex233 = if (dexPresentation233) enableDex233(id, keepAlive) else "presentation233=standard"
+                // 234: pure DeX reuse = surface+settings only, NO
+                // relaunch (relaunch covered Recents/multitask).
+                if (pkg == SamsungDex233.DEX_HOME_PKG)
+                    return "$id|path=reuse+dex234-no-relaunch $dex233"
                 val path = launchMiniApp(ctx, pkg, id)
                 if (path != null) { launchMiniApp(ctx, pkg, id); return "$id|path=reuse+$path+focus $dex233" }
             } catch (_: Exception) { }
@@ -623,6 +627,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake(displayId)
         val dex233 = if (dexPresentation233) enableDex233(displayId, keepAlive) else "presentation233=standard"
+        if (pkg == SamsungDex233.DEX_HOME_PKG) {
+            val home234 = launchDexHome234(ctx, displayId)
+            return "$displayId|path=$home234+pure-dex234 $kb226 $dex233"
+        }
         val path = launchMiniApp(ctx, pkg, displayId)
         // Build 146: second launch brings the activity to front /
         // gives the display input focus; first launch alone left
@@ -643,6 +651,26 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * package/op/attribution identity), then the activity-task
      * manager with callingPackage=com.android.shell.
      */
+    /** 234: bring DeX home forward on the pure display ONCE.
+     *  HOME intent on the display (Samsung launcher/DeX home
+     *  resolves it); failure is NOT fatal -- system decorations/
+     *  taskbar may still own the display, and releasing the
+     *  display (233 behaviour on launch refusal) is what left
+     *  multitask stuck/black. Never relaunch on reuse/watchdog:
+     *  that yanked apps over Recents (owner: multitask stuck). */
+    private fun launchDexHome234(ctx: Context, displayId: Int): String {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+        return try {
+            ctx.createPackageContext(SHELL_PACKAGE, 0).startActivity(intent, options)
+            "dex-home234"
+        } catch (e: Exception) {
+            lastErr = "dex234 home ${e.javaClass.simpleName}: ${e.message}"
+            "dex-home234-refused(${e.javaClass.simpleName})"
+        }
+    }
+
     private fun launchMiniApp(ctx: Context, pkg: String, displayId: Int): String? {
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return null
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -884,7 +912,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         note += " virtualState=${miniDisplay?.display?.state ?: -1}"
         val pkg = miniPkg
-        if (pkg != null && displayId == miniDisplay?.display?.displayId && context != null) {
+        if (pkg == SamsungDex233.DEX_HOME_PKG) {
+            // 234 pure DeX: sentinel is not a real package --
+            // launchMiniApp(refocus) always refused, and launching
+            // DeX HOME on every screen-off DOWN would yank the
+            // user out of their app/Recents. OWN_FOCUS flag gives
+            // this display its own input focus; userActivity +
+            // virtual power above are the screen-off recovery,
+            // same preflight/inject path as Standard.
+            note += " refocus=dex234-skip-relaunch(own-focus)"
+            Thread.sleep(150)
+        } else if (pkg != null && displayId == miniDisplay?.display?.displayId && context != null) {
             val path = launchMiniApp(context!!, pkg, displayId)
             if (path != null) launchMiniApp(context!!, pkg, displayId)
             note += " refocus=$path"
@@ -939,6 +977,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         if (now - lastWatchdog231At < 5_000) return
         lastWatchdog231At = now
         val pkg = miniPkg ?: return
+        if (pkg == SamsungDex233.DEX_HOME_PKG) return // 234 DeX owns its tasks/Recents
         val ctx = context ?: return
         val dump = execShell("dumpsys activity activities | grep -A3 'Display #$displayId'")
         val top = Regex("topResumedActivity=ActivityRecord\\{[^}]* ([a-zA-Z0-9_.]+)/")
@@ -1000,8 +1039,13 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 // on (owner 232). Panel-on car touch / phone use
                 // resets timers; SCREEN_OFF receiver pokes at lock,
                 // then this loop sustains the mini group panel-off.
+                // 234: public DeX display has no private
+                // NEVER_BLANK, so poke its group every 5s panel-off
+                // (Standard private: 10s) to keep image+touch alive
+                // at first lock and after, panel stays off.
+                val pokeMs234 = if (miniPkg == SamsungDex233.DEX_HOME_PKG) 5_000 else 10_000
                 if (!interactive && state == 2 &&
-                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 10_000) {
+                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > pokeMs234) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
                     val ua230 = userActivityMini(keepDisplayId)
                     keepLog = "screen=off virtualState=2 userActivity230=$ua230"
