@@ -12,11 +12,11 @@ class Build237Test {
   assertTrue(svc.contains("aionlink_dex_saved237"))
   assertTrue(svc.contains("dex237 standard forced-off"))
   assertTrue(svc.contains("presentation237=standard"))
-  assertTrue(svc.contains("set-display-windowing-mode -d $displayId 1"))
+  assertTrue(svc.contains("set-display-windowing-mode -d \$displayId 1"))
   assertTrue(svc.contains("decors=standard-off237"))
   assertFalse(svc.contains("presentation236=standard"))
   // density forced on display + readback
-  assertTrue(svc.contains("wm density $dpi -d $displayId"))
+  assertTrue(svc.contains("wm density \$dpi -d \$displayId"))
   assertTrue(svc.contains("density237 dpi="))
   // DeX mouse injection, Standard finger
   assertTrue(svc.contains("TOOL_TYPE_MOUSE"))
