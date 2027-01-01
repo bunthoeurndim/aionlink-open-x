@@ -29,8 +29,8 @@ class Build233Test {
   assertTrue(mini.contains("dex234")) // 234 embedded mini never DeX
   assertTrue(main.contains("Samsung DeX presentation (beta)"))
   assertTrue(main.contains("SamsungDexToggle233(SamsungDex233.isSamsung()"))
-  assertTrue(s.contains("if (dexPresentation233) enableDex233"))
-  assertTrue(s.contains("presentation233=standard"))
+  assertTrue(s.contains("if (dexPresentation233) enableDex233(displayId, true)"))
+  assertTrue(s.contains("presentation236=standard"))
   // DeX enable: freeform windowing, decors readback, settings save/restore
   assertTrue(s.contains("enableDex233"))
   assertTrue(s.contains("wm set-display-windowing-mode -d \$displayId 5"))
