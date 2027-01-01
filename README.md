@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="GPL v3 or later license" src="https://img.shields.io/badge/licencia-GPL--3.0--or--later-22c55e?style=flat-square" /></a>
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.1.20-7f52ff?style=flat-square&amp;logo=kotlin&amp;logoColor=white" />
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" />
-  <img alt="Version 0.42.0.235 research" src="https://img.shields.io/badge/version-0.42.0.235--research-1f5fd1?style=flat-square" />
+  <img alt="Version 0.42.0.236 research" src="https://img.shields.io/badge/version-0.42.0.236--research-1f5fd1?style=flat-square" />
   <a href="docs/PROGRESS.md"><img alt="Experimental status" src="https://img.shields.io/badge/estado-experimental-f59e0b?style=flat-square" /></a>
 </p>
 

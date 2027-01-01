@@ -595,7 +595,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
-                val dex233 = if (dexPresentation233) enableDex233(id, keepAlive) else "presentation233=standard"
+                val dex233 = if (dexPresentation233) enableDex233(id, true) else { restoreDex233(); "presentation236=standard" }
                 // 234: pure DeX reuse = surface+settings only, NO
                 // relaunch (relaunch covered Recents/multitask).
                 if (pkg == SamsungDex233.DEX_HOME_PKG)
@@ -627,7 +627,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake(displayId)
-        val dex233 = if (dexPresentation233) enableDex233(displayId, keepAlive) else "presentation233=standard"
+        val dex233 = if (dexPresentation233) enableDex233(displayId, true) else { restoreDex233(); "presentation236=standard" }
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             val home234 = launchDexHome234(ctx, displayId)
             return "$displayId|path=$home234+pure-dex234 displaySize235 dpi=$dpi $kb226 $dex233"

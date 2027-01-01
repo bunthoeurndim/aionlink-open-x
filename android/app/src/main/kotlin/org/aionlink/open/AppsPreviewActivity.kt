@@ -131,6 +131,12 @@ class AppsPreviewActivity : ComponentActivity() {
     }
 
     private fun initPreview() {
+        // 236: toggle ON = pure DeX standalone Preview. No dashboard
+        // WebView/rail/AssistiveTouch/embedded mini-apps are built.
+        if (SamsungDex233.previewPure236(SamsungDex233.enabled(this))) {
+            initPureDexPreview236(); return
+        }
+        MiniAppLog.add("preview236 standard dashboard (DeX toggle OFF)")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (miniAppSurface?.visibility == View.VISIBLE) { closeMiniApp(); return }
@@ -531,6 +537,97 @@ class AppsPreviewActivity : ComponentActivity() {
             .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     }
 
+
+    /** 236 pure DeX Preview: one full-screen surface, shell touch
+     *  injection scaled to the 1920x960 DeX display. Android Back
+     *  goes into DeX; double-Back exits Preview (no rail/exit UI). */
+    private fun initPureDexPreview236() {
+        dexPreview236 = true
+        MiniAppLog.add("preview236 pure-dex standalone (no dashboard/rail)")
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastDexBack236 < 2000) { finish(); return }
+                lastDexBack236 = now
+                if (miniAppDisplayId > 0) miniAppHost?.injectKey(
+                    miniAppDisplayId, android.view.KeyEvent.KEYCODE_BACK)
+                miniAppStatus?.text = "Samsung DeX — Back again to exit Preview"
+                miniAppStatus?.visibility = View.VISIBLE
+            }
+        })
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val surface = SurfaceView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER)
+            holder.setFixedSize(MiniApp.WIDTH, MiniApp.HEIGHT)
+            viewTreeObserver.addOnGlobalLayoutListener {
+                val parent = parent as? View ?: return@addOnGlobalLayoutListener
+                if (parent.width == 0 || parent.height == 0) return@addOnGlobalLayoutListener
+                val fitW = minOf(parent.width, parent.height * 2)
+                val fitH = fitW / 2
+                if (layoutParams.width != fitW || layoutParams.height != fitH) {
+                    layoutParams = FrameLayout.LayoutParams(fitW, fitH, Gravity.CENTER)
+                }
+            }
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    miniAppStatus?.text = "Opening Samsung DeX…"
+                    miniAppStatus?.visibility = View.VISIBLE
+                    val host = MiniAppHost(this@AppsPreviewActivity, holder.surface,
+                        SamsungDex233.DEX_HOME_PKG, keepAlive = false, dex234 = true) { displayId, error ->
+                        if (error != null || displayId < 0) {
+                            miniAppStatus?.text = error ?: "Samsung DeX could not open"
+                            miniAppStatus?.visibility = View.VISIBLE
+                        } else {
+                            miniAppDisplayId = displayId
+                            MiniAppLog.add("preview236 pure-dex ready display=$displayId")
+                            miniAppStatus?.visibility = View.GONE
+                        }
+                    }
+                    miniAppHost = host
+                    host.start()
+                }
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    miniAppHost?.close(); miniAppHost = null
+                    miniAppDisplayId = -1
+                }
+            })
+            setOnTouchListener { view, event ->
+                val displayId = miniAppDisplayId
+                if (displayId < 0) return@setOnTouchListener true
+                val scaleX = MiniApp.WIDTH.toFloat() / view.width.coerceAtLeast(1)
+                val scaleY = MiniApp.HEIGHT.toFloat() / view.height.coerceAtLeast(1)
+                val pointers = (0 until event.pointerCount).map { i ->
+                    Triple(event.getPointerId(i), event.getX(i) * scaleX, event.getY(i) * scaleY)
+                }
+                miniAppHost?.touch(displayId, event.action, pointers, event.downTime)
+                true
+            }
+        }
+        miniAppSurface = surface
+        root.addView(surface)
+        miniAppStatus = TextView(this).apply {
+            text = "Opening Samsung DeX…"
+            textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(14) }
+        }.also { root.addView(it) }
+        rootView = root
+        setContentView(root)
+        androidx.core.view.WindowCompat.getInsetsController(window, root)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
 
     /** Load a GNav URL, unless the view already shows it (same rule as the car
      * host: re-showing GNav must not yank the user back to the page's start). */

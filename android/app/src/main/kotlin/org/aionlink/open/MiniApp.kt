@@ -37,7 +37,7 @@ object MiniApp {
 }
 
 /** 233: Samsung-only DeX presentation opt-in. Default OFF =
- * Standard mini-app; ON = DeX desktop in Dashboard/Preview.
+ * Standard mini-app; ON = pure DeX standalone (car + Preview).
  * Non-Samsung devices never see or use it, even if pref copied. */
 object SamsungDex233 {
     /** 234: sentinel pkg for the pure-DeX host -- no app is
@@ -47,6 +47,10 @@ object SamsungDex233 {
      *  Lite/Mirror/external content, never embedded mini rect. */
     fun pureDex234(enabled: Boolean, externalContent: Boolean): Boolean =
         enabled && !externalContent
+    /** 236: Preview follows the same toggle: ON = pure DeX
+     *  standalone, OFF = Standard dashboard. enabled() already
+     *  applies the Samsung gate. */
+    fun previewPure236(enabled: Boolean): Boolean = enabled
     private const val PREFS = "aionlink_presentation"
     private const val KEY = "samsung_dex_233"
     fun isSamsung(manufacturer: String? = Build.MANUFACTURER,

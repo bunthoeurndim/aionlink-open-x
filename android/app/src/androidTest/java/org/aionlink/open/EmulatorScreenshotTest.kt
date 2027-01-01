@@ -136,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (235)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (236)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -824,6 +824,9 @@ class EmulatorScreenshotTest {
         assertTrue(SamsungDex233.pureDex234(true, false))
         assertFalse(SamsungDex233.pureDex234(true, true))
         assertFalse(SamsungDex233.pureDex234(false, false))
+        // 236 Preview follows toggle
+        assertTrue(SamsungDex233.previewPure236(true))
+        assertFalse(SamsungDex233.previewPure236(false))
         ActivityScenario.launch<Activity>(Intent(instr.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
             scenario.onActivity { act ->
