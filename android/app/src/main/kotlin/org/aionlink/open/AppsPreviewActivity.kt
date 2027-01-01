@@ -67,6 +67,10 @@ class AppsPreviewActivity : ComponentActivity() {
     private var miniView: MiniAppSurfaceView? = null
     private var miniOverlay: StageOverlay? = null
     private var assistive227: AssistiveTouch227? = null // 227
+    /** 236: true when Preview is pure DeX standalone (no dashboard). */
+    private var dexPreview236 = false
+    /** 236: uptime of last Back in pure DeX Preview; double-Back exits. */
+    private var lastDexBack236 = 0L
     private var rootView: FrameLayout? = null
     private var themeListener: ((Boolean) -> Unit)? = null
     private val miniViews = mutableMapOf<String, MiniAppSurfaceView>()
