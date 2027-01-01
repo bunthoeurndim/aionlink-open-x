@@ -30,7 +30,18 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 230
+    const val SERVICE_VERSION = 231
+
+    /**
+     * Build 231 A/V sync: owner reports mini-app sound 0.5-1 s late
+     * vs picture. Build 108's -150 ms only covered sink+pipe age;
+     * the receiver's own audio buffer (wfd_audio_latency=476 seen
+     * in the 107-era RTSP log, never compensated) dominates. Total
+     * -650 ms = 150 capture age + ~476 receiver + margin, the low
+     * end of the reported error so sound should not go early.
+     * If still late, next step -900 ms; if early, back to -450 ms.
+     */
+    const val AUDIO_PTS_OFFSET_US = -650_000L
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"
@@ -202,12 +213,10 @@ class ShizukuAudioCapture(
                         total
                     } catch (_: Exception) { -1 }
                 }, onFrame, { err -> reportError(err) }, onLevel, reduceClipping,
-                    // Build 108: samples reach this pipe already aged by
-                    // the sink buffer, audio mix and pipe; stamp them
-                    // 150 ms earlier so car audio matches the picture
-                    // (build 107 car test: small offset, sound late).
-                    ptsOffsetUs = -150_000).also { it.start() }
-                ShizukuAudio.lastSoundError = "none (started)"
+                    // Build 231: see AUDIO_PTS_OFFSET_US.
+                    ptsOffsetUs = ShizukuAudio.AUDIO_PTS_OFFSET_US).also { it.start() }
+                ShizukuAudio.lastSoundError =
+                    "none (started) avOffsetMs=${ShizukuAudio.AUDIO_PTS_OFFSET_US / 1000}"
                 onStarted(true)
             } catch (error: Exception) {
                 reportError("SHIZUKU_${error.javaClass.simpleName}")

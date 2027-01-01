@@ -327,7 +327,12 @@ class CarModeDisplay(
         // never to the mini latch.
         val onToolbar = (action and 0xFF) == MotionEvent.ACTION_DOWN &&
             pointers.firstOrNull()?.let { dashboard?.assistiveContains227(it.x, it.y) } == true
-        val miniTarget = if (onToolbar) null
+        // 231: Full-map pill sits INSIDE the mini rect; without this
+        // exclusion the latch sent its tap to Maps and the pill
+        // click never fired (owner: Full map doesn't work).
+        val onAaPill231 = (action and 0xFF) == MotionEvent.ACTION_DOWN &&
+            pointers.firstOrNull()?.let { dashboard?.aaMapContains231(it.x, it.y) } == true
+        val miniTarget = if (onToolbar || onAaPill231) null
             else if (miniTouchLatched == true) latchedMiniView
             else if (miniTouchLatched == false) null else dashboard?.visibleMiniView()?.takeIf { v ->
             // Build 99: only touches INSIDE the mini-app go to it;
@@ -566,7 +571,7 @@ class CarDashboardView(
         setPadding(dp(26), dp(14), dp(26), dp(14))
         background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(0xFF1A73E8.toInt()) }
         visibility = View.GONE; isClickable = true
-        setOnClickListener { webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
+        setOnClickListener { MiniAppLog.add("aaMapButton231 click label=$text"); webView.evaluateJavascript("window.__aaToggleFullMap&&window.__aaToggleFullMap()", null) }
     }
     /** 227 AssistiveTouch button over embedded mini-apps. */
     private val assistive227 = AssistiveTouch227(context,
@@ -795,6 +800,13 @@ class CarDashboardView(
      *  anywhere while the menu is open) must not latch to mini. */
     fun assistiveContains227(x: Int, y: Int): Boolean =
         assistive227.contains227(x, y)
+
+    /** 231: DOWN inside the native Full-map/Split pill must reach
+     *  root dispatch (its click), never latch to the mini-app. */
+    fun aaMapContains231(x: Int, y: Int): Boolean =
+        aaMapButton.visibility == View.VISIBLE &&
+        x >= aaMapButton.left && x <= aaMapButton.right &&
+        y >= aaMapButton.top && y <= aaMapButton.bottom
 
     fun visibleMiniView(): MiniAppSurfaceView? =
         miniViews.entries.firstOrNull {

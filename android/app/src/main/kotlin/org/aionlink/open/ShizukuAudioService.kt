@@ -541,13 +541,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             // Reuse failed: fall through to a fresh display.
         }
         releaseMiniAppDisplay()
+        // 230: NO public flag (1<<0). AOSP
+        // VirtualDisplayAdapter only grants FLAG_NEVER_BLANK
+        // (+OWN_CONTENT_ONLY) to PRIVATE virtual displays; a
+        // PUBLIC mini display blanks/dozes with the panel
+        // (owner: first lock image+touch off, wake once fixes).
+        // Declared before try: miniFlags230 assignment after the
+        // try (line ~561) needs it in scope (230 compile fix).
+        val flags = miniDisplayFlags230()
         val display = try {
-            // 230: NO public flag (1<<0). AOSP
-            // VirtualDisplayAdapter only grants FLAG_NEVER_BLANK
-            // (+OWN_CONTENT_ONLY) to PRIVATE virtual displays; a
-            // PUBLIC mini display blanks/dozes with the panel
-            // (owner: first lock image+touch off, wake once fixes).
-            val flags = miniDisplayFlags230()
             // Build 84: create as shell too — Android 17 refuses when
             // the context package (the app) does not match the owner
             // uid (shell): "packageName must match the owner uid".
@@ -898,6 +900,37 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (e: Exception) { lastErr = "KEEP screenOff230 register ${e.javaClass.simpleName}: ${e.message}" }
     }
 
+    /** 231 Maps-AI watchdog: asking Gemini/Assistant for a route
+     *  can leave the mini display with no resumed activity (Maps
+     *  task moved/finished behind the assistant) -> black mini
+     *  rect on Home and GNav. Every 5s check this display's
+     *  topResumedActivity; relaunch+refocus miniPkg only when
+     *  the display has NONE (never interrupt an assistant/other
+     *  top activity -- that case is logged for diagnostics). */
+    @Volatile private var lastWatchdog231At = 0L
+    @Volatile private var lastRelaunch231At = 0L
+    private fun miniWatchdog231(displayId: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWatchdog231At < 5_000) return
+        lastWatchdog231At = now
+        val pkg = miniPkg ?: return
+        val ctx = context ?: return
+        val dump = execShell("dumpsys activity activities | grep -A3 'Display #$displayId'")
+        val top = Regex("topResumedActivity=ActivityRecord\\{[^}]* ([a-zA-Z0-9_.]+)/")
+            .find(dump)?.groupValues?.getOrNull(1)
+        when {
+            top == pkg -> Unit // healthy
+            top != null -> { keepLog = "watchdog231 display=$displayId top=$top want=$pkg (left alone)"; lastErr = "KEEP $keepLog" }
+            now - lastRelaunch231At > 10_000 -> {
+                lastRelaunch231At = now
+                val path = launchMiniApp(ctx, pkg, displayId)
+                if (path != null) launchMiniApp(ctx, pkg, displayId)
+                keepLog = "watchdog231 display=$displayId top=none want=$pkg relaunch=$path"
+                lastErr = "KEEP $keepLog"
+            }
+        }
+    }
+
     private fun startKeepAwake(displayId: Int) {
         keepDisplayId = displayId // 224 loop follows current display
         try {
@@ -950,6 +983,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     val ua230 = userActivityMini(keepDisplayId)
                     if (!interactive) keepLog = "screen=off virtualState=2 userActivity230=$ua230"
                 }
+                miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&
                     SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 5_000) {
