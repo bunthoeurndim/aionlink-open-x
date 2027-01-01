@@ -10,6 +10,8 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.app.ActivityOptions
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
@@ -50,6 +52,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private var miniPkg: String? = null
     private var miniW = -1
     private var miniH = -1
+    private var miniFlags230 = 0 // 230 recreate if flag set changed (decor/private)
     private var miniWakeLock: PowerManager.WakeLock? = null
     private var miniDisplayWakeLock: PowerManager.WakeLock? = null // 224 display-group lock
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
@@ -58,6 +61,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var keepAwake = false
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
+    private var screenOffReceiver230: BroadcastReceiver? = null // 230 instant lock reaction
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
@@ -137,6 +141,38 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 } else sb.append(" gboard=already-default")
             } else sb.append(" gboard=not-installed")
         } catch (e: Exception) { sb.append(" ime FAILED ${e.javaClass.simpleName}") }
+        // 230: policyAfter=0 alone did NOT show Gboard (owner log
+        // 229): display also needs system decorations (flag at
+        // creation, below) and the mini app must hold input focus.
+        // Re-assert decors via WindowManager when available, refocus
+        // the mini app, and log IMMS state for proof.
+        try {
+            val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+            val m = wm.javaClass.methods.firstOrNull { it.name == "setShouldShowSystemDecors" }
+            if (m != null) {
+                val args = arrayOfNulls<Any>(m.parameterTypes.size)
+                m.parameterTypes.forEachIndexed { i, t ->
+                    args[i] = when (t) {
+                        Int::class.javaPrimitiveType -> displayId
+                        Boolean::class.javaPrimitiveType -> true
+                        else -> null
+                    }
+                }
+                m.invoke(wm, *args); sb.append(" decors=set")
+            } else sb.append(" decors=no-api")
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            sb.append(" decors FAILED ").append(c.javaClass.simpleName)
+        }
+        val pkg230 = miniPkg
+        if (pkg230 != null && displayId == miniDisplay?.display?.displayId) {
+            sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
+        }
+        try {
+            val dump = execShell("dumpsys input_method | grep -E 'mShowRequested|mInputShown|mCurTokenDisplayId|mCurFocusedWindow' | head -6")
+                .substringAfter("out=").replace("\n", " ").trim()
+            sb.append(" imms=").append(dump.take(220))
+        } catch (_: Exception) { }
         return sb.toString()
     }
 
@@ -468,6 +504,25 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      * (that refusal is what build 81 hit). Same flag set scrcpy's
      * new-display mode uses. Returns display id, or code|reason.
      */
+    /** 230 flag set. 512 SHOULD_SHOW_SYSTEM_DECORATIONS is the
+     *  keyboard fix: AOSP DisplayManager -- virtual displays
+     *  without it "shouldn't show home, IME or any other system
+     *  decorations" (needs TRUSTED, present). 226 set IME policy
+     *  LOCAL (policyAfter=0, Gboard default) but never this flag,
+     *  so IMMS could not host Gboard on the mini display and the
+     *  field tap showed nothing. Side effect: status/nav decors
+     *  may appear on mini display (scrcpy vd-system-decorations
+     *  default-on does the same). */
+    private fun miniDisplayFlags230(): Int =
+        DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+        64 /* SUPPORTS_TOUCH */ or
+        512 /* SHOULD_SHOW_SYSTEM_DECORATIONS: IME/home/decors */ or
+        1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
+        4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */ or
+        16384 /* OWN_FOCUS */ or
+        (if (android.os.Build.VERSION.SDK_INT >= 34) 65536 else 0)
+
     override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean): String {
         val ctx = context ?: return "-1|no context"
         if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
@@ -475,7 +530,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // (diagnostics showed ids 155-179 churn from recreating).
         // Move it to the new surface and bring the app forward.
         val existing = miniDisplay
-        if (existing != null && miniPkg == pkg && miniW == width && miniH == height) {
+        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230()) {
             try {
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
@@ -487,17 +542,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         releaseMiniAppDisplay()
         val display = try {
-            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                64 /* SUPPORTS_TOUCH */ or // no ROTATES_WITH_CONTENT: landscape locked (build 94)
-                1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
-                4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */ or
-                16384 /* OWN_FOCUS */ or
-                // 224: STEAL_TOP_FOCUS_DISABLED (API 34+). Deliberately
-                // NOT DEVICE_DISPLAY_GROUP (32768): that ties the mini
-                // display to the phone panel sleep state.
-                (if (android.os.Build.VERSION.SDK_INT >= 34) 65536 else 0)
+            // 230: NO public flag (1<<0). AOSP
+            // VirtualDisplayAdapter only grants FLAG_NEVER_BLANK
+            // (+OWN_CONTENT_ONLY) to PRIVATE virtual displays; a
+            // PUBLIC mini display blanks/dozes with the panel
+            // (owner: first lock image+touch off, wake once fixes).
+            val flags = miniDisplayFlags230()
             // Build 84: create as shell too — Android 17 refuses when
             // the context package (the app) does not match the owner
             // uid (shell): "packageName must match the owner uid".
@@ -508,7 +558,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (error: Exception) {
             return "-11|${error.javaClass.simpleName}: ${error.message}"
         }
-        miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height
+        miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags
         val displayId = display.display.displayId
         // 226: keyboard local to this trusted display from the start.
         val kb226 = prepareKeyboard226(displayId)
@@ -824,6 +874,30 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
     }
 
+    // 230: react the instant the panel turns off instead of
+    // waiting for the keep loop poll: wake mini group + poke.
+    private fun registerScreenOffReceiver230() {
+        if (screenOffReceiver230 != null) return
+        val ctx = context ?: return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+                Thread({
+                    val id = keepDisplayId
+                    if (id > 0 && miniDisplay != null && !virtualPowerWakesPanel) {
+                        lastMiniUserActivityAt = SystemClock.elapsedRealtime()
+                        keepLog = "screenOff230 instant wake=" + wakeMiniGroup(id)
+                        lastErr = "KEEP $keepLog"
+                    }
+                }, "AionLink-screenoff230").apply { isDaemon = true; start() }
+            }
+        }
+        try {
+            ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            screenOffReceiver230 = receiver
+        } catch (e: Exception) { lastErr = "KEEP screenOff230 register ${e.javaClass.simpleName}: ${e.message}" }
+    }
+
     private fun startKeepAwake(displayId: Int) {
         keepDisplayId = displayId // 224 loop follows current display
         try {
@@ -836,6 +910,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             }
         } catch (e: Exception) { lastErr = "KEEP ${e.javaClass.simpleName}: ${e.message}" }
         keepLog = acquireDisplayWakeLock(displayId) // 224 prevent group sleep
+        registerScreenOffReceiver230() // 230 instant reaction at lock
         if (keepAwake) return
         keepAwake = true
         val gen = ++keepGen
@@ -858,24 +933,29 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 // power request, that request wakes Samsung's panel:
                 // disable it for this session, log, never retry.
                 if (interactive && requestedAt != 0L &&
-                    SystemClock.elapsedRealtime() - requestedAt < 3000 && !virtualPowerWakesPanel) {
+                    SystemClock.elapsedRealtime() - requestedAt < 1000 && !virtualPowerWakesPanel) {
                     virtualPowerWakesPanel = true
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
                 }
                 // 226: reset mini-group timeout BEFORE doze; after
                 // doze userActivity is ignored. 15s << screen timeout.
-                if (!interactive && state == 2 && !virtualPowerWakesPanel &&
-                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 15_000) {
+                // 230: poke ALWAYS (panel on too) every 10s. Before,
+                // pokes only ran panel-off, so at first lock the mini
+                // group timer was already stale and it dozed at once;
+                // waking the panel once reset it, hence "wake once".
+                if (state == 2 && !virtualPowerWakesPanel &&
+                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > 10_000) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                    keepLog = "screen=off virtualState=2 userActivity226=" + userActivityMini(keepDisplayId)
+                    val ua230 = userActivityMini(keepDisplayId)
+                    if (!interactive) keepLog = "screen=off virtualState=2 userActivity230=$ua230"
                 }
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&
                     SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 5_000) {
                     lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 224 throttle refocus
+                    requestedAt = SystemClock.elapsedRealtime() // 230 stamp BEFORE wake
                     val result = wakeMiniGroup(keepDisplayId)
-                    requestedAt = SystemClock.elapsedRealtime()
                     Thread.sleep(300)
                     val afterInteractive = try {
                         context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
@@ -889,13 +969,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     lastErr = "KEEP $keepLog"
                 }
                 lastAction = action
-                Thread.sleep(if (interactive) 4000 else 1000)
+                Thread.sleep(if (interactive) 1000 else 500) // 230 faster lock detection
             }
         }, "AionLink-keepawake").apply { isDaemon = true; start() }
     }
 
     override fun releaseMiniAppDisplay() {
         keepAwake = false; keepGen++
+        screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
+        screenOffReceiver230 = null // 230
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         miniDisplayWakeLock?.let { if (it.isHeld) it.release() }; miniDisplayWakeLock = null // 224
         virtualPowerWakesPanel = false // 224 latch is per display session

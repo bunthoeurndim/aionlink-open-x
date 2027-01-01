@@ -1,3 +1,7 @@
+## 0.42.0.230-research — 2027-01-01
+
+- Screen-off mini-app smooth: mini virtual display is now PRIVATE (no public flag) so AOSP grants FLAG_NEVER_BLANK; before, public display blanked/dozed at first lock (image+touch off until panel woke once). Display-scoped userActivity poke now runs every 10s always (not only panel-off) so mini group timer is never stale at lock; ACTION_SCREEN_OFF receiver wakes mini group instantly; keep loop polls 1s/500ms; panel-woke latch window tightened 3s->1s stamped before wake. No wake key, panel stays off. CI/emulator/car proof pending. Keyboard show fix: mini display now sets SHOULD_SHOW_SYSTEM_DECORATIONS (512) -- without it AOSP forbids IME on the virtual display even with IME policy LOCAL (229 log policyAfter=0, Gboard default, field tap showed nothing); Keyboard also re-asserts decors, refocuses mini app, logs dumpsys input_method. Status/nav decors may appear on mini display.
+
 ## 0.42.0.229-research — 2027-01-01
 
 - Wheel keys: removed 226 middle long-press Back; restore 222 immediate dispatch for all media keys. AssistiveTouch Back remains.
