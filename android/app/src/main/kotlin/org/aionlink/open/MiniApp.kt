@@ -204,7 +204,7 @@ class MiniAppHost(
                     MiniAppLog.add("host238 create TIMEOUT pkg=$pkg after 25s (shell busy/blocked)")
                     deliver238(-1, "${label238()} could not open (code -15) timed out — shell busy, try again; screenshot this for Muse", gen238)
                 }
-            }.apply { isDaemon = true; name = "mini-host-watchdog238"; start() }
+            }.apply { isDaemon = true; this.name = "mini-host-watchdog238"; start() } // this.name: onServiceConnected(name) param shadows Thread.name
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
