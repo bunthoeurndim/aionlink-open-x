@@ -39,11 +39,17 @@ class Build233Test {
   assertTrue(s.contains("restoreDex233"))
   assertTrue(s.contains("hasNavBar="))
   // Panel must be allowed to turn off: no bright lock, no group wake-up,
-  // userActivity poke only while panel off
-  assertFalse(s.contains("acquireDisplayWakeLock"))
+  // userActivity poke only while panel off. 241 adds a display-scoped
+  // DIM lock (acquireDisplayWakeLock241, panel-off only, no wake-up flag)
+  // to hold the DeX group; the banned 233 lock is the exact old name.
+  assertFalse(s.contains("acquireDisplayWakeLock("))
+  assertFalse(s.contains("SCREEN_BRIGHT"))
+  assertTrue(s.contains("acquireDisplayWakeLock241("))
+  assertTrue(s.contains("SCREEN_DIM_WAKE_LOCK"))
   assertFalse(s.contains("\"wakeUpWithDisplayId\""))
   assertTrue(s.contains("if (!interactive && state == 2"))
-  assertTrue(s.contains("screenOff233 poke="))
+  assertTrue(s.contains("screen=off virtualState=2 userActivity230=")) // 241 keep-loop panel-off poke+dim lock (was screenOff233 poke=)
+  assertTrue(s.contains("reassertDexDecors241(\"keep-loop-panel-off\")"))
   // Screen-off touch: refocus preflight after 2s, latch never blocks refocus
   assertTrue(screenOffPreflight224(false, 2, 3_000))
   assertFalse(screenOffPreflight224(false, 2, 1_000))
