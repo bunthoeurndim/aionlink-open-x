@@ -1022,41 +1022,61 @@ class EmulatorScreenshotTest {
     // prove OneUI taskbar/panel; assert flags + handshake only.
     @Test fun dexTaskbar243() {
         val dex = miniDisplayFlags233(37, true)
-        assertTrue(dex and 131072 != 0); assertTrue(dex and 512 == 0) // 245 restore 241
-        assertTrue(dex and 32768 == 0) // 245 locked taskbar: no device group
-        assertTrue(dexHomeZone245(85f, 930f, 1920, 960, 180))
-        assertFalse(dexHomeZone245(40f, 930f, 1920, 960, 180))
+        assertTrue("dex37 flags=$dex missing 131072 content-switch",
+            dex and 131072 != 0)
+        assertTrue("dex37 flags=$dex must have no 512 (245 restore 241)",
+            dex and 512 == 0)
+        assertTrue("dex37 flags=$dex must have no 32768 device group",
+            dex and 32768 == 0) // 245 locked taskbar
+        assertTrue("dexHomeZone245 centre 85,930@180dpi must be in",
+            dexHomeZone245(85f, 930f, 1920, 960, 180))
+        assertFalse("dexHomeZone245 Recents 40,930@180dpi must be out",
+            dexHomeZone245(40f, 930f, 1920, 960, 180))
         // 244 Standard separated: no decors flag (no taskbar)
         val std244 = miniDisplayFlags233(37, false)
-        assertTrue(std244 and 512 == 0); assertTrue(std244 and 131072 == 0)
-        assertEquals(ShellHandshake239.Decision.PROCEED,
+        assertTrue("std37 flags=$std244 must have no 512 decors",
+            std244 and 512 == 0)
+        assertTrue("std37 flags=$std244 must have no 131072 desktop",
+            std244 and 131072 == 0)
+        assertEquals("handshake 245 must PROCEED",
+            ShellHandshake239.Decision.PROCEED,
             ShellHandshake239.decide("245 pid=1 stage=none", true))
-        assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
+        assertEquals("handshake 242 must RESTART_OWN_SHELL",
+            ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide("242 pid=1 stage=none", true))
         // split243: mouse button constants exist for drag/snap seq
-        assertTrue(android.view.MotionEvent.ACTION_BUTTON_PRESS !=
-            android.view.MotionEvent.ACTION_BUTTON_RELEASE)
-        // 244 caption: freeform windowing mode constant = 5.
-        // WindowConfiguration is hidden API (not in SDK stubs, does
-        // not compile) -- read it reflectively like production does.
-        assertEquals(5, Class.forName("android.app.WindowConfiguration")
-            .getField("WINDOWING_MODE_FREEFORM").getInt(null))
-        // 245 caption watchdog: ATM task APIs exist on emulator
-        // (OneUI caption itself cannot be proven here).
-        // ActivityTaskManager.getService is hidden-API filtered in
-        // the app process (NoSuchMethod on emulator); production
-        // runs it in the shell process. Assert on the interface
-        // class reflectively, tolerating filtering either way.
-        val atm245 = runCatching {
-            Class.forName("android.app.IActivityTaskManager")
-        }.getOrElse { Class.forName("android.app.ActivityTaskManager") }
-        // Member enumeration may itself be filtered in app process;
-        // empty = filtered (shell process is exempt), non-empty
-        // must carry the watchdog APIs.
-        val atmMethods245 = (atm245.declaredMethods + atm245.methods)
-            .map { it.name }.toSet()
-        assertTrue(atmMethods245.isEmpty() ||
-            ("getTasks" in atmMethods245 &&
-                "setTaskWindowingMode" in atmMethods245))
+        assertTrue("BUTTON_PRESS must differ from BUTTON_RELEASE",
+            android.view.MotionEvent.ACTION_BUTTON_PRESS !=
+                android.view.MotionEvent.ACTION_BUTTON_RELEASE)
+        // 244/245 caption hidden APIs: WindowConfiguration +
+        // IActivityTaskManager getTasks/setTaskWindowingMode are
+        // hidden-API filtered in the app process on the emulator
+        // (targetSdk 35); production runs them in the shell
+        // process, which is exempt. Same pattern as 222/224:
+        // log visibility, assert only what is visible. Do NOT
+        // assert method-set emptiness: Class.methods always
+        // carries inherited public IInterface.asBinder, so the
+        // set is never empty even when every hidden method is
+        // filtered -- that made this test fail deterministically
+        // with a messageless AssertionError.
+        val freeform245 = runCatching {
+            Class.forName("android.app.WindowConfiguration")
+                .getField("WINDOWING_MODE_FREEFORM").getInt(null)
+        }.getOrNull()
+        android.util.Log.i("AionLink245",
+            "freeformVisibleFromApp=$freeform245")
+        if (freeform245 != null) assertEquals(
+            "WINDOWING_MODE_FREEFORM must be 5", 5, freeform245)
+        val atmMethods245 = runCatching {
+            val atm245 = runCatching {
+                Class.forName("android.app.IActivityTaskManager")
+            }.getOrElse { Class.forName("android.app.ActivityTaskManager") }
+            (atm245.declaredMethods + atm245.methods)
+                .map { it.name }.toSet()
+        }.getOrElse { emptySet() }
+        android.util.Log.i("AionLink245",
+            "atmVisibleFromApp getTasks=${"getTasks" in atmMethods245} " +
+                "setTaskWindowingMode=${"setTaskWindowingMode" in atmMethods245} " +
+                "methods=${atmMethods245.sorted().joinToString(",")}")
     }
 }
