@@ -5,7 +5,7 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
   assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus

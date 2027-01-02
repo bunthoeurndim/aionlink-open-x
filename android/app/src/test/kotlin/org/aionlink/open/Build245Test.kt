@@ -5,8 +5,8 @@ import java.io.File
 class Build245Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexCaptionWatchdog245(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.246-research"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.247-research"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // caption watchdog: launcher-launched DeX tasks forced freeform
   assertTrue(svc.contains("startCaptionWatchdog245"))
@@ -39,7 +39,7 @@ class Build245Test {
   assertFalse(dexHomeZone245(85f,500f,1920,960,180))
   assertTrue(svc.contains("presentation244=standard"))
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("246 pid=1 stage=none", true))
+    ShellHandshake239.decide("247 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("244 pid=1 stage=none", true))
   assertEquals(-1_650_000L, ShizukuAudio.AUDIO_PTS_OFFSET_US)

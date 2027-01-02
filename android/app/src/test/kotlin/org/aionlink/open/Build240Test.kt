@@ -5,8 +5,8 @@ import java.io.File
 class Build240Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexPrefsSystemContext240(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.246-research"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.247-research"))
   assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // __29: shell service context is system context (package android,
@@ -23,13 +23,13 @@ class Build240Test {
   assertTrue(svc.contains("\"system\" to \"dex_on_external_display\""))
   assertTrue(svc.contains("dexSettingsAllowed238"))
   // handshake: only 240 proceeds; 239 shell restarts
-  assertTrue(svc.contains("\"246 pid="))
+  assertTrue(svc.contains("\"247 pid="))
   val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
   assertTrue(mini.contains("info.startsWith(\"246 \")"))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("239 pid=1 stage=throwable", true))
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("246 pid=1 stage=none", true))
+    ShellHandshake239.decide("247 pid=1 stage=none", true))
   // stage preserved on throw
   assertTrue(svc.contains("prev=\$createStage239"))
  }

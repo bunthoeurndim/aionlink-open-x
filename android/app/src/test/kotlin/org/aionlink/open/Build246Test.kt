@@ -5,8 +5,8 @@ import java.io.File
 class Build246Test {
  private fun read(p:String)=File(p).readText()
  @Test fun videoDelay246(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.246-research"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.247-research"))
   val ps=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
   // sender-side video delay, car AAC only, Lite/Mirror untouched
   assertTrue(ps.contains("class VideoDelay246"))
@@ -25,9 +25,9 @@ class Build246Test {
   val std=miniDisplayFlags233(37,false)
   assertTrue(std and 512 == 0); assertTrue(std and 32768 != 0)
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("246 pid=1 stage=none", true))
+    ShellHandshake239.decide("247 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
-    ShellHandshake239.decide("245 pid=1 stage=none", true))
+    ShellHandshake239.decide("246 pid=1 stage=none", true))
   // 246 screen-off image: poke panel-off only, own latch,
   // doze recovery not blocked by power latch, proof logs
   assertTrue(screenOffPoke246(false, 2, 6_000, true, false))

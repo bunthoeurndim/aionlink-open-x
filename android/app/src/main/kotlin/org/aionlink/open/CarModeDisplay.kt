@@ -523,8 +523,13 @@ class CarModeDisplay(
                     if (!externalContent && now246 - lastAccessUnit246At > 3_000 &&
                         now246 - lastImageWatchdog246At > 5_000) {
                         lastImageWatchdog246At = now246
+                        // 247: name panel/keyguard stage at stall
+                        // (__4 stalls had no screen state at all).
+                        val pm247 = try { context.getSystemService(android.os.PowerManager::class.java)?.isInteractive } catch (_: Exception) { null }
+                        val kg247 = try { context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked } catch (_: Exception) { null }
                         onNote("imageWatchdog246 noAccessUnitMs=${now246 - lastAccessUnit246At}" +
-                            " dexPure=$dexPure234 miniActive=$miniAppActive keyframeRequested=true")
+                            " dexPure=$dexPure234 miniActive=$miniAppActive keyframeRequested=true" +
+                            " panelInteractive247=$pm247 keyguardLocked247=$kg247")
                         try { requestKeyframe() } catch (_: Exception) { }
                     }
                     continue

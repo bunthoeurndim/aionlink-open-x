@@ -5,8 +5,8 @@ import java.io.File
 class Build243Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexTaskbarPanel243(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.246-research"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.247-research"))
   assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // __32: decors=no-api, panel-woke latch, physicalInteractive=true locked
@@ -23,7 +23,7 @@ class Build243Test {
   val std=miniDisplayFlags233(37,false)
   assertTrue(std and 131072 == 0)
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("246 pid=1 stage=none", true))
+    ShellHandshake239.decide("247 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("242 pid=1 stage=none", true))
   // split/side-by-side: full MOVE path + mouse button sequence

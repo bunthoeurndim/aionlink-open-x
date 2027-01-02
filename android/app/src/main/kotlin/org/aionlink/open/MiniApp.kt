@@ -92,7 +92,7 @@ enum class DisplaySize235(val dpi: Int, val label: String) {
 object ShellHandshake239 {
     enum class Decision { PROCEED, RESTART_OWN_SHELL, PROCEED_STALE_LOG }
     fun decide(info: String?, ownShell: Boolean): Decision = when {
-        info != null && info.startsWith("246 ") -> Decision.PROCEED
+        info != null && info.startsWith("247 ") -> Decision.PROCEED
         ownShell -> Decision.RESTART_OWN_SHELL
         else -> Decision.PROCEED_STALE_LOG
     }
@@ -198,7 +198,7 @@ class MiniAppHost(
                             val cand = ShellService.service
                             if (cand != null && cand.asBinder() !== svc239.asBinder()) {
                                 val ci = try { cand.serviceInfo239() } catch (_: Exception) { null }
-                                if (ci != null && ci.startsWith("246 ")) { fresh239 = cand; break }
+                                if (ci != null && ci.startsWith("247 ")) { fresh239 = cand; break }
                             }
                             Thread.sleep(500)
                         }
@@ -426,7 +426,9 @@ object MiniAppLog {
     @Synchronized fun add(line: String) {
         val now = java.time.LocalTime.now()
         val stamp = "%02d:%02d:%02d".format(now.hour, now.minute, now.second)
-        lines.addLast("$stamp $line"); while (lines.size > 40) lines.removeFirst()
+        // 247: 40 lines let touch results evict create/decors/
+        // caption proof before export (__4 had none of them).
+        lines.addLast("$stamp $line"); while (lines.size > 160) lines.removeFirst()
     }
     @Synchronized fun snapshot(): String =
         if (lines.isEmpty()) "Mini-apps: none opened" else "Mini-apps:\n" + lines.joinToString("\n")

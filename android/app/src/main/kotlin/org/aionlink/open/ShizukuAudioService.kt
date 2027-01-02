@@ -115,7 +115,20 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // stop for the session and it is logged -- never fight the
     // owner's screen (171/232/241 rule).
     @Volatile private var userActivityWakesPanel246 = false
+    @Volatile private var pokeLatched247At = 0L // 247 latch expiry/retry
     @Volatile private var lastPoke246At = 0L
+    // 247 (__4): keep/screen proof was invisible -- lastErr is a
+    // single slot overwritten by caption245 every 4s and by audio
+    // start, and diagnostics never exported it. Ring of the last
+    // keep events, exported via serviceInfo239 + host247 probe.
+    private val keepRing247 = ArrayDeque<String>()
+    @Synchronized private fun noteKeep247(line: String) {
+        keepLog = line; lastErr = "KEEP $line"
+        keepRing247.addLast(line.take(220))
+        while (keepRing247.size > 16) keepRing247.removeFirst()
+    }
+    @Synchronized private fun keepRing247Snapshot(): String =
+        keepRing247.joinToString(" | ")
     @Volatile private var screenOffSince246 = 0L
     @Volatile private var lastKeepLog246At = 0L
     @Volatile private var keepAwake = false
@@ -138,9 +151,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "246 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}" +
+        "247 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}" +
             " keep246 panelOff=${screenOffSince246 != 0L} virtualState=${miniDisplay?.display?.state ?: -1}" +
-            " dex=$miniDex237 pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel"
+            " dex=$miniDex237 pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel" +
+            " keep247=[${keepRing247Snapshot()}]"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -1411,7 +1425,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     miniDisplay?.display?.displayId != displayId) break
                 try {
                     val line245 = captionForceFreeform245(displayId)
-                    if (line245.isNotBlank()) { keepLog = line245; lastErr = "KEEP $line245" }
+                    // 247: only note when it acted/failed -- noting
+                    // every 4s poll evicted keep/screen-off proof.
+                    if (line245.contains("forced5") || line245.contains("FAILED") ||
+                        line245.contains("no-getTasks")) noteKeep247(line245)
                 } catch (t: Throwable) {
                     lastErr = "KEEP caption245 FAILED ${t.javaClass.simpleName}: ${t.message}"
                 }
@@ -1496,7 +1513,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // requestDisplayPower only if virtual not ON and not latched,
     // refocus launch x2 ALWAYS (latch gates power request only,
     // never refocus). No wake key, no bright lock.
-    private fun wakeMiniGroup(displayId: Int): String {
+    private fun wakeMiniGroup(displayId: Int, forcePoke247: Boolean = false,
+        retryPoke247: Boolean = false): String {
         val panelWasOff = !isPanelInteractive()
         val stateBefore = miniDisplay?.display?.state ?: -1
         // 243 (__32): 241 dim lock woke/kept panel on (latch
@@ -1509,12 +1527,23 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // wake disabled both and a dozed group never recovered
         // (image stayed gone until unlock/touch).
         var note = "displayWakeLock243=none " + when {
+            // 247: SCREEN_OFF instant forced poke resets the group
+            // timer at lock (243 decors-only let it doze at once;
+            // owner __4: image off with screen, wake-locked no help,
+            // unlock helps). Poke latch still gates it.
+            forcePoke247 && userActivityWakesPanel246 && !retryPoke247 ->
+                "userActivity247=skipped-poke-latched"
+            forcePoke247 -> { lastPoke246At = SystemClock.elapsedRealtime()
+                "userActivity247=screen-off-force " + userActivityMini(displayId) }
             stateBefore == android.view.Display.STATE_ON -> "userActivity246=skipped-virtual-on"
-            userActivityWakesPanel246 -> "userActivity246=skipped-poke-latched"
+            userActivityWakesPanel246 && !retryPoke247 -> "userActivity246=skipped-poke-latched"
             else -> { lastPoke246At = SystemClock.elapsedRealtime()
-                "userActivity246=" + userActivityMini(displayId) }
+                "userActivity246=" + userActivityMini(displayId) +
+                if (retryPoke247) " retry247=latch-expired" else "" }
         }
+        var powerRan247 = false
         if (stateBefore != android.view.Display.STATE_ON && !virtualPowerWakesPanel) {
+            powerRan247 = true
             note += " " + requestVirtualDisplayPower(displayId)
             var waited = 0
             while (waited < 1500 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
@@ -1540,7 +1569,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             note += " refocus=$path"
             Thread.sleep(150) // 233 let activity resume before DOWN inject
         }
-        if (panelWasOff && isPanelInteractive()) {
+        if (panelWasOff && isPanelInteractive() && powerRan247) {
+            // 247: only latch power if the power request ran --
+            // before, owner waking the panel during decors/refocus
+            // false-latched recovery for the whole session.
             virtualPowerWakesPanel = true
             // 241: never fight the owner's panel -- if our hold
             // woke it, drop the hold and disable it this session.
@@ -1571,11 +1603,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         // hidden until unlock. No relaunch.
                         keepLog = when (action241) {
                             Intent.ACTION_SCREEN_OFF ->
-                                // 243: do NOT wake group at screen-off
-                                // (241 did: panel stayed on). Decors only.
-                                "screenOff243 decors-only " +
-                                    reassertDexDecors241("screen-off", force = true) +
-                                    " virtualState=" + (miniDisplay?.display?.state ?: -1)
+                                // 247: forced display-scoped poke at
+                                // lock instant + decors (no dim lock,
+                                // no wake key; poke latch gates it).
+                                "screenOff247 " + wakeMiniGroup(id, forcePoke247 = true)
                             Intent.ACTION_SCREEN_ON ->
                                 "screenOn243 " +
                                     reassertDexDecors241("screen-on", force = true)
@@ -1583,7 +1614,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                                 "userPresent243 " +
                                     reassertDexDecors241("user-present", force = true)
                         }
-                        lastErr = "KEEP $keepLog"
+                        noteKeep247(keepLog)
                         // 244: immediate re-assert can race keyguard/
                         // SystemUI teardown at lock/wake; repeat at
                         // +0.8s/+2.5s (decors only, no relaunch, no
@@ -1592,9 +1623,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         for (delay244 in listOf(800L, 2500L)) {
                             Thread.sleep(delay244)
                             if (miniDisplay == null || keepDisplayId != id) break
-                            keepLog = "decors244-delayed${delay244}ms " +
-                                reassertDexDecors241("delayed-$action241", force = true)
-                            lastErr = "KEEP $keepLog"
+                            noteKeep247("decors244-delayed${delay244}ms " +
+                                reassertDexDecors241("delayed-$action241", force = true))
                         }
                     }
                 }, "AionLink-screenoff230").apply { isDaemon = true; start() }
@@ -1689,8 +1719,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         SystemClock.elapsedRealtime() - lastPoke246At < 1500 &&
                         !userActivityWakesPanel246) {
                         userActivityWakesPanel246 = true
-                        keepLog = "keep246 poke-woke-panel display=$keepDisplayId virtualState=$state poke=disabled-session"
-                        lastErr = "KEEP $keepLog"
+                        pokeLatched247At = SystemClock.elapsedRealtime()
+                        noteKeep247("keep246 poke-woke-panel display=$keepDisplayId virtualState=$state poke=disabled-session-retry60s")
                     }
                     screenOffSince246 = 0L
                 }
@@ -1715,10 +1745,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     // then dozed after a while and the car image
                     // went. Panel-wake latch above stops pokes if
                     // Samsung wakes the panel for them.
-                    keepLog = "keep246 screen=off virtualState=$state dex=$miniDex237 " +
+                    noteKeep247("keep246 screen=off virtualState=$state dex=$miniDex237 " +
                         "userActivity246=" + userActivityMini(keepDisplayId) + " " +
-                        reassertDexDecors241("keep-loop-panel-off", force = true)
-                    lastErr = "KEEP $keepLog"
+                        reassertDexDecors241("keep-loop-panel-off", force = true))
                 }
                 // 246: periodic proof while panel off (diagnostics
                 // __3 had no keep lines at all -- lastError was
@@ -1727,30 +1756,40 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 if (!interactive &&
                     SystemClock.elapsedRealtime() - lastKeepLog246At > 15_000) {
                     lastKeepLog246At = SystemClock.elapsedRealtime()
-                    keepLog = "keep246 panel=off display=$keepDisplayId virtualState=$state dex=$miniDex237" +
+                    noteKeep247("keep246 panel=off display=$keepDisplayId virtualState=$state dex=$miniDex237" +
                         " offForSec=${(SystemClock.elapsedRealtime() - screenOffSince246) / 1000}" +
-                        " pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel"
-                    lastErr = "KEEP $keepLog"
+                        " pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel" +
+                        " keyguard241=${keyguardState241()}")
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
-                if (action == "request-virtual-power-only" &&
-                    SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 2_000) {
+                // 247: poke latch expires after 60s panel-off --
+                // a false latch (owner woke panel within 1.5s of a
+                // poke) must not kill recovery for the session;
+                // retry is userActivity-only, power stays latched.
+                val retry247 = screenOffRecover247(interactive, state,
+                    SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt,
+                    userActivityWakesPanel246,
+                    SystemClock.elapsedRealtime() - pokeLatched247At)
+                if (action == "request-virtual-power-only" && retry247) {
                     // 233 wakeMiniGroup refocuses even if power latched
                     lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 224 throttle refocus
                     requestedAt = SystemClock.elapsedRealtime() // 230 stamp BEFORE wake
-                    val result = wakeMiniGroup(keepDisplayId)
+                    val result = wakeMiniGroup(keepDisplayId, retryPoke247 = userActivityWakesPanel246)
                     Thread.sleep(300)
                     val afterInteractive = try {
                         context?.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                     } catch (_: Exception) { true }
                     val afterState = try { miniDisplay?.display?.state ?: -1 } catch (_: Exception) { -1 }
-                    if (afterInteractive) virtualPowerWakesPanel = true
-                    keepLog = "screen=off display=$displayId virtualState=$state->$afterState action=$action $result physicalInteractiveAfter=$afterInteractive powerRequestDisabled=$virtualPowerWakesPanel"
-                    lastErr = "KEEP $keepLog"
+                    // 247: power latch only if power request ran
+                    if (afterInteractive && result.contains("requestDisplayPower(")) virtualPowerWakesPanel = true
+                    if (afterState == android.view.Display.STATE_ON && !afterInteractive &&
+                        userActivityWakesPanel246) {
+                        userActivityWakesPanel246 = false; pokeLatched247At = 0L
+                    }
+                    noteKeep247("screen=off display=$displayId virtualState=$state->$afterState action=$action $result physicalInteractiveAfter=$afterInteractive powerRequestDisabled=$virtualPowerWakesPanel pokeLatched=$userActivityWakesPanel246")
                 } else if (action != lastAction) {
-                    keepLog = "screen=${if (interactive) "on" else "off"} display=$displayId virtualState=$state action=$action noWakeKey=true"
-                    lastErr = "KEEP $keepLog"
+                    noteKeep247("screen=${if (interactive) "on" else "off"} display=$displayId virtualState=$state action=$action noWakeKey=true keyguard241=${keyguardState241()}")
                 }
                 lastAction = action
                 Thread.sleep(if (interactive) 1000 else 500) // 230 faster lock detection
@@ -1771,7 +1810,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         restoreDex233() // 233 settings back to stock
         virtualPowerWakesPanel = false // 224 latch is per display session
-        userActivityWakesPanel246 = false; screenOffSince246 = 0L; lastPoke246At = 0L // 246
+        userActivityWakesPanel246 = false; pokeLatched247At = 0L; screenOffSince246 = 0L; lastPoke246At = 0L // 246/247
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
         try { miniDisplay?.release() } catch (_: Exception) { }
         miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1; miniDpi235 = -1
@@ -1839,6 +1878,15 @@ internal fun screenOffPoke246(interactive: Boolean, virtualState: Int,
     msSincePoke: Long, dex: Boolean, pokeLatched: Boolean): Boolean =
     !interactive && virtualState == 2 && !pokeLatched &&
         msSincePoke > if (dex) 5_000 else 10_000
+
+// 247 pure decision: dozed-group recovery attempt panel-off.
+// Unlatched: every 2s. Poke-latched: one userActivity-only retry
+// per 60s (false-latch recovery; power request stays latched).
+internal fun screenOffRecover247(interactive: Boolean, virtualState: Int,
+    msSinceAttempt: Long, pokeLatched: Boolean, msSinceLatch: Long): Boolean =
+    !interactive && virtualState != 2 &&
+        msSinceAttempt > 2_000 &&
+        (!pokeLatched || msSinceLatch > 60_000)
 
 internal fun screenOffPreflight224(interactive: Boolean, virtualState: Int, msSinceRecovery: Long): Boolean =
     !interactive && (virtualState != 2 /* STATE_ON */ || msSinceRecovery > 2_000)

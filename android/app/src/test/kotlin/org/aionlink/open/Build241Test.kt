@@ -5,8 +5,8 @@ import java.io.File
 class Build241Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexScreenOffTaskbarAudio241(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.246-research"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.247-research"))
   assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // __30: virtualState=4 panel off, inject dropped; hold mini group only
@@ -23,11 +23,11 @@ class Build241Test {
   assertTrue(svc.contains("keyguard241="))
   assertTrue(svc.contains("refocus=dex234-skip-relaunch(own-focus)"))
   // handshake + audio residual
-  assertTrue(svc.contains("\"246 pid="))
+  assertTrue(svc.contains("\"247 pid="))
   val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
   assertTrue(mini.contains("info.startsWith(\"246 \")"))
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("246 pid=1 stage=none", true))
+    ShellHandshake239.decide("247 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("241 pid=1 stage=none", true))
   assertEquals(-1_650_000L, ShizukuAudio.AUDIO_PTS_OFFSET_US)

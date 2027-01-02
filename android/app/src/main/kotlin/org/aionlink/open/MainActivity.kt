@@ -1151,6 +1151,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         appendLine("UIBC touch: ${touch.stage}; events=${touch.events}; keys=${touch.keys}; car keys=${touch.customKeys}; applied=${touch.injected}; outside image=${touch.outside}; rawBytes=${touch.rawBytes}; decryptFailures=${touch.decryptFailures}; declared touch frame=${if (touch.frameWidth > 0 && touch.frameHeight > 0) "${touch.frameWidth}x${touch.frameHeight}" else "not declared"}; accessibility active=${TouchInjectionService.instance != null}; no coordinates")
         val cable = usb.state.value
         appendLine(MiniAppLog.snapshot())
+        // 247: shell keep/screen-off proof ring (serviceInfo keep247)
+        appendLine(try { "host247 shell info=" + (ShellService.service?.serviceInfo239() ?: "no-shell") +
+            " lastError=" + (ShellService.service?.lastError() ?: "") }
+            catch (e: Exception) { "host247 probe FAILED ${e.javaClass.simpleName}" })
         appendLine("USB: stage=${cable.stage}; accessories=${cable.accessories.size}; host-mode devices=${cable.hostDevices}; reported USB power=${cable.usbPower}")
         cable.accessories.forEach { appendLine("Temporary accessory=${it.id}; observed ICCOA identifier=${it.observedIccoa}; permission=${it.permission}") }
         appendLine("USB received=${cable.bytesRead}; frames=${cable.frames}; experimental requests sent=${cable.requestsSent}; known ports=${cable.knownPorts.sorted()}")
@@ -2002,7 +2006,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).background(perfColor, androidx.compose.foundation.shape.CircleShape))
                         Spacer(Modifier.width(10.dp))
-                        Text("Performance (246): $perfStatus", style = MaterialTheme.typography.titleMedium,
+                        Text("Performance (247): $perfStatus", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         Text(if (perfExpanded) "\u25BE" else "\u25B8")
                     }

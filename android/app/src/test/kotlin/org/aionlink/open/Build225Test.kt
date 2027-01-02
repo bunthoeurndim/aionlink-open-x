@@ -5,7 +5,7 @@ import java.io.File
 class Build225Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version225(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 247"))
     assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   }
   @Test fun dozeWake225(){
