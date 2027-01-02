@@ -30,6 +30,6 @@ class Build219Test {
     assertTrue(mini.contains("visibility = VISIBLE")); assertTrue(mini.contains("isClickable = isReady"))
     val gradle=read("build.gradle.kts")
     assertTrue(gradle.contains("versionCode = 237"))
-    assertTrue(gradle.contains("0.42.0.236-research"))
+    assertTrue(gradle.contains("0.42.0.237-research"))
   }
 }

@@ -50,6 +50,6 @@ class Media208Test {
     // Version bump both
     val gradle = read("build.gradle.kts", "app/build.gradle.kts", "android/app/build.gradle.kts")
     assertTrue(gradle.contains("versionCode = 237"))
-    assertTrue(gradle.contains("0.42.0.236-research"))
+    assertTrue(gradle.contains("0.42.0.237-research"))
   }
 }

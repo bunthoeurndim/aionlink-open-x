@@ -7,7 +7,7 @@ class Build221Test {
   private fun kt(name:String)=read("src/main/kotlin/org/aionlink/open/$name")
   @Test fun version221(){
     assertTrue(read("build.gradle.kts").contains("versionCode = 237"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.236-research"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.237-research"))
   }
   @Test fun noBringToFrontFightAndHeal(){
     val mini=kt("MiniApp.kt")
