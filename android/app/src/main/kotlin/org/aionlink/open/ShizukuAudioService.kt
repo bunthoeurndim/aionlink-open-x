@@ -54,6 +54,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // binder threads; owner log __27 left DeX Preview while create
     // had not returned, then Standard creates raced it. Serialize.
     private val miniLock238 = Any()
+    // 239: last create stage, read back via serviceInfo239 so a
+    // failed create names where it stopped instead of raw=null.
+    @Volatile private var createStage239 = "none"
     private var miniW = -1
     private var miniH = -1
     private var miniFlags230 = 0 // 233 recreate if flag set changed (desktop/DeX)
@@ -79,6 +82,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** Diagnostics of the latest start(), reused by the writer thread. */
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
+    override fun serviceInfo239(): String =
+        "239 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -687,7 +692,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
 
     override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String =
         synchronized(miniLock238) {
-            createMiniAppDisplay238(surface, width, height, dpi, pkg, keepAlive, dexPresentation233)
+            // 239: never let a Throwable escape the binder call --
+            // an Error here left the host with an empty reply and
+            // no reason (__28 raw=null). Always return code|reason.
+            try {
+                createStage239 = "entry pkg=$pkg dex=$dexPresentation233 ${width}x$height"
+                createMiniAppDisplay238(surface, width, height, dpi, pkg, keepAlive, dexPresentation233)
+                    .also { createStage239 = "done ${it.take(60)}" }
+            } catch (t: Throwable) {
+                createStage239 = "throwable ${t.javaClass.simpleName}"
+                "-17|${t.javaClass.simpleName}: ${t.message} stage=$createStage239"
+            }
         }
     private fun createMiniAppDisplay238(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String {
         // 238: even if a caller passes dex=true, non-Samsung gets
@@ -729,6 +744,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         } catch (error: Exception) {
             return "-11|${error.javaClass.simpleName}: ${error.message}"
         }
+        createStage239 = "display-created"
         miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags; miniDpi235 = dpi
         val displayId = display.display.displayId
         // 226: keyboard local to this trusted display from the start.

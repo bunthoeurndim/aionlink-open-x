@@ -37,4 +37,11 @@ interface IShizukuAudioService {
     String injectKey(int displayId, int keyCode);
     /** 226: set DISPLAY_IME_POLICY_LOCAL + prefer Gboard; returns readback log. */
     String prepareKeyboard226(int displayId);
+    /** 239: shell-service handshake (appended last). Returns
+     *  "239 pid=<pid> stage=<last create stage>"; a stale shell
+     *  process from an older build returns null/empty here, which
+     *  is how the host knows to restart it instead of trusting a
+     *  binder whose create transaction never dispatches (__28:
+     *  create returned null in 1ms, every time). */
+    String serviceInfo239();
 }

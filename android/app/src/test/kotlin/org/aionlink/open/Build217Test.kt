@@ -11,6 +11,6 @@ class Build217Test {
     val stage=read("src/main/kotlin/org/aionlink/open/StageOverlay.kt")
     val hide=stage.substringAfter("fun hideKeepAlive()").substringBefore("fun release()")
     assertFalse(hide.contains("View.GONE")); assertTrue(hide.contains("View.INVISIBLE"))
-    assertTrue(read("build.gradle.kts").contains("versionCode = 238"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 239"))
   }
 }

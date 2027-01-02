@@ -460,6 +460,7 @@ class AppsPreviewActivity : ComponentActivity() {
             textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
+            maxWidth = (resources.displayMetrics.widthPixels * 9) / 10 // 239 long errors wrap, never clip
             setPadding(dp(18), dp(10), dp(18), dp(10))
             background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }
             layoutParams = FrameLayout.LayoutParams(
@@ -628,6 +629,7 @@ class AppsPreviewActivity : ComponentActivity() {
         miniAppStatus = TextView(this).apply {
             text = "Opening Samsung DeX…"
             textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            maxWidth = (resources.displayMetrics.widthPixels * 9) / 10 // 239 long errors wrap, never clip
             setPadding(dp(18), dp(10), dp(18), dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat(); setColor(0xCC17181C.toInt()) }

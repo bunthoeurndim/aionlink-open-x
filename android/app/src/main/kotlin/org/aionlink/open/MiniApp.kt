@@ -81,6 +81,23 @@ enum class DisplaySize235(val dpi: Int, val label: String) {
     SMALL(180, "Small"), NORMAL(240, "Normal"), ZOOMED(300, "Zoomed")
 }
 
+/** 239: shell handshake decision. __28: create returned null in
+ *  1-6ms on every attempt while prepareBankMode on the same
+ *  binder worked -- the create transaction never dispatched to
+ *  the 238 implementation (stale shell process from an older
+ *  build is the strong hypothesis; shell survives app updates).
+ *  PROCEED only on a 239 serviceInfo; own-shell stale -> restart
+ *  it once; Shizuku-bound stale -> proceed+log (version bump in
+ *  userServiceArgs is Shizuku's restart lever, not ours). */
+object ShellHandshake239 {
+    enum class Decision { PROCEED, RESTART_OWN_SHELL, PROCEED_STALE_LOG }
+    fun decide(info: String?, ownShell: Boolean): Decision = when {
+        info != null && info.startsWith("239 ") -> Decision.PROCEED
+        ownShell -> Decision.RESTART_OWN_SHELL
+        else -> Decision.PROCEED_STALE_LOG
+    }
+}
+
 object DisplaySizePrefs235 {
     private const val PREFS = "aionlink_presentation"
     private const val KEY_STANDARD = "display_size_standard_235"
@@ -152,6 +169,7 @@ class MiniAppHost(
         main.post { if (!closed) onResult(id, error) }
     }
     private var service: IShizukuAudioService? = null
+    @Volatile private var ownShell239 = false // 239 restart lever only for own shell
     private val main = Handler(Looper.getMainLooper())
 
     private val connection = object : ServiceConnection {
@@ -164,12 +182,52 @@ class MiniAppHost(
             Thread {
                 val t0 = System.currentTimeMillis()
                 MiniAppLog.add("host238 create begin pkg=$pkg dex=$dex234 ${width}x$height")
-                val raw = try {
-                    // 235: per-mode display size (DeX Small /
-                    // Standard Normal defaults, saved override).
+                // 239 handshake before create (see ShellHandshake239).
+                var svc239 = svc
+                val info239 = try { svc239.serviceInfo239() } catch (e: Exception) { "probe-error ${e.javaClass.simpleName}" }
+                MiniAppLog.add("host239 shell info=$info239 own=$ownShell239 pkg=$pkg")
+                when (ShellHandshake239.decide(info239, ownShell239)) {
+                    ShellHandshake239.Decision.RESTART_OWN_SHELL -> {
+                        MiniAppLog.add("host239 stale own shell -- restarting it once pkg=$pkg")
+                        try { ShellService.stop(context) } catch (_: Exception) { }
+                        try { ShellService.startOrResume(context) { MiniAppLog.add("host239 shell restart: $it") } }
+                        catch (e: Exception) { MiniAppLog.add("host239 shell restart FAILED ${e.javaClass.simpleName}: ${e.message}") }
+                        val deadline239 = System.currentTimeMillis() + 30_000
+                        var fresh239: IShizukuAudioService? = null
+                        while (!closed && System.currentTimeMillis() < deadline239) {
+                            val cand = ShellService.service
+                            if (cand != null && cand.asBinder() !== svc239.asBinder()) {
+                                val ci = try { cand.serviceInfo239() } catch (_: Exception) { null }
+                                if (ci != null && ci.startsWith("239 ")) { fresh239 = cand; break }
+                            }
+                            Thread.sleep(500)
+                        }
+                        if (fresh239 == null) {
+                            if (!closed) deliver238(-1, "${label238()} could not open (code -18) stale shell did not restart — tap Start / Resume shell on Wi-Fi, then try again", gen238)
+                            return@Thread
+                        }
+                        svc239 = fresh239; service = fresh239
+                        MiniAppLog.add("host239 fresh shell ready pkg=$pkg")
+                    }
+                    ShellHandshake239.Decision.PROCEED_STALE_LOG ->
+                        MiniAppLog.add("host239 stale Shizuku service info=$info239 -- proceeding, create reply is the proof")
+                    ShellHandshake239.Decision.PROCEED -> Unit
+                }
+                fun createOnce239(s: IShizukuAudioService): String? = try {
                     val size235 = DisplaySizePrefs235.forMode(context, dex234)
-                    svc.createMiniAppDisplay(surface, width, height, size235.dpi, pkg, keepAlive, dex234)
+                    s.createMiniAppDisplay(surface, width, height, size235.dpi, pkg, keepAlive, dex234)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
+                var raw = createOnce239(svc239)
+                if (raw.isNullOrBlank() && !closed) {
+                    // 239: empty reply even from a 239 shell: probe
+                    // stage/lastError, retry once, log everything.
+                    val probe239 = try { "info=${svc239.serviceInfo239()} lastError=${svc239.lastError()}" }
+                        catch (e: Exception) { "probe FAILED ${e.javaClass.simpleName}: ${e.message}" }
+                    MiniAppLog.add("host239 empty reply, $probe239 -- retrying once pkg=$pkg")
+                    Thread.sleep(500)
+                    raw = createOnce239(svc239)
+                    MiniAppLog.add("host239 retry raw=${raw?.take(240)} pkg=$pkg")
+                }
                 val elapsed = System.currentTimeMillis() - t0
                 // 238: always log raw reply+elapsed. __27 Standard
                 // failures showed code -13 with EMPTY reason and no
@@ -180,7 +238,7 @@ class MiniAppHost(
                     // disconnected) — release display + keep-alive
                     // instead of leaking them until process death.
                     // 238: same for watchdog-timed-out late success.
-                    try { svc.releaseMiniAppDisplay() } catch (_: Exception) { }
+                    try { svc239.releaseMiniAppDisplay() } catch (_: Exception) { }
                     return@Thread
                 }
                 if (raw.isNullOrBlank()) {
@@ -198,10 +256,10 @@ class MiniAppHost(
             // above normal create, below owner patience; late reply
             // is logged above and its display released.
             Thread {
-                Thread.sleep(25_000)
+                Thread.sleep(45_000) // 239: stale-shell restart wait is 30s; watchdog must outlast it
                 if (!closed && gen238 == createGen238 && !resultDelivered238) {
                     timedOut238 = true
-                    MiniAppLog.add("host238 create TIMEOUT pkg=$pkg after 25s (shell busy/blocked)")
+                    MiniAppLog.add("host238 create TIMEOUT pkg=$pkg after 45s (shell busy/blocked)")
                     deliver238(-1, "${label238()} could not open (code -15) timed out — shell busy, try again; screenshot this for Muse", gen238)
                 }
             }.apply { isDaemon = true; this.name = "mini-host-watchdog238"; start() } // this.name: onServiceConnected(name) param shadows Thread.name
@@ -282,6 +340,7 @@ class MiniAppHost(
         surface = newSurface
         val svc = service
         if (svc == null) { start(); return }
+        ownShell239 = ShellService.service?.asBinder() === svc.asBinder()
         connection.onServiceConnected(null, svc.asBinder())
     }
 
@@ -289,7 +348,7 @@ class MiniAppHost(
         // Own tag/process (build 106): closing sound can no longer
         // kill the mini-app display, and vice versa.
         val own = ShellService.service
-        if (own != null) { connection.onServiceConnected(null, own.asBinder()); return }
+        if (own != null) { ownShell239 = true; connection.onServiceConnected(null, own.asBinder()); return }
         if (Shizuku.pingBinder()) {
             Shizuku.bindUserService(
                 ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
@@ -309,6 +368,7 @@ class MiniAppHost(
             while (!closed && System.currentTimeMillis() < deadline) {
                 val svc = ShellService.service
                 if (svc != null) {
+                    ownShell239 = true
                     MiniAppLog.add("host238 own shell arrived pkg=$pkg")
                     connection.onServiceConnected(null, svc.asBinder())
                     return@Thread
@@ -578,9 +638,21 @@ class MiniAppSurfaceView(
         val paint = android.graphics.Paint().apply { color = 0xFF101418.toInt() }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.color = 0xFFB8C4CE.toInt()
-        paint.textSize = 42f
-        paint.textAlign = android.graphics.Paint.Align.CENTER
-        canvas.drawText(placeholderText, width / 2f, height / 2f, paint)
+        // 239: wrap the placeholder/error text inside the rect.
+        // __28 screenshot: one 42px drawText line, long error
+        // clipped off both edges, unreadable. StaticLayout wraps
+        // at rect width minus padding, centred vertically.
+        paint.textSize = minOf(42f, width / 22f).coerceAtLeast(20f)
+        val textWidth239 = (width - 96).coerceAtLeast(100)
+        val layout239 = android.text.StaticLayout.Builder
+            .obtain(placeholderText, 0, placeholderText.length, paint, textWidth239)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(0f, 1.15f)
+            .build()
+        canvas.save()
+        canvas.translate(48f, (height - layout239.height) / 2f)
+        layout239.draw(canvas)
+        canvas.restore()
     }
 
     /** 220: raise without touching SurfaceView z-order (see open).
@@ -610,6 +682,15 @@ class MiniAppSurfaceView(
     /** Show [pkg] at [w]x[h] design px; starts the host when ready. */
     fun open(pkg: String, w: Int, h: Int) {
         MiniAppLog.add("open $pkg ${w}x$h before: $auditState")
+        // 239: rotation-transient portrait rect (__28: 1760x896 ->
+        // 1760x774 -> 1760x3677 in one second, three hosts raced,
+        // async release of an old host can kill the new display).
+        // Mini rect is landscape by design; keep the live host and
+        // wait for the landscape rect to come back.
+        if (host != null && h > w && hostW >= hostH) {
+            MiniAppLog.add("open239 portrait transient ${w}x$h ignored, host kept: $auditState")
+            return
+        }
         // Build 103: size change must recreate display (crush/black box).
         // 219: 1-2px fit() jitter (3677 vs 3676) must not kill and
         // recreate the host display on every re-open.

@@ -52,7 +52,8 @@ do not leave an outdated "not verified" in a published note.>
 |---|---|---|---|
 | 233 | TBD after main push build | v0.42.0.233-research | 0.42.0.233-research |
 | 237 | TBD after main push build | v0.42.0.237-research | 0.42.0.237-research |
-| 238 | TBD after main push build | v0.42.0.238-research | 0.42.0.238-research |
+| 239 | TBD after main push build | v0.42.0.239-research | 0.42.0.239-research |
+| 238 | published | v0.42.0.238-research | 0.42.0.238-research |
 | 236 | published | v0.42.0.236-research | 0.42.0.236-research |
 | 235 | TBD after main push build | v0.42.0.235-research | 0.42.0.235-research |
 | 234 | TBD after main push build | v0.42.0.234-research | 0.42.0.234-research |
