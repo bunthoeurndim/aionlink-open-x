@@ -123,7 +123,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "244 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "245 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -254,71 +254,119 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** 233: system decorations = status/nav/taskbar/launcher/IME.
      *  Exact (int,boolean) signature + readbacks; Samsung DeX
      *  SecondaryLauncher/taskbar only persist while this is true. */
+    // 245 (__2, Build 244): decors243=no-api STILL on both DeX
+    // creates (displays 211/212) despite 244 robust lookup, while
+    // screenshot taskbar was visible from creation flag 512 alone.
+    // So decors were never set; caption absence cannot be blamed
+    // only on task mode. Search every route + log the exact stage:
+    // ServiceManager declared, WindowManagerGlobal, WindowManager
+    // object hierarchy/interfaces. Hidden-API filtering differs
+    // per class, so one route may expose what another hides.
+    private fun findMethod245(target: Any, name: String, args: Int): java.lang.reflect.Method? {
+        val seen = mutableSetOf<Class<*>>(); val queue = ArrayDeque<Class<*>>()
+        queue.add(target.javaClass)
+        while (queue.isNotEmpty()) {
+            val c = queue.removeFirst(); if (!seen.add(c)) continue
+            (c.declaredMethods.asList() + c.methods.asList()).firstOrNull {
+                it.name == name && it.parameterTypes.size == args }?.let { return it }
+            c.superclass?.let { queue.add(it) }; queue.addAll(c.interfaces)
+        }
+        return null
+    }
+    private fun transactDecors245(binder: android.os.IBinder, displayId: Int, show: Boolean): String? {
+        fun code245(name: String): Int? = try {
+            val stub = Class.forName("android.view.IWindowManager\$Stub")
+            (stub.declaredFields.asList() + stub.fields.asList())
+                .firstOrNull { it.name == "TRANSACTION_$name" }
+                ?.also { it.isAccessible = true }?.getInt(null)
+        } catch (_: Exception) { null }
+        fun tx245(name: String, writeBool: Boolean): Boolean? {
+            val code = code245(name) ?: return null
+            val data = android.os.Parcel.obtain(); val reply = android.os.Parcel.obtain()
+            return try {
+                data.writeInterfaceToken("android.view.IWindowManager")
+                data.writeInt(displayId)
+                if (writeBool) data.writeBoolean(show)
+                if (!binder.transact(code, data, reply, 0)) null
+                else { reply.readException(); if (writeBool) true else reply.readBoolean() }
+            } catch (_: Exception) { null }
+            finally { data.recycle(); reply.recycle() }
+        }
+        tx245("setShouldShowSystemDecors", true) ?: return null
+        tx245("setShouldShowWithInsecureKeyguard", true) ?: return null
+        val should = tx245("shouldShowSystemDecors", false)
+        val kg = tx245("shouldShowWithInsecureKeyguard", false)
+        if (should != show || kg != show) return null
+        return if (show) "decors243=iwm-set shouldShow=$should hasNavBar=? insecureKeyguard244=$kg decors245=route-binder-transact"
+               else "decors244=iwm-off shouldShow=$should hasNavBar=? insecureKeyguard244=$kg decors245=route-binder-transact"
+    }
     private fun setSystemDecors233(displayId: Int, show: Boolean = true): String {
-        // 243 (__32): WindowManager service object returned
-        // decors=no-api on Samsung API37 (hidden methods filtered),
-        // so 241 re-assert changed nothing and taskbar stayed
-        // hidden locked/screen-off. Call IWindowManager binder
-        // directly (shell uid, same ServiceManager pattern as
-        // display/power above), fallback to WindowManager object.
+        val stage245 = StringBuilder()
+        fun apply245(iwm: Any, route: String): String? {
+            val set = findMethod245(iwm, "setShouldShowSystemDecors", 2)
+                ?: run { stage245.append(" $route:no-set"); return null }
+            set.isAccessible = true; set.invoke(iwm, displayId, show)
+            fun call245(n: String, a: Int, vararg v: Any?) = try {
+                findMethod245(iwm, n, a)?.also { it.isAccessible = true }?.invoke(iwm, *v)
+            } catch (_: Exception) { "err" }
+            val should = call245("shouldShowSystemDecors", 1, displayId)
+            val nav = call245("hasNavigationBar", 1, displayId)
+            val kgSet = findMethod245(iwm, "setShouldShowWithInsecureKeyguard", 2)
+            val kg = if (kgSet != null) { kgSet.isAccessible = true
+                kgSet.invoke(iwm, displayId, show)
+                call245("shouldShowWithInsecureKeyguard", 1, displayId) } else "no-api"
+            // 245 locked taskbar: a route is only success when BOTH
+            // readbacks match. WindowManager interface default methods
+            // are no-ops; accepting the first route that merely exists
+            // would log iwm-set while OneUI still gates the taskbar
+            // centre/status behind keyguard (owner car photos: nav
+            // cluster only locked, full taskbar unlocked).
+            if (should != show || kg != show) {
+                stage245.append(" $route:readback should=$should kg=$kg want=$show")
+                return null
+            }
+            return if (show) "decors243=iwm-set shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg decors245=route-$route"
+                   else "decors244=iwm-off shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg decors245=route-$route"
+        }
         try {
             val sm = Class.forName("android.os.ServiceManager")
-            // 244 (__1, Build 243): decors243=no-api on every DeX
-            // create -- getService/declaredMethods lookup silently
-            // fell through to the filtered WindowManager object, so
-            // decors (taskbar + caption/title bar) were never set.
-            // Try checkService too, and search interface + public +
-            // declared methods (binder proxy class differs by ROM).
             val binder = listOf("getService", "checkService").firstNotNullOfOrNull { m ->
-                try { sm.getMethod(m, String::class.java).invoke(null, "window") }
-                catch (_: Exception) { null } }
+                try { (sm.declaredMethods.asList() + sm.methods.asList()).firstOrNull {
+                    it.name == m && it.parameterTypes.size == 1 }
+                    ?.also { it.isAccessible = true }?.invoke(null, "window") }
+                catch (e: Exception) { stage245.append(" sm-$m:${e.javaClass.simpleName}"); null } }
+            stage245.append(" binder=${binder != null}")
             if (binder != null) {
                 val stub = Class.forName("android.view.IWindowManager\$Stub")
-                val iwm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-                fun iwmMethod244(name: String, args: Int) =
-                    (iwm.javaClass.methods.asList() + iwm.javaClass.declaredMethods.asList() +
-                        Class.forName("android.view.IWindowManager").methods.asList())
-                        .firstOrNull { it.name == name && it.parameterTypes.size == args }
-                val set = iwmMethod244("setShouldShowSystemDecors", 2)
-                if (set != null) {
-                    set.isAccessible = true; set.invoke(iwm, displayId, show)
-                    val should = iwmMethod244("shouldShowSystemDecors", 1)
-                        ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
-                    val nav = iwmMethod244("hasNavigationBar", 1)
-                        ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
-                    // 244 locked taskbar (owner: bottom menu hidden
-                    // when screen locked; __32 locked=true decors
-                    // no-api, __1 unlocked also no-api): decors alone
-                    // may be keyguard-gated. CAN_SHOW_WITH_INSECURE_
-                    // KEYGUARD virtual flag (32) is private-only /
-                    // mutually exclusive with PUBLIC DeX, so use the
-                    // IWM setter directly: DeX show-with-keyguard ON,
-                    // Standard OFF (separation). Readback logged.
-                    val kgSet = iwmMethod244("setShouldShowWithInsecureKeyguard", 2)
-                    val kg = if (kgSet != null) {
-                        kgSet.isAccessible = true; kgSet.invoke(iwm, displayId, show)
-                        iwmMethod244("shouldShowWithInsecureKeyguard", 1)
-                            ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
-                    } else "no-api"
-                    return if (show) "decors243=iwm-set shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg" else "decors244=iwm-off shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg"
-                }
+                val iwm = (stub.declaredMethods.asList() + stub.methods.asList()).firstOrNull {
+                    it.name == "asInterface" && it.parameterTypes.size == 1 }
+                    ?.also { it.isAccessible = true }?.invoke(null, binder)
+                if (iwm != null) apply245(iwm, "servicemanager")?.let { return it }
+                else stage245.append(" stub:null")
+                // 245: direct binder transaction fallback. Hidden-API
+                // filtering can hide Stub/asInterface or the interface
+                // methods while the window binder itself is reachable
+                // from shell; TRANSACTION_* field names are AIDL-stable.
+                transactDecors245(binder as android.os.IBinder, displayId, show)
+                    ?.let { return it }
             }
-            lastErr = "KEEP decors244 iwm-unavailable binder=${binder != null}"
-        } catch (e: Exception) {
-            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            return if (show) "decors243=iwm-FAILED ${c.javaClass.simpleName}: ${c.message}" else "decors244=iwm-off-FAILED ${c.javaClass.simpleName}: ${c.message}"
-        }
-        val ctx = context ?: return if (show) "decors243=no-context" else "decors244=no-context"
+        } catch (e: Exception) { stage245.append(" sm:${e.javaClass.simpleName}") }
+        try {
+            val wmg = Class.forName("android.view.WindowManagerGlobal")
+            val iwm = (wmg.declaredMethods.asList() + wmg.methods.asList()).firstOrNull {
+                it.name == "getWindowManagerService" && it.parameterTypes.isEmpty() }
+                ?.also { it.isAccessible = true }?.invoke(null)
+            if (iwm != null) apply245(iwm, "wmglobal")?.let { return it }
+            else stage245.append(" wmglobal:null")
+        } catch (e: Exception) { stage245.append(" wmglobal:${e.javaClass.simpleName}") }
+        val ctx = context ?: return "decors243=no-context decors245=stage$stage245"
         return try {
             val wm = ctx.getSystemService(android.view.WindowManager::class.java)
-            val set = wm.javaClass.methods.firstOrNull {
-                it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 }
-                ?: return if (show) "decors243=no-api" else "decors244=no-api"
-            set.invoke(wm, displayId, show)
-            if (show) "decors243=wm-set" else "decors244=wm-off"
+            apply245(wm, "wm-object") ?: (if (show) "decors243=no-api" else "decors244=no-api") +
+                " decors245=stage$stage245 wmClass=${wm.javaClass.name}"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            if (show) "decors243 FAILED ${c.javaClass.simpleName}: ${c.message}" else "decors244 FAILED ${c.javaClass.simpleName}: ${c.message}"
+            "decors243 FAILED ${c.javaClass.simpleName}: ${c.message} decors245=stage$stage245"
         }
     }
 
@@ -385,6 +433,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             .append(" nonResizable=").append(rb243("settings get global enable_non_resizable_multi_window"))
             .append(" caption244 override=").append(rb243("settings get global override_desktop_mode_features"))
             .append(" dexOn=").append(rb243("settings get system dex_on_external_display"))
+            // 245 locked taskbar proof: auto-hide/force-hide keys in
+            // every namespace (read-only; namespace is ROM-owned).
+            .append(" taskbarHide245=g:").append(rb243("settings get global desktop_windowing_force_hide_taskbar"))
+            .append("/s:").append(rb243("settings get secure desktop_windowing_force_hide_taskbar"))
+            .append("/hold-g:").append(rb243("settings get global taskbar_show_hide_on_hold_enabled"))
+            .append("/hold-s:").append(rb243("settings get secure taskbar_show_hide_on_hold_enabled"))
         return sb.toString()
     }
 
@@ -801,8 +855,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      *  (1<<17) replaces OWN_CONTENT_ONLY+DECORS -- system manages
      *  decors/launcher itself (scrcpy vd-desktop-mode). Older:
      *  OWN_CONTENT_ONLY + SHOULD_SHOW_SYSTEM_DECORATIONS.
-     *  PUBLIC+PRESENTATION+ROTATES+DEVICE_DISPLAY_GROUP are the
-     *  proven scrcpy DeX set. Trade-off: public loses NEVER_BLANK,
+     *  PUBLIC+PRESENTATION+ROTATES are the proven scrcpy DeX set;
+     *  245 DeX drops DEVICE_DISPLAY_GROUP (locked taskbar, below). Trade-off: public loses NEVER_BLANK,
      *  so screen-off survival now relies on own display group +
      *  ALWAYS_UNLOCKED + panel-off-only userActivity (below),
      *  NOT on bright wake locks / always-on pokes (owner: panel
@@ -843,6 +897,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 val id = existing.display.displayId
                 miniDex237 = dex238
                 val dex233 = (if (dex238) enableDex233(id, true) else standard237(id)) + " " + forceDensity237(id, dpi)
+                if (dex238) startCaptionWatchdog245(id) // 245 caption for launcher-launched apps
                 // 234: pure DeX reuse = surface+settings only, NO
                 // relaunch (relaunch covered Recents/multitask).
                 if (pkg == SamsungDex233.DEX_HOME_PKG)
@@ -878,6 +933,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         if (keepAlive) startKeepAwake(displayId)
         miniDex237 = dex238
         val dex233 = (if (dex238) enableDex233(displayId, true) else standard237(displayId)) + " " + forceDensity237(displayId, dpi)
+        if (dex238) startCaptionWatchdog245(displayId) // 245 caption for launcher-launched apps
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             val home234 = launchDexHome234(ctx, displayId)
             return "$displayId|path=$home234+pure-dex234 displaySize235 dpi=$dpi $kb226 $dex233"
@@ -934,6 +990,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         if (miniDex237) try {
             ao244.javaClass.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
                 .invoke(ao244, 5 /* WINDOWING_MODE_FREEFORM */)
+            // 245: inset launch bounds so the task is a window, not
+            // maximized/fullscreen (caption decor needs a window).
+            val w245 = miniW; val h245 = miniH
+            if (w245 > 0 && h245 > 0) ao244.setLaunchBounds(
+                android.graphics.Rect(w245 / 12, h245 / 12, w245 * 11 / 12, h245 * 11 / 12))
         } catch (_: Exception) { }
         val options = ao244.toBundle()
         try {
@@ -1000,6 +1061,83 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         android.hardware.input.InputManager::class.java.getMethod("injectInputEvent",
             android.view.InputEvent::class.java, Int::class.javaPrimitiveType) }
 
+    // 245 DeX Home button: owner car DeX Home (taskbar nav circle)
+    // does nothing while other taskbar taps work. Native mouse
+    // click is not trusted for Home: intercept a tap in the nav
+    // Home zone and bring the launcher task forward ourselves.
+    @Volatile private var dexHomePending245 = false
+    private fun dexHome245(displayId: Int): String {
+        val ctx = context ?: return "dexHome245=no-context"
+        // 1) Move existing launcher/home task on this display front.
+        try {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val atm = atmClass.getMethod("getService").invoke(null)
+            val getTasks = (atm.javaClass.declaredMethods.asList() + atm.javaClass.methods.asList())
+                .firstOrNull { it.name == "getTasks" && it.parameterTypes.size >= 3 }
+                ?.also { it.isAccessible = true }
+            if (getTasks != null) {
+                val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
+                var intSeen = 0
+                getTasks.parameterTypes.forEachIndexed { i, type ->
+                    when {
+                        type == Int::class.javaPrimitiveType -> {
+                            args[i] = when (intSeen) { 0 -> 20; 1 -> displayId; else -> 0 }; intSeen++ }
+                        type == Boolean::class.javaPrimitiveType -> args[i] = false
+                    }
+                }
+                val tasks = getTasks.invoke(atm, *args) as? List<*>
+                for (task in tasks.orEmpty()) {
+                    if (task == null) continue
+                    fun field245(name: String): Any? = try {
+                        task.javaClass.getField(name).get(task) } catch (_: Exception) { null }
+                    if ((field245("displayId") as? Int) != displayId) continue
+                    val who = listOf("topActivity", "baseActivity", "realActivity")
+                        .joinToString(" ") { field245(it)?.toString() ?: "" }
+                    if (!who.contains("launcher", true)) continue
+                    val taskId = (field245("taskId") as? Int) ?: continue
+                    val move3 = findMethod245(atm, "moveTaskToFront", 3)
+                    val move1 = findMethod245(atm, "moveTaskToFront", 1)
+                    try {
+                        when {
+                            move3 != null -> { move3.isAccessible = true
+                                move3.invoke(atm, *arrayOf<Any?>(taskId, 0, null)) }
+                            move1 != null -> { move1.isAccessible = true
+                                move1.invoke(atm, taskId) }
+                            else -> continue
+                        }
+                        return "dexHome245=moveTaskToFront task=$taskId who=${who.take(80)}"
+                    } catch (e: Exception) {
+                        val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+                        return "dexHome245=move-FAILED-${c.javaClass.simpleName} task=$taskId"
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+        // 2) Explicit resolved HOME component on this display.
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = ctx.packageManager.resolveActivity(homeIntent, 0)
+            val comp = resolved?.activityInfo?.let {
+                android.content.ComponentName(it.packageName, it.name) }
+            if (comp != null) {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setComponent(comp)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val options = ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(displayId).toBundle()
+                ctx.createPackageContext(SHELL_PACKAGE, 0).startActivity(intent, options)
+                return "dexHome245=explicit-home $comp"
+            }
+        } catch (e: Exception) {
+            return "dexHome245=explicit-FAILED-${e.javaClass.simpleName} " +
+                launchDexHome234(ctx, displayId)
+        }
+        // 3) Generic HOME intent (234 path).
+        return "dexHome245=generic " + launchDexHome234(ctx, displayId)
+    }
+
     override fun injectTouchResult(displayId: Int, action: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, downTime: Long): String {
         val ctx = context ?: return "no-context"
         if (ids == null || xs == null || ys == null || ids.isEmpty()) return "bad-input"
@@ -1059,17 +1197,46 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 } catch (_: Exception) { }
                 be.recycle()
             }
-            if (masked237 == MotionEvent.ACTION_DOWN)
-                mouseBtn243(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.BUTTON_PRIMARY)
-            val ok = inject232.invoke(inputManager, event, mode232)
-            event.recycle()
+            // 245: real mouse order is DOWN -> BUTTON_PRESS ->
+            // MOVE -> BUTTON_RELEASE -> UP. 243 sent PRESS before
+            // DOWN and RELEASE after UP; nav/Home/drag handlers
+            // that key on button state can ignore that sequence.
             if (masked237 == MotionEvent.ACTION_UP ||
                 masked237 == MotionEvent.ACTION_CANCEL)
                 mouseBtn243(MotionEvent.ACTION_BUTTON_RELEASE, 0)
+            val ok = inject232.invoke(inputManager, event, mode232)
+            event.recycle()
+            if (masked237 == MotionEvent.ACTION_DOWN)
+                mouseBtn243(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.BUTTON_PRIMARY)
             return ok == true
         }
         return try {
             val masked = action and MotionEvent.ACTION_MASK
+            // 245 DeX Home zone tap intercept (see dexHome245).
+            if (miniDex237 && ids.size == 1) {
+                val inHome245 = dexHomeZone245(xs[0], ys[0], miniW, miniH, miniDpi235)
+                when (masked) {
+                    MotionEvent.ACTION_DOWN -> if (inHome245) {
+                        dexHomePending245 = true
+                        return "inject=true display=$displayId dexHome245=pending " +
+                            "x=${xs[0].toInt()} y=${ys[0].toInt()} ${miniW}x$miniH dpi=$miniDpi235"
+                    }
+                    MotionEvent.ACTION_MOVE -> if (dexHomePending245) {
+                        if (!inHome245) dexHomePending245 = false
+                        return "inject=true display=$displayId dexHome245=move-suppressed"
+                    }
+                    MotionEvent.ACTION_UP -> if (dexHomePending245) {
+                        dexHomePending245 = false
+                        return "inject=true display=$displayId " +
+                            if (inHome245) dexHome245(displayId)
+                            else "dexHome245=cancelled-outside-zone"
+                    }
+                    MotionEvent.ACTION_CANCEL -> if (dexHomePending245) {
+                        dexHomePending245 = false
+                        return "inject=true display=$displayId dexHome245=cancelled"
+                    }
+                }
+            }
             val interactiveBefore = isPanelInteractive()
             val virtualBefore = miniDisplay?.display?.state ?: -1
             var note = " firstVirtualState=$virtualBefore"
@@ -1199,6 +1366,89 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // Re-assert decors+windowing (not a relaunch: Recents/app
     // must not be yanked) on screen off/on/user-present and
     // throttled while panel off. Log keyguard + readbacks.
+
+    // 245 (owner Preview screenshot, Build 244): DeX taskbar
+    // visible (flag 512; __2 decors243=no-api, IWM route still dead) but YouTube window has NO
+    // caption/title bar and cannot be moved. That app was launched
+    // from the DeX launcher/taskbar, so 244's launchMiniApp
+    // freeform ActivityOptions never applied to it. AOSP caption
+    // decor (CaptionWindowDecorViewModel.shouldShowWindowDecor)
+    // requires task windowingMode=FREEFORM (5) or display
+    // windowing FREEFORM + standard activity; Samsung evidently
+    // gives launcher tasks fullscreen/pop-up mode on this virtual
+    // display. Fix: caption watchdog while a DeX display lives
+    // (Preview keepAlive=false has no keep loop, so own thread):
+    // enumerate tasks on the display via IActivityTaskManager,
+    // force non-home tasks to freeform, log mode/bounds per task.
+    // Only mode!=5 tasks are touched -- a user-maximized freeform
+    // window (mode 5, full bounds) is left alone.
+    @Volatile private var captionGen245 = 0
+    private fun startCaptionWatchdog245(displayId: Int) {
+        val gen = ++captionGen245
+        Thread({
+            var delay245 = 1200L
+            while (gen == captionGen245 && miniDex237 &&
+                miniDisplay?.display?.displayId == displayId) {
+                Thread.sleep(delay245); delay245 = 4000L
+                if (gen != captionGen245 || !miniDex237 ||
+                    miniDisplay?.display?.displayId != displayId) break
+                try {
+                    val line245 = captionForceFreeform245(displayId)
+                    if (line245.isNotBlank()) { keepLog = line245; lastErr = "KEEP $line245" }
+                } catch (t: Throwable) {
+                    lastErr = "KEEP caption245 FAILED ${t.javaClass.simpleName}: ${t.message}"
+                }
+            }
+        }, "AionLink-caption245").apply { isDaemon = true; start() }
+    }
+    private fun captionForceFreeform245(displayId: Int): String {
+        val atmClass = Class.forName("android.app.ActivityTaskManager")
+        val atm = atmClass.getMethod("getService").invoke(null)
+        val getTasks = (atm.javaClass.declaredMethods.asList() + atm.javaClass.methods.asList()).firstOrNull {
+            it.name == "getTasks" && it.parameterTypes.size >= 3 }?.also { it.isAccessible = true } ?: return "caption245 no-getTasks"
+        val args = arrayOfNulls<Any>(getTasks.parameterTypes.size)
+        var intSeen245 = 0
+        getTasks.parameterTypes.forEachIndexed { i, type ->
+            when {
+                type == Int::class.javaPrimitiveType -> {
+                    args[i] = when (intSeen245) { 0 -> 20; 1 -> displayId; else -> 0 }; intSeen245++ }
+                type == Boolean::class.javaPrimitiveType -> args[i] = false
+            }
+        }
+        val tasks = getTasks.invoke(atm, *args) as? List<*> ?: return "caption245 tasks=null"
+        val setMode = findMethod245(atm, "setTaskWindowingMode", 3)?.also { it.isAccessible = true }
+        val sb = StringBuilder("caption245 display=$displayId")
+        var seen245 = 0
+        for (task in tasks) {
+            if (task == null) continue
+            fun field245(name: String): Any? = try {
+                task.javaClass.getField(name).get(task) } catch (_: Exception) { null }
+            val taskDisplay = (field245("displayId") as? Int) ?: continue
+            if (taskDisplay != displayId) continue
+            val taskId = (field245("taskId") as? Int) ?: continue
+            val top = field245("topActivity")?.toString() ?: "?"
+            val pkg245 = top.substringBefore("/")
+            if (pkg245.contains("launcher", true) || pkg245 == "com.android.systemui") continue
+            val config = field245("configuration")
+            val wc = try { config?.javaClass?.getField("windowConfiguration")?.get(config) }
+                catch (_: Exception) { null }
+            val mode = try { wc?.javaClass?.getMethod("getWindowingMode")?.invoke(wc) as? Int }
+                catch (_: Exception) { null }
+            val bounds = try { wc?.javaClass?.getMethod("getBounds")?.invoke(wc)?.toString() }
+                catch (_: Exception) { null }
+            seen245++
+            sb.append(" task=$taskId pkg=$pkg245 mode=$mode bounds=$bounds")
+            if (mode != 5 && setMode != null) {
+                val ok245 = try { setMode.invoke(atm, taskId, 5, false); "forced5" }
+                    catch (e: Exception) {
+                        val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+                        "force-FAILED-${c.javaClass.simpleName}" }
+                sb.append(" $ok245")
+            }
+        }
+        return if (seen245 == 0) "" else sb.toString()
+    }
+
     private fun reassertDexDecors241(reason: String, force: Boolean = false): String {
         if (!miniDex237) return "dexDecors241=standard-skip"
         val id = miniDisplay?.display?.displayId ?: return "dexDecors241=no-display"
@@ -1461,7 +1711,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         synchronized(miniLock238) { releaseMiniAppDisplay238() }
     }
     private fun releaseMiniAppDisplay238() {
-        keepAwake = false; keepGen++
+        keepAwake = false; keepGen++; captionGen245++ // 245 stop caption watchdog
         screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver230 = null // 230
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
@@ -1532,14 +1782,28 @@ internal fun screenOffPreflight224(interactive: Boolean, virtualState: Int, msSi
 // 233 pure flag sets (unit/emulator asserted). Standard (default):
 // private never-blank + decors for Gboard, no desktop switch.
 // DeX (Samsung opt-in): public desktop, no steal-focus-disabled.
+/** 245 DeX taskbar Home nav zone: second nav button from left
+ *  (Recents, Home, Back), bottom taskbar strip. Density-scaled;
+ *  Preview Small 180dpi and car Zoomed both land inside. */
+internal fun dexHomeZone245(x: Float, y: Float, w: Int, h: Int, dpi: Int): Boolean {
+    if (w <= 0 || h <= 0) return false
+    val dp = (if (dpi > 0) dpi else 240) / 160f
+    return x >= 52f * dp && x <= 104f * dp && y >= h - 64f * dp
+}
+
 internal fun miniDisplayFlags233(sdkInt: Int, dex233: Boolean = false): Int {
     var f = android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
         64 /* SUPPORTS_TOUCH */ or 128 /* ROTATES_WITH_CONTENT */
     f = if (dex233) {
         f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
             (if (sdkInt >= 37) 131072 /* ALLOWS_CONTENT_MODE_SWITCH: desktop/DeX */
-            else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) or
-            512 /* 243 SHOULD_SHOW_SYSTEM_DECORATIONS always: OneUI taskbar hidden locked without it (__32 decors=no-api) */
+            else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                512 /* SHOULD_SHOW_SYSTEM_DECORATIONS pre-37 only */)
+        // 245 restore proven 241 caption: 243 added 512 alongside
+        // 131072 on API37 and caption/move/min/max disappeared
+        // (241 car photo caption bar present, 243/244 absent).
+        // Content-mode-switch is ignored with decors flag; decors
+        // are asserted at runtime via decors245 route instead.
     } else {
         // 244 Standard completely separated from DeX: NO decors flag.
         // 230 added 512 for Gboard; One UI spawns status/taskbar at
@@ -1553,6 +1817,16 @@ internal fun miniDisplayFlags233(sdkInt: Int, dex233: Boolean = false): Int {
     }
     if (sdkInt >= 33) f = f or 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
         4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */
-    if (sdkInt >= 34) f = f or 16384 /* OWN_FOCUS */ or 32768 /* DEVICE_DISPLAY_GROUP */
+    if (sdkInt >= 34) {
+        f = f or 16384 /* OWN_FOCUS */
+        // 245 locked taskbar: DeX drops DEVICE_DISPLAY_GROUP.
+        // ALWAYS_UNLOCKED is only valid outside the default/device
+        // group; with both OWN+DEVICE set OneUI treated DeX as
+        // device-group/keyguard-gated (owner photos: locked =
+        // nav cluster only, unlocked = full taskbar). Standard
+        // keeps the proven 241 flag set unchanged. 241 caption
+        // flags (131072, no 512) are untouched above.
+        if (!dex233) f = f or 32768 /* DEVICE_DISPLAY_GROUP */
+    }
     return f
 }

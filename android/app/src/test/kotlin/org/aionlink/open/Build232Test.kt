@@ -5,7 +5,7 @@ import java.io.File
 class Build232Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun swipeLag232(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   assertTrue(svc.contains("mode232"))
   assertTrue(svc.contains("MotionEvent.ACTION_MOVE) 0 else 1"))

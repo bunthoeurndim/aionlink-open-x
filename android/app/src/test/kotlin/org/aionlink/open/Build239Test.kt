@@ -5,12 +5,12 @@ import java.io.File
 class Build239Test {
  private fun read(p:String)=File(p).readText()
  @Test fun shellHandshake239(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.244-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.245-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
   // handshake decision: fresh proceeds, stale own restarts, stale Shizuku logs+proceeds
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("244 pid=1 stage=none", true))
+    ShellHandshake239.decide("245 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide(null, true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,

@@ -5,9 +5,9 @@ import java.io.File
 class Build240Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexPrefsSystemContext240(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.244-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.245-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // __29: shell service context is system context (package android,
   // no data dir) -- SharedPreferences there throws on every create.
@@ -23,13 +23,13 @@ class Build240Test {
   assertTrue(svc.contains("\"system\" to \"dex_on_external_display\""))
   assertTrue(svc.contains("dexSettingsAllowed238"))
   // handshake: only 240 proceeds; 239 shell restarts
-  assertTrue(svc.contains("\"244 pid="))
+  assertTrue(svc.contains("\"245 pid="))
   val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
-  assertTrue(mini.contains("info.startsWith(\"244 \")"))
+  assertTrue(mini.contains("info.startsWith(\"245 \")"))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("239 pid=1 stage=throwable", true))
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("244 pid=1 stage=none", true))
+    ShellHandshake239.decide("245 pid=1 stage=none", true))
   // stage preserved on throw
   assertTrue(svc.contains("prev=\$createStage239"))
  }

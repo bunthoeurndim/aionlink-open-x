@@ -5,7 +5,7 @@ import java.io.File
 class Build231Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun fullMapAndMapsAi231(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
   val car=read("src/main/kotlin/org/aionlink/open/CarModeDisplay.kt")
   assertTrue(car.contains("aaMapContains231"))
   assertTrue(car.contains("onToolbar || onAaPill231"))

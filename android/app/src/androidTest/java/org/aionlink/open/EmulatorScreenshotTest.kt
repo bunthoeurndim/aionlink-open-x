@@ -136,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (244)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (245)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -166,7 +166,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
             override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
-            override fun serviceInfo239() = "244 fake"
+            override fun serviceInfo239() = "245 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         BankMode.setBankIntent(ctx, false)
@@ -256,7 +256,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
             override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
-            override fun serviceInfo239() = "244 fake"
+            override fun serviceInfo239() = "245 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
@@ -808,7 +808,7 @@ class EmulatorScreenshotTest {
         // 233 DeX flags: public + desktop content-switch, no steal-focus
         val f233 = miniDisplayFlags233(37, dex233 = true)
         assertTrue(f233 and 1 != 0); assertTrue(f233 and 131072 != 0)
-        assertTrue(f233 and 65536 == 0); assertTrue(f233 and 512 != 0) // 243 decors alongside content-switch, taskbar
+        assertTrue(f233 and 65536 == 0); assertTrue(f233 and 512 == 0) // 245 restore 241 caption
         val f233old = miniDisplayFlags233(34, dex233 = true)
         val fStd = miniDisplayFlags233(37)
         assertTrue(fStd and 1 == 0); assertTrue(fStd and 131072 == 0); assertTrue(fStd and 512 == 0) // 244 Standard no decors
@@ -875,7 +875,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "ok"
             override fun prepareKeyboard226(id: Int) = "ok"
-            override fun serviceInfo239() = "244 fake"
+            override fun serviceInfo239() = "245 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
@@ -901,13 +901,13 @@ class EmulatorScreenshotTest {
     @Test fun shellHandshake239() {
         val ctx = instr.targetContext
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("244 pid=1 stage=none", true))
+            ShellHandshake239.decide("245 pid=1 stage=none", true))
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide(null, true))
         assertEquals(ShellHandshake239.Decision.PROCEED_STALE_LOG,
             ShellHandshake239.decide("", false))
         val info239 = ShizukuAudioService(ctx).serviceInfo239()
-        assertTrue("serviceInfo239=$info239", info239.startsWith("244 pid="))
+        assertTrue("serviceInfo239=$info239", info239.startsWith("245 pid="))
         // Placeholder wraps: long error drawn into a bitmap must
         // paint text pixels on more than one line band.
         val view239 = MiniAppSurfaceView(ctx, keepAlive = false)
@@ -943,9 +943,9 @@ class EmulatorScreenshotTest {
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide("239 pid=1 stage=throwable", true))
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("244 pid=1 stage=none", true))
+            ShellHandshake239.decide("245 pid=1 stage=none", true))
         val info240 = ShizukuAudioService(androidCtx).serviceInfo239()
-        assertTrue("serviceInfo240=$info240", info240.startsWith("244 pid="))
+        assertTrue("serviceInfo240=$info240", info240.startsWith("245 pid="))
     }
 
     // 241 (__30): car pure DeX dozed at panel off
@@ -957,12 +957,12 @@ class EmulatorScreenshotTest {
     @Test fun dexScreenOff241() {
         val ctx = instr.targetContext
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("244 pid=1 stage=none", true))
+            ShellHandshake239.decide("245 pid=1 stage=none", true))
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide("240 pid=1 stage=none", true))
         val info241 = ShizukuAudioService(ctx.createPackageContext("android", 0))
             .serviceInfo239()
-        assertTrue("serviceInfo241=$info241", info241.startsWith("244 pid="))
+        assertTrue("serviceInfo241=$info241", info241.startsWith("245 pid="))
         assertEquals(-1_650_000L, ShizukuAudio.AUDIO_PTS_OFFSET_US)
         ShizukuAudioService(ctx.createPackageContext("android", 0))
             .releaseMiniAppDisplay() // must not throw
@@ -975,7 +975,7 @@ class EmulatorScreenshotTest {
     @Test fun wheelDispatch242() {
         val ctx = instr.targetContext
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("244 pid=1 stage=none", true))
+            ShellHandshake239.decide("245 pid=1 stage=none", true))
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide("241 pid=1 stage=none", true))
         val mgr = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
@@ -1022,12 +1022,15 @@ class EmulatorScreenshotTest {
     // prove OneUI taskbar/panel; assert flags + handshake only.
     @Test fun dexTaskbar243() {
         val dex = miniDisplayFlags233(37, true)
-        assertTrue(dex and 131072 != 0); assertTrue(dex and 512 != 0)
+        assertTrue(dex and 131072 != 0); assertTrue(dex and 512 == 0) // 245 restore 241
+        assertTrue(dex and 32768 == 0) // 245 locked taskbar: no device group
+        assertTrue(dexHomeZone245(85f, 930f, 1920, 960, 180))
+        assertFalse(dexHomeZone245(40f, 930f, 1920, 960, 180))
         // 244 Standard separated: no decors flag (no taskbar)
         val std244 = miniDisplayFlags233(37, false)
         assertTrue(std244 and 512 == 0); assertTrue(std244 and 131072 == 0)
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("244 pid=1 stage=none", true))
+            ShellHandshake239.decide("245 pid=1 stage=none", true))
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide("242 pid=1 stage=none", true))
         // split243: mouse button constants exist for drag/snap seq
@@ -1038,5 +1041,12 @@ class EmulatorScreenshotTest {
         // not compile) -- read it reflectively like production does.
         assertEquals(5, Class.forName("android.app.WindowConfiguration")
             .getField("WINDOWING_MODE_FREEFORM").getInt(null))
+        // 245 caption watchdog: ATM task APIs exist on emulator
+        // (OneUI caption itself cannot be proven here).
+        val atm245 = Class.forName("android.app.ActivityTaskManager")
+            .getMethod("getService").invoke(null)
+        assertTrue(atm245.javaClass.methods.any { it.name == "getTasks" })
+        assertTrue(atm245.javaClass.methods.any {
+            it.name == "setTaskWindowingMode" && it.parameterTypes.size == 3 })
     }
 }

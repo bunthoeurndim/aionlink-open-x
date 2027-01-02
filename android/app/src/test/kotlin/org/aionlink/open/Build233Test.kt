@@ -5,16 +5,16 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
   assertTrue(f37 and 1 != 0); assertTrue(f37 and 131072 != 0)
-  assertTrue(f37 and 65536 == 0); assertTrue(f37 and 512 != 0) // 243 decors alongside content-switch, taskbar
+  assertTrue(f37 and 65536 == 0); assertTrue(f37 and 512 == 0) // 245 restore 241 caption: no decors flag with content-switch
   assertTrue(f37 and 1024 != 0); assertTrue(f37 and 2048 != 0)
   assertTrue(f37 and 4096 != 0); assertTrue(f37 and 16384 != 0)
-  assertTrue(f37 and 32768 != 0)
+  assertTrue(f37 and 32768 == 0) // 245 DeX locked taskbar
   val f34=miniDisplayFlags233(34,true)
   assertTrue(f34 and 512 != 0); assertTrue(f34 and 131072 == 0)
   // Standard default: private never-blank, decors, no desktop switch

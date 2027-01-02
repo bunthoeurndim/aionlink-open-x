@@ -5,7 +5,7 @@ import java.io.File
 class Build230Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun screenOff230(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // 233 superseded private: public desktop/DeX display (see Build233Test)
   assertTrue(s.contains("VIRTUAL_DISPLAY_FLAG_PUBLIC"))
@@ -14,7 +14,7 @@ class Build230Test {
   assertTrue(s.contains("userActivity243"))
   assertFalse(s.contains("KEYCODE_WAKEUP,"))
   // keyboard: system decorations flag + refocus + IMMS proof
-  assertTrue(s.contains("512 /* 243 SHOULD_SHOW_SYSTEM_DECORATIONS")) // pre-37 fallback
+  assertTrue(s.contains("512 /* SHOULD_SHOW_SYSTEM_DECORATIONS pre-37 only */")) // 245 restore 241
   assertTrue(s.contains("miniDisplayFlags233"))
   assertTrue(s.contains("decors="))
   assertTrue(s.contains("refocus="))

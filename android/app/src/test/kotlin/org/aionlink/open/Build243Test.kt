@@ -5,9 +5,9 @@ import java.io.File
 class Build243Test {
  private fun read(p:String)=File(p).readText()
  @Test fun dexTaskbarPanel243(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.244-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.245-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // __32: decors=no-api, panel-woke latch, physicalInteractive=true locked
   assertTrue(svc.contains("decors243=iwm-set"))
@@ -19,11 +19,11 @@ class Build243Test {
   assertTrue(svc.contains("screen=off virtualState=2 userActivity243=none"))
   // DeX flags: content-switch + decors both
   val dex=miniDisplayFlags233(37,true)
-  assertTrue(dex and 131072 != 0); assertTrue(dex and 512 != 0)
+  assertTrue(dex and 131072 != 0); assertTrue(dex and 512 == 0) // 245 restore 241
   val std=miniDisplayFlags233(37,false)
   assertTrue(std and 131072 == 0)
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("244 pid=1 stage=none", true))
+    ShellHandshake239.decide("245 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("242 pid=1 stage=none", true))
   // split/side-by-side: full MOVE path + mouse button sequence
