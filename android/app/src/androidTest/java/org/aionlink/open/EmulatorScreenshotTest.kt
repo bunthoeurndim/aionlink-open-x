@@ -136,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (237)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (238)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -820,6 +820,10 @@ class EmulatorScreenshotTest {
         assertFalse(SamsungDex233.isSamsung("Google", "google"))
         assertTrue(SamsungDex233.isSamsung("samsung", "samsung"))
         assertFalse(SamsungDex233.enabled(instr.targetContext))
+        // 238: emulator is non-Samsung -- DeX settings/cleanup gate closed
+        assertFalse(SamsungDex233.dexSettingsAllowed238())
+        assertFalse(SamsungDex233.dexSettingsAllowed238("Google", "google"))
+        assertTrue(SamsungDex233.dexSettingsAllowed238("samsung", "samsung"))
         // 234 pure DeX decision: car Dashboard only, never external/Lite/Mirror
         assertTrue(SamsungDex233.pureDex234(true, false))
         assertFalse(SamsungDex233.pureDex234(true, true))
@@ -842,6 +846,50 @@ class EmulatorScreenshotTest {
             }
             Thread.sleep(1200); shotFast("samsung-dex-toggle233")
             assertTrue(device.findObject(androidx.test.uiautomator.By.textContains("Samsung DeX")) != null)
+        }
+    }
+
+    // 238: owner __27 DeX Preview stuck on Opening + Standard -13
+    // empty reason. Emulator proves bounded execShell timeout and
+    // empty-reply host error with real label (not hardcoded Maps).
+    @Test fun dexCreateHangGuard238() {
+        val ctx = instr.targetContext
+        val svc238 = ShizukuAudioService(ctx)
+        val t0 = System.currentTimeMillis()
+        val out238 = svc238.execShell("sleep 10")
+        val elapsed238 = System.currentTimeMillis() - t0
+        assertTrue("exec timeout out=$out238 elapsed=$elapsed238",
+            out238.contains("execShell238 timeout") && elapsed238 < 7_000)
+        assertTrue(svc238.execShell("echo hi238").contains("hi238"))
+        val fake = object : IShizukuAudioService.Stub() {
+            override fun start(uids: IntArray?, w: android.os.ParcelFileDescriptor?) = 0
+            override fun stop() {}
+            override fun lastError() = ""
+            override fun createMiniAppDisplay(s: android.view.Surface?, w: Int, h: Int, d: Int, p: String?, k: Boolean, dex: Boolean) = ""
+            override fun releaseMiniAppDisplay() {}
+            override fun injectTouch(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) {}
+            override fun prepareBankMode(p: String?) = "ok"
+            override fun injectTouchResult(id: Int, a: Int, ids: IntArray?, xs: FloatArray?, ys: FloatArray?, t: Long) = "ok"
+            override fun execShell(cmd: String?) = "exec:$cmd"
+            override fun injectKey(id: Int, key: Int) = "ok"
+            override fun prepareKeyboard226(id: Int) = "ok"
+        }
+        val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
+        ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
+        try {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var err238: String? = null
+            val st238 = android.graphics.SurfaceTexture(0)
+            val host238 = MiniAppHost(ctx, android.view.Surface(st238),
+                "com.example.foo238", 600, 600, keepAlive = false) { _, e -> err238 = e; latch.countDown() }
+            host238.start()
+            assertTrue("host238 empty reply latch", latch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("host238 err=$err238", err238?.contains("code -14") == true &&
+                err238?.contains("Maps") != true)
+            host238.close(); st238.release()
+            assertTrue(MiniAppLog.snapshot().contains("host238 create end"))
+        } finally {
+            ShellService.service = prevService; ShellService.currentBinder = prevBinder
         }
     }
 

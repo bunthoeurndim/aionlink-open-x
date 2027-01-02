@@ -48,8 +48,12 @@ import android.view.Surface
 class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.Stub() {
 
     @Volatile private var running = false
-    private var miniDisplay: VirtualDisplay? = null
-    private var miniPkg: String? = null
+    @Volatile private var miniDisplay: VirtualDisplay? = null
+    @Volatile private var miniPkg: String? = null
+    // 238: create/release/reuse mutate miniDisplay+dexSaved233 from
+    // binder threads; owner log __27 left DeX Preview while create
+    // had not returned, then Standard creates raced it. Serialize.
+    private val miniLock238 = Any()
     private var miniW = -1
     private var miniH = -1
     private var miniFlags230 = 0 // 233 recreate if flag set changed (desktop/DeX)
@@ -75,10 +79,35 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** Diagnostics of the latest start(), reused by the writer thread. */
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
-    override fun execShell(cmd: String?): String = try {
-        val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd ?: ""))
-        val out = proc.inputStream.bufferedReader().readText(); val err = proc.errorStream.bufferedReader().readText()
-        proc.waitFor(); "exit=${proc.exitValue()} out=$out err=$err"
+    // 238: bounded exec. Before: stdout read to EOF, then stderr,
+    // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
+    // a full stderr pipe) blocked the binder thread forever, which
+    // is the owner __27 "Opening Samsung DeX..." stuck screen: the
+    // create call simply never returned. Merged stream (no pipe
+    // deadlock), reader thread with 64KB cap, 4s timeout + kill.
+    // Output format unchanged for existing parsers.
+    override fun execShell(cmd: String?): String = execShell238(cmd, 4_000L)
+    private fun execShell238(cmd: String?, timeoutMs: Long): String = try {
+        val proc = ProcessBuilder("sh", "-c", cmd ?: "")
+            .redirectErrorStream(true).start()
+        val buf = StringBuilder()
+        val reader = Thread {
+            try {
+                val r = proc.inputStream.bufferedReader()
+                val chunk = CharArray(4096)
+                while (true) {
+                    val n = r.read(chunk); if (n < 0) break
+                    synchronized(buf) { if (buf.length < 65_536) buf.append(chunk, 0, minOf(n, 65_536 - buf.length)) }
+                }
+            } catch (_: Exception) { }
+        }.apply { isDaemon = true; name = "execShell238-reader"; start() }
+        if (!proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            proc.destroyForcibly(); reader.join(500)
+            "exit=timeout out=${synchronized(buf) { buf.toString() }} err=execShell238 timeout after ${timeoutMs}ms cmd=${(cmd ?: "").take(80)}"
+        } else {
+            reader.join(500)
+            "exit=${proc.exitValue()} out=${synchronized(buf) { buf.toString() }} err="
+        }
     } catch (e: Exception) { "FAILED ${e.javaClass.simpleName}: ${e.message}" }
     /** 226: inject BACK (or any key) on the mini display, same
      *  hidden injectInputEvent path as touch. DOWN+UP, displayId set
@@ -123,7 +152,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      *  readback in diagnostics is the proof. Gboard preferred (owner):
      *  if installed, enable+set it as default IME via `ime` (global,
      *  logged with previous default; never a silent settings put). */
-    override fun prepareKeyboard226(displayId: Int): String {
+    override fun prepareKeyboard226(displayId: Int): String =
+        prepareKeyboard238(displayId, diagnostic = true)
+    // 238: create path uses diagnostic=false -- dumpsys input_method
+    // on every mini/DeX open was heavy shell work before first frame
+    // (__27 create never returned); toolbar Keyboard keeps full dump.
+    private fun prepareKeyboard238(displayId: Int, diagnostic: Boolean): String {
         val ctx = context ?: return "no-context"
         val sb = StringBuilder("keyboard226 display=$displayId")
         try {
@@ -163,7 +197,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         if (pkg230 != null && pkg230 != SamsungDex233.DEX_HOME_PKG && displayId == miniDisplay?.display?.displayId) {
             sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
         }
-        try {
+        if (diagnostic) try {
             val dump = execShell("dumpsys input_method | grep -E 'mShowRequested|mInputShown|mCurTokenDisplayId|mCurFocusedWindow' | head -6")
                 .substringAfter("out=").replace("\n", " ").trim()
             sb.append(" imms=").append(dump.take(220))
@@ -209,6 +243,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      *  never a silent permanent settings change. Preview
      *  (keepAlive=false) gets per-display decors/freeform only. */
     private fun enableDex233(displayId: Int, applySettings: Boolean): String {
+        // 238 defense-in-depth: callers already gate on enabled(),
+        // but the shell service itself never writes DeX/desktop
+        // settings or windowing on non-Samsung.
+        if (!SamsungDex233.dexSettingsAllowed238())
+            return "dex238 skipped non-samsung display=$displayId"
         val sb = StringBuilder("dex233 display=$displayId")
         if (applySettings) {
             val settings233 = listOf(
@@ -243,6 +282,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     private fun restoreDex233() {
+        // 238: cleanup is Samsung-only. On non-Samsung nothing was
+        // ever enabled by us, and deleting keys would clobber a
+        // user's own desktop-mode setting. Also covers release path.
+        if (!SamsungDex233.dexSettingsAllowed238()) return
         // 237: merge persisted saves (shell may have restarted since
         // enable). If nothing was ever saved, our own DeX keys are
         // still forced off -- 236 Standard mini-app showed the DeX
@@ -285,6 +328,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** 237: Standard = pre-DeX: fullscreen windowing (mode 1),
      *  DeX globals restored/forced off. */
     private fun standard237(displayId: Int): String {
+        // 238: non-Samsung Standard = pre-DeX exactly: no restore,
+        // no settings delete, no windowing-mode write.
+        if (!SamsungDex233.dexSettingsAllowed238())
+            return "presentation238=standard non-samsung dex-cleanup-skipped"
         restoreDex233()
         val wm = execShell("wm set-display-windowing-mode -d $displayId 1")
         return "presentation237=standard windowing1=" +
@@ -638,20 +685,27 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private fun miniDisplayFlags230(dex233: Boolean): Int =
         miniDisplayFlags233(android.os.Build.VERSION.SDK_INT, dex233)
 
-    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String {
+    override fun createMiniAppDisplay(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String =
+        synchronized(miniLock238) {
+            createMiniAppDisplay238(surface, width, height, dpi, pkg, keepAlive, dexPresentation233)
+        }
+    private fun createMiniAppDisplay238(surface: Surface?, width: Int, height: Int, dpi: Int, pkg: String?, keepAlive: Boolean, dexPresentation233: Boolean): String {
+        // 238: even if a caller passes dex=true, non-Samsung gets
+        // Standard flags/touch/decors -- never DeX.
+        val dex238 = dexPresentation233 && SamsungDex233.dexSettingsAllowed238()
         val ctx = context ?: return "-1|no context"
         if (surface == null || pkg.isNullOrBlank()) return "-13|bad input"
         // Build 145: same app at same size reuses its display
         // (diagnostics showed ids 155-179 churn from recreating).
         // Move it to the new surface and bring the app forward.
         val existing = miniDisplay
-        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230(dexPresentation233) && miniDpi235 == dpi) { // 235 dpi in reuse identity
+        if (existing != null && miniPkg == pkg && miniW == width && miniH == height && miniFlags230 == miniDisplayFlags230(dex238) && miniDpi235 == dpi) { // 235 dpi in reuse identity
             try {
                 existing.setSurface(surface)
                 if (keepAlive) startKeepAwake(existing.display.displayId)
                 val id = existing.display.displayId
-                miniDex237 = dexPresentation233
-                val dex233 = (if (dexPresentation233) enableDex233(id, true) else standard237(id)) + " " + forceDensity237(id, dpi)
+                miniDex237 = dex238
+                val dex233 = (if (dex238) enableDex233(id, true) else standard237(id)) + " " + forceDensity237(id, dpi)
                 // 234: pure DeX reuse = surface+settings only, NO
                 // relaunch (relaunch covered Recents/multitask).
                 if (pkg == SamsungDex233.DEX_HOME_PKG)
@@ -663,7 +717,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         releaseMiniAppDisplay()
         // 233: public desktop/DeX display (see flags above).
-        val flags = miniDisplayFlags230(dexPresentation233)
+        val flags = miniDisplayFlags230(dex238)
         val display = try {
             // Build 84: create as shell too — Android 17 refuses when
             // the context package (the app) does not match the owner
@@ -678,14 +732,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         miniDisplay = display; miniPkg = pkg; miniW = width; miniH = height; miniFlags230 = flags; miniDpi235 = dpi
         val displayId = display.display.displayId
         // 226: keyboard local to this trusted display from the start.
-        miniDex237 = dexPresentation233 // 237 before keyboard/decors decision
-        val kb226 = prepareKeyboard226(displayId)
+        miniDex237 = dex238 // 237 before keyboard/decors decision
+        val kb226 = prepareKeyboard238(displayId, diagnostic = false)
         // Build 108: keep-alive only for car-connected mini-apps.
         // Disconnect closes the car display -> host -> releaseMiniAppDisplay,
         // which releases the wake lock; previews never acquire it.
         if (keepAlive) startKeepAwake(displayId)
-        miniDex237 = dexPresentation233
-        val dex233 = (if (dexPresentation233) enableDex233(displayId, true) else standard237(displayId)) + " " + forceDensity237(displayId, dpi)
+        miniDex237 = dex238
+        val dex233 = (if (dex238) enableDex233(displayId, true) else standard237(displayId)) + " " + forceDensity237(displayId, dpi)
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             val home234 = launchDexHome234(ctx, displayId)
             return "$displayId|path=$home234+pure-dex234 displaySize235 dpi=$dpi $kb226 $dex233"
@@ -1150,6 +1204,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     override fun releaseMiniAppDisplay() {
+        // 238: same lock as create (reentrant for create-internal
+        // calls); a release while create is blocked now queues
+        // behind bounded exec instead of corrupting display state.
+        synchronized(miniLock238) { releaseMiniAppDisplay238() }
+    }
+    private fun releaseMiniAppDisplay238() {
         keepAwake = false; keepGen++
         screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver230 = null // 230

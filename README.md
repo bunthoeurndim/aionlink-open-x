@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="GPL v3 or later license" src="https://img.shields.io/badge/licencia-GPL--3.0--or--later-22c55e?style=flat-square" /></a>
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.1.20-7f52ff?style=flat-square&amp;logo=kotlin&amp;logoColor=white" />
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" />
-  <img alt="Version 0.42.0.237 research" src="https://img.shields.io/badge/version-0.42.0.237--research-1f5fd1?style=flat-square" />
+  <img alt="Version 0.42.0.238 research" src="https://img.shields.io/badge/version-0.42.0.238--research-1f5fd1?style=flat-square" />
   <a href="docs/PROGRESS.md"><img alt="Experimental status" src="https://img.shields.io/badge/estado-experimental-f59e0b?style=flat-square" /></a>
 </p>
 
@@ -46,7 +46,9 @@ side of that protocol and brings four presentations to the car:
 - **Samsung DeX presentation (beta, Samsung only, Build 234)**: an opt-in
   toggle replaces the Dashboard with a separate, pure, full-screen DeX
   desktop — no AionLink rail. Toggle off keeps Standard Dashboard exactly
-  as before. DeX is new: Build 233 proved DeX can appear, but embedded in
+  as before. On non-Samsung devices DeX is fully disabled (toggle/size
+  hidden) and, since Build 238, DeX/desktop settings cleanup is also
+  skipped, so a user's own desktop-mode setting is never touched. Build 238 also bounds shell-service commands (4s timeout), serializes mini/DeX display create/release, waits for the own shell instead of hanging on "Opening...", and reports create timeouts/empty replies with distinct codes (-14/-15/-16) and the real app name. DeX is new: Build 233 proved DeX can appear, but embedded in
   the mini-app area it went off-screen and Recents got stuck, so 234 moves
   it to its own full-frame display. Car proof is still pending (see
   [Status](#status)).

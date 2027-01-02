@@ -56,6 +56,12 @@ object SamsungDex233 {
     fun isSamsung(manufacturer: String? = Build.MANUFACTURER,
                   brand: String? = Build.BRAND): Boolean =
         manufacturer.equals("samsung", true) || brand.equals("samsung", true)
+    /** 238: DeX/desktop settings writes+cleanup are Samsung-only.
+     *  Non-Samsung Standard must never touch them (237 restore
+     *  deleted force_desktop_mode_on_external_displays). */
+    fun dexSettingsAllowed238(manufacturer: String? = Build.MANUFACTURER,
+                              brand: String? = Build.BRAND): Boolean =
+        isSamsung(manufacturer, brand)
     fun enabled(context: Context): Boolean = isSamsung() &&
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -126,7 +132,25 @@ class MiniAppHost(
 ) : AutoCloseable {
 
     @Volatile private var closed = false
+    // 238: result delivered exactly once (watchdog vs late binder
+    // reply); timedOut late success must release its display.
+    @Volatile private var resultDelivered238 = false
+    @Volatile private var timedOut238 = false
+    @Volatile private var createGen238 = 0 // 238 reshow = new generation
     init { PerfMonitor.miniAppPkg = pkg }
+    private fun label238(): String = when (pkg) {
+        SamsungDex233.DEX_HOME_PKG -> "Samsung DeX"
+        MiniApp.GOOGLE_MAPS -> "Maps"
+        else -> try {
+            context.packageManager.getApplicationLabel(
+                context.packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg.substringAfterLast('.') }
+    }
+    private fun deliver238(id: Int, error: String?, gen: Int = createGen238) {
+        synchronized(this) { if (gen != createGen238 || resultDelivered238) return; resultDelivered238 = true }
+        if (error != null && PerfMonitor.miniAppPkg == pkg) PerfMonitor.miniAppPkg = null
+        main.post { if (!closed) onResult(id, error) }
+    }
     private var service: IShizukuAudioService? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -135,33 +159,57 @@ class MiniAppHost(
             if (closed) return
             val svc = IShizukuAudioService.Stub.asInterface(binder)
             service = svc
+            val gen238 = ++createGen238
+            synchronized(this@MiniAppHost) { resultDelivered238 = false; timedOut238 = false }
             Thread {
+                val t0 = System.currentTimeMillis()
+                MiniAppLog.add("host238 create begin pkg=$pkg dex=$dex234 ${width}x$height")
                 val raw = try {
                     // 235: per-mode display size (DeX Small /
                     // Standard Normal defaults, saved override).
                     val size235 = DisplaySizePrefs235.forMode(context, dex234)
                     svc.createMiniAppDisplay(surface, width, height, size235.dpi, pkg, keepAlive, dex234)
                 } catch (error: Exception) { "-13|${error.javaClass.simpleName}: ${error.message}" }
-                if (closed) {
+                val elapsed = System.currentTimeMillis() - t0
+                // 238: always log raw reply+elapsed. __27 Standard
+                // failures showed code -13 with EMPTY reason and no
+                // raw in diagnostics, so the stage was unprovable.
+                MiniAppLog.add("host238 create end pkg=$pkg elapsedMs=$elapsed raw=${raw?.take(240)}")
+                if (closed || timedOut238 || gen238 != createGen238) {
                     // Build 108: closed while creating (e.g. car
                     // disconnected) — release display + keep-alive
                     // instead of leaking them until process death.
+                    // 238: same for watchdog-timed-out late success.
                     try { svc.releaseMiniAppDisplay() } catch (_: Exception) { }
                     return@Thread
                 }
-                val displayId = raw?.substringBefore('|')?.toIntOrNull() ?: -13
-                val reason = raw?.substringAfter('|', "")?.takeIf { it.isNotBlank() }
-                if (displayId >= 0 && reason != null) MiniAppLog.add("launch $pkg display=$displayId $reason")
-                main.post {
-                    if (displayId >= 0) onResult(displayId, null)
-                    else onResult(-1, "Maps could not open (code $displayId) ${reason ?: ""} — screenshot this for Muse")
+                if (raw.isNullOrBlank()) {
+                    deliver238(-1, "${label238()} could not open (code -14) empty reply from shell service — restart shell, then screenshot this for Muse", gen238)
+                    return@Thread
                 }
+                val displayId = raw.substringBefore('|').toIntOrNull() ?: -13
+                val reason = raw.substringAfter('|', "").takeIf { it.isNotBlank() }
+                if (displayId >= 0 && reason != null) MiniAppLog.add("launch $pkg display=$displayId $reason")
+                if (displayId >= 0) deliver238(displayId, null, gen238)
+                else deliver238(-1, "${label238()} could not open (code $displayId) ${reason ?: "no reason from shell"} — screenshot this for Muse", gen238)
             }.start()
+            // 238 watchdog: never sit on "Opening..." forever (__27
+            // DeX Preview stuck 22s+ with no error/timeout). 25s is
+            // above normal create, below owner patience; late reply
+            // is logged above and its display released.
+            Thread {
+                Thread.sleep(25_000)
+                if (!closed && gen238 == createGen238 && !resultDelivered238) {
+                    timedOut238 = true
+                    MiniAppLog.add("host238 create TIMEOUT pkg=$pkg after 25s (shell busy/blocked)")
+                    deliver238(-1, "${label238()} could not open (code -15) timed out — shell busy, try again; screenshot this for Muse", gen238)
+                }
+            }.apply { isDaemon = true; name = "mini-host-watchdog238"; start() }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            if (!closed) main.post { onResult(-1, "Shizuku stopped — mini-app closed") }
+            if (!closed) deliver238(-1, "Shell stopped — mini-app closed")
         }
     }
 
@@ -241,18 +289,51 @@ class MiniAppHost(
         // Own tag/process (build 106): closing sound can no longer
         // kill the mini-app display, and vice versa.
         val own = ShellService.service
-        if (own != null) connection.onServiceConnected(null, own.asBinder())
-        else Shizuku.bindUserService(
-            ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
-            connection)
+        if (own != null) { connection.onServiceConnected(null, own.asBinder()); return }
+        if (Shizuku.pingBinder()) {
+            Shizuku.bindUserService(
+                ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),
+                connection)
+            return
+        }
+        // 238: __27 first DeX Preview opened while own shell was
+        // still starting; old code fell through to Shizuku bind,
+        // which silently never connects when Shizuku is not
+        // running, and nothing retried when own shell arrived 2s
+        // later -- stuck on "Opening Samsung DeX...". Wait for the
+        // own shell (Preview ensureReady is starting it), then
+        // fail visibly instead of hanging.
+        MiniAppLog.add("host238 waiting own shell pkg=$pkg")
+        Thread {
+            val deadline = System.currentTimeMillis() + 20_000
+            while (!closed && System.currentTimeMillis() < deadline) {
+                val svc = ShellService.service
+                if (svc != null) {
+                    MiniAppLog.add("host238 own shell arrived pkg=$pkg")
+                    connection.onServiceConnected(null, svc.asBinder())
+                    return@Thread
+                }
+                Thread.sleep(250)
+            }
+            if (!closed) {
+                MiniAppLog.add("host238 own shell timeout pkg=$pkg")
+                deliver238(-1, "${label238()} could not open (code -16) shell not ready — start shell on Wi-Fi, then try again")
+            }
+        }.apply { isDaemon = true; name = "mini-host-wait-shell238"; start() }
     }
 
     override fun close() {
         if (closed) return
         closed = true
         touchQueue.removeCallbacksAndMessages(null); touchThread.quitSafely() // 213
-        try { service?.releaseMiniAppDisplay() } catch (_: Exception) { }
-        service = null
+        if (PerfMonitor.miniAppPkg == pkg) PerfMonitor.miniAppPkg = null // 238 no stale perf pkg
+        // 238: release is a binder call that can queue behind a
+        // blocked create; never run it on the caller (main) thread
+        // (__27 surfaceDestroyed -> close on UI thread).
+        val svc = service; service = null
+        if (svc != null) Thread {
+            try { svc.releaseMiniAppDisplay() } catch (_: Exception) { }
+        }.apply { isDaemon = true; name = "mini-host-release238"; start() }
         try {
             Shizuku.unbindUserService(
                 ShizukuAudio.userServiceArgs(context, ShizukuAudio.TAG_MINIAPP, "miniapp"),

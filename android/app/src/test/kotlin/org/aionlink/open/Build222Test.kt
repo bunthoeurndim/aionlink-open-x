@@ -10,8 +10,8 @@ import java.io.File
 class Build222Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version222(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 237"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.237-research"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 238"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.238-research"))
   }
   @Test fun lightPixelSampleUsesWebViewOriginAndDpr(){
     val t=read("src/androidTest/java/org/aionlink/open/EmulatorScreenshotTest.kt")

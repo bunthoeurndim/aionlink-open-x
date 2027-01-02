@@ -420,7 +420,7 @@ class AppsPreviewActivity : ComponentActivity() {
                     miniAppStatus?.visibility = View.VISIBLE
                     val host = MiniAppHost(this@AppsPreviewActivity, holder.surface, pkg, keepAlive = false) { displayId, error ->
                         if (error != null || displayId < 0) {
-                            miniAppStatus?.text = error ?: "Maps could not open"
+                            miniAppStatus?.text = error ?: "App could not open"
                             miniAppStatus?.visibility = View.VISIBLE
                         } else {
                             miniAppDisplayId = displayId
@@ -436,6 +436,7 @@ class AppsPreviewActivity : ComponentActivity() {
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    MiniAppLog.add("preview238 pure-dex surface destroyed")
                     miniAppHost?.close(); miniAppHost = null
                     miniAppDisplayId = -1
                 }
@@ -586,6 +587,7 @@ class AppsPreviewActivity : ComponentActivity() {
             }
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
+                    MiniAppLog.add("preview238 pure-dex surface created")
                     miniAppStatus?.text = "Opening Samsung DeX…"
                     miniAppStatus?.visibility = View.VISIBLE
                     val host = MiniAppHost(this@AppsPreviewActivity, holder.surface,
@@ -604,6 +606,7 @@ class AppsPreviewActivity : ComponentActivity() {
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    MiniAppLog.add("preview238 pure-dex surface destroyed")
                     miniAppHost?.close(); miniAppHost = null
                     miniAppDisplayId = -1
                 }
