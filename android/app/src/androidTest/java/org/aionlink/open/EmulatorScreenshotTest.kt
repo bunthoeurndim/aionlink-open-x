@@ -136,7 +136,7 @@ class EmulatorScreenshotTest {
         assertTrue(ShellService.freshShellCommand("/tmp/x.apk", "org.aionlink.open").contains("echo plain:"))
         assertTrue(ShellService.starterShellCommand("/tmp/starter.so", "/tmp/x.apk", "org.aionlink.open").contains("starter-stream-closes"))
         val perf210 = PerfMonitor.snapshot(ctx201)
-        assertTrue(perf210, perf210.contains("Performance monitor (239)"))
+        assertTrue(perf210, perf210.contains("Performance monitor (240)"))
         assertTrue(perf210.contains("miniAppFps=") && perf210.contains("drainPer10Min="))
         assertTrue(ShellService.blocker(ctx201) != ShellService.Blocker.BINDER_TIMEOUT || !ShellService.isRunning())
         android.util.Log.i("AionLink210", perf210)
@@ -166,7 +166,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
             override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
-            override fun serviceInfo239() = "239 fake"
+            override fun serviceInfo239() = "240 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         BankMode.setBankIntent(ctx, false)
@@ -256,7 +256,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "injectKey226 ok"
             override fun prepareKeyboard226(id: Int) = "keyboard226 policyAfter=0"
-            override fun serviceInfo239() = "239 fake"
+            override fun serviceInfo239() = "240 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
@@ -875,7 +875,7 @@ class EmulatorScreenshotTest {
             override fun execShell(cmd: String?) = "exec:$cmd"
             override fun injectKey(id: Int, key: Int) = "ok"
             override fun prepareKeyboard226(id: Int) = "ok"
-            override fun serviceInfo239() = "239 fake"
+            override fun serviceInfo239() = "240 fake"
         }
         val prevService = ShellService.service; val prevBinder = ShellService.currentBinder
         ShellService.service = fake; ShellService.currentBinder = fake.asBinder()
@@ -901,13 +901,13 @@ class EmulatorScreenshotTest {
     @Test fun shellHandshake239() {
         val ctx = instr.targetContext
         assertEquals(ShellHandshake239.Decision.PROCEED,
-            ShellHandshake239.decide("239 pid=1 stage=none", true))
+            ShellHandshake239.decide("240 pid=1 stage=none", true))
         assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
             ShellHandshake239.decide(null, true))
         assertEquals(ShellHandshake239.Decision.PROCEED_STALE_LOG,
             ShellHandshake239.decide("", false))
         val info239 = ShizukuAudioService(ctx).serviceInfo239()
-        assertTrue("serviceInfo239=$info239", info239.startsWith("239 pid="))
+        assertTrue("serviceInfo239=$info239", info239.startsWith("240 pid="))
         // Placeholder wraps: long error drawn into a bitmap must
         // paint text pixels on more than one line band.
         val view239 = MiniAppSurfaceView(ctx, keepAlive = false)
@@ -928,6 +928,24 @@ class EmulatorScreenshotTest {
         assertTrue("wrapped lines=${layout239.lineCount}", layout239.lineCount >= 2)
         assertTrue(layout239.width <= 800 - 96)
         view239.draw(canvas239)
+    }
+
+    // 240: __29 root cause -- shell service context is the SYSTEM
+    // context (package "android", no data directory); 237-239
+    // restoreDex233 called getSharedPreferences on it inside
+    // releaseMiniAppDisplay, throwing on every create. Release on
+    // an android-package context must not throw, and a 239 shell
+    // (broken build) must be treated as stale/restart.
+    @Test fun dexRestoreSystemContext240() {
+        val ctx = instr.targetContext
+        val androidCtx = ctx.createPackageContext("android", 0)
+        ShizukuAudioService(androidCtx).releaseMiniAppDisplay() // must not throw
+        assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
+            ShellHandshake239.decide("239 pid=1 stage=throwable", true))
+        assertEquals(ShellHandshake239.Decision.PROCEED,
+            ShellHandshake239.decide("240 pid=1 stage=none", true))
+        val info240 = ShizukuAudioService(androidCtx).serviceInfo239()
+        assertTrue("serviceInfo240=$info240", info240.startsWith("240 pid="))
     }
 
     // 235: display size defaults (DeX Small, Standard Normal) +

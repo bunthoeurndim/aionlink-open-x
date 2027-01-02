@@ -12,7 +12,7 @@ class Build220Test {
     assertEquals(1, mini.split("setZOrderMediaOverlay(true)").size-1)
     assertTrue(mini.indexOf("setZOrderMediaOverlay(true)") < mini.indexOf("fun open("))
     assertTrue(mini.contains("fun raiseAboveDashboard()"))
-    assertTrue(read("build.gradle.kts").contains("versionCode = 239"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 240"))
   }
   @Test fun emulatorPreviewMiniTestPresent(){
     val t=read("src/androidTest/java/org/aionlink/open/EmulatorScreenshotTest.kt")

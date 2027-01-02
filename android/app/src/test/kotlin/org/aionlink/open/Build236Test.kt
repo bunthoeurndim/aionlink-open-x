@@ -5,7 +5,7 @@ import java.io.File
 class Build236Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun previewPureDex236(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 239"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 240"))
   assertTrue(SamsungDex233.previewPure236(true))
   assertFalse(SamsungDex233.previewPure236(false))
   val preview=read("src/main/kotlin/org/aionlink/open/AppsPreviewActivity.kt")

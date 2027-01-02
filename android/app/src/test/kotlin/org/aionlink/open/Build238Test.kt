@@ -5,8 +5,8 @@ import java.io.File
 class Build238Test {
  private fun read(p:String)=File(p).readText()
  @Test fun nonSamsungDexGuard238(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 239"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 239"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 240"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 240"))
   assertFalse(SamsungDex233.dexSettingsAllowed238("Google","google"))
   assertFalse(SamsungDex233.dexSettingsAllowed238(null,null))
   assertTrue(SamsungDex233.dexSettingsAllowed238("samsung","samsung"))

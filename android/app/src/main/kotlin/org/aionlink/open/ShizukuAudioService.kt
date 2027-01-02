@@ -67,7 +67,38 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // 237: saved DeX settings persist across shell restarts (236 log:
     // in-memory map lost -> dex_on_external_display stayed 1 ->
     // DeX taskbar inside Standard mini-app, owner screenshot).
-    private fun dexPrefs237() = context?.getSharedPreferences("aionlink_dex_saved237", Context.MODE_PRIVATE)
+    // 240 ROOT-CAUSE FIX (__29): 237 persisted via
+    // SharedPreferences API, but this service's context is
+    // the SYSTEM context (package "android", no data directory) --
+    // that API throws RuntimeException "No data
+    // directory found for package android". restoreDex233() runs
+    // inside releaseMiniAppDisplay(), which every fresh create
+    // calls first, so EVERY mini/DeX create threw in 1-4ms before
+    // any display existed (237/238: exception escaped the binder
+    // call = empty reply -14; 239 catch named it -17). Working
+    // 236 returned early on an empty in-memory map and never
+    // touched prefs. Persist to a shell-owned file instead
+    // (/data/local/tmp is shell-writable); every access is
+    // try/catch Throwable and can never fail a create/release.
+    private val dexSavedFile240 = java.io.File("/data/local/tmp/aionlink-dex-saved240.txt")
+    private fun dexSavedLoad240(): Map<String, String?> = try {
+        if (!dexSavedFile240.exists()) emptyMap() else
+            dexSavedFile240.readLines().mapNotNull { line ->
+                val tab = line.indexOf('\t'); if (tab <= 0) null
+                else line.substring(0, tab) to line.substring(tab + 1).takeIf { it.isNotEmpty() }
+            }.toMap()
+    } catch (t: Throwable) {
+        lastErr = "KEEP dex240 saved-load failed ${t.javaClass.simpleName}: ${t.message}"; emptyMap()
+    }
+    private fun dexSavedStore240() {
+        try {
+            if (dexSaved233.isEmpty()) dexSavedFile240.delete()
+            else dexSavedFile240.writeText(dexSaved233.entries.joinToString("\n") {
+                "${it.key}\t${it.value ?: ""}" })
+        } catch (t: Throwable) {
+            lastErr = "KEEP dex240 saved-store failed ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
     @Volatile private var lastMiniUserActivityAt = 0L // 226 pre-doze poke
@@ -83,7 +114,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "239 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "240 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -265,14 +296,14 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             for ((ns, key, value) in settings233) {
                 val id = "$ns/$key"
                 if (!dexSaved233.containsKey(id)) {
-                    val prefs237 = dexPrefs237()
-                    if (prefs237?.contains(id) == true) {
-                        dexSaved233[id] = prefs237.getString(id, null)?.takeIf { it.isNotEmpty() }
+                    val saved240 = dexSavedLoad240()
+                    if (saved240.containsKey(id)) {
+                        dexSaved233[id] = saved240[id]
                     } else {
                         val prev = execShell("settings get $ns $key")
                             .substringAfter("out=").substringBefore(" err=").trim()
                         dexSaved233[id] = prev.takeIf { it.isNotBlank() && it != "null" }
-                        prefs237?.edit()?.putString(id, dexSaved233[id] ?: "")?.apply()
+                        dexSavedStore240()
                     }
                 }
                 execShell("settings put $ns $key $value")
@@ -287,6 +318,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
     private fun restoreDex233() {
+        // 240: settings cleanup must NEVER throw into create/release
+        // (__29: it did, via SharedPreferences on the system
+        // context, and killed every mini/DeX open). Any failure is
+        // logged and the display path proceeds -- worst case the
+        // 237 forced-off below is skipped for one session.
+        try { restoreDex240() } catch (t: Throwable) {
+            lastErr = "KEEP dex240 restore failed ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+    private fun restoreDex240() {
         // 238: cleanup is Samsung-only. On non-Samsung nothing was
         // ever enabled by us, and deleting keys would clobber a
         // user's own desktop-mode setting. Also covers release path.
@@ -295,10 +336,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // enable). If nothing was ever saved, our own DeX keys are
         // still forced off -- 236 Standard mini-app showed the DeX
         // taskbar because dex_on_external_display stayed 1.
-        val prefs237 = dexPrefs237()
-        prefs237?.all?.forEach { (id, v) ->
-            if (!dexSaved233.containsKey(id))
-                dexSaved233[id] = (v as? String)?.takeIf { it.isNotEmpty() }
+        // 240: persistence is the shell-owned file above, never
+        // SharedPreferences on the system context.
+        for ((id, v) in dexSavedLoad240()) {
+            if (!dexSaved233.containsKey(id)) dexSaved233[id] = v
         }
         if (dexSaved233.isEmpty()) {
             execShell("settings delete system dex_on_external_display")
@@ -315,7 +356,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 execShell("settings delete $ns $key")
             else execShell("settings put $ns $key $prev")
         }
-        dexSaved233.clear(); prefs237?.edit()?.clear()?.apply()
+        dexSaved233.clear(); dexSavedStore240()
         lastErr = "KEEP dex237 settings restored"
     }
 
@@ -700,7 +741,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 createMiniAppDisplay238(surface, width, height, dpi, pkg, keepAlive, dexPresentation233)
                     .also { createStage239 = "done ${it.take(60)}" }
             } catch (t: Throwable) {
-                createStage239 = "throwable ${t.javaClass.simpleName}"
+                // 240: keep the stage reached before the throw --
+                // 239 overwrote it, hiding where create stopped.
+                createStage239 = "throwable ${t.javaClass.simpleName} prev=$createStage239"
                 "-17|${t.javaClass.simpleName}: ${t.message} stage=$createStage239"
             }
         }

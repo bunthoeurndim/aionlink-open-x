@@ -86,13 +86,13 @@ enum class DisplaySize235(val dpi: Int, val label: String) {
  *  binder worked -- the create transaction never dispatched to
  *  the 238 implementation (stale shell process from an older
  *  build is the strong hypothesis; shell survives app updates).
- *  PROCEED only on a 239 serviceInfo; own-shell stale -> restart
+ *  PROCEED only on a 240 serviceInfo (239 shell is the broken-prefs build, __29 -- it must restart too); own-shell stale -> restart
  *  it once; Shizuku-bound stale -> proceed+log (version bump in
  *  userServiceArgs is Shizuku's restart lever, not ours). */
 object ShellHandshake239 {
     enum class Decision { PROCEED, RESTART_OWN_SHELL, PROCEED_STALE_LOG }
     fun decide(info: String?, ownShell: Boolean): Decision = when {
-        info != null && info.startsWith("239 ") -> Decision.PROCEED
+        info != null && info.startsWith("240 ") -> Decision.PROCEED
         ownShell -> Decision.RESTART_OWN_SHELL
         else -> Decision.PROCEED_STALE_LOG
     }
@@ -185,20 +185,20 @@ class MiniAppHost(
                 // 239 handshake before create (see ShellHandshake239).
                 var svc239 = svc
                 val info239 = try { svc239.serviceInfo239() } catch (e: Exception) { "probe-error ${e.javaClass.simpleName}" }
-                MiniAppLog.add("host239 shell info=$info239 own=$ownShell239 pkg=$pkg")
+                MiniAppLog.add("host240 shell info=$info239 own=$ownShell239 pkg=$pkg")
                 when (ShellHandshake239.decide(info239, ownShell239)) {
                     ShellHandshake239.Decision.RESTART_OWN_SHELL -> {
-                        MiniAppLog.add("host239 stale own shell -- restarting it once pkg=$pkg")
+                        MiniAppLog.add("host240 stale own shell -- restarting it once pkg=$pkg")
                         try { ShellService.stop(context) } catch (_: Exception) { }
-                        try { ShellService.startOrResume(context) { MiniAppLog.add("host239 shell restart: $it") } }
-                        catch (e: Exception) { MiniAppLog.add("host239 shell restart FAILED ${e.javaClass.simpleName}: ${e.message}") }
+                        try { ShellService.startOrResume(context) { MiniAppLog.add("host240 shell restart: $it") } }
+                        catch (e: Exception) { MiniAppLog.add("host240 shell restart FAILED ${e.javaClass.simpleName}: ${e.message}") }
                         val deadline239 = System.currentTimeMillis() + 30_000
                         var fresh239: IShizukuAudioService? = null
                         while (!closed && System.currentTimeMillis() < deadline239) {
                             val cand = ShellService.service
                             if (cand != null && cand.asBinder() !== svc239.asBinder()) {
                                 val ci = try { cand.serviceInfo239() } catch (_: Exception) { null }
-                                if (ci != null && ci.startsWith("239 ")) { fresh239 = cand; break }
+                                if (ci != null && ci.startsWith("240 ")) { fresh239 = cand; break }
                             }
                             Thread.sleep(500)
                         }
@@ -207,10 +207,10 @@ class MiniAppHost(
                             return@Thread
                         }
                         svc239 = fresh239; service = fresh239
-                        MiniAppLog.add("host239 fresh shell ready pkg=$pkg")
+                        MiniAppLog.add("host240 fresh shell ready pkg=$pkg")
                     }
                     ShellHandshake239.Decision.PROCEED_STALE_LOG ->
-                        MiniAppLog.add("host239 stale Shizuku service info=$info239 -- proceeding, create reply is the proof")
+                        MiniAppLog.add("host240 stale Shizuku service info=$info239 -- proceeding, create reply is the proof")
                     ShellHandshake239.Decision.PROCEED -> Unit
                 }
                 fun createOnce239(s: IShizukuAudioService): String? = try {
@@ -223,10 +223,10 @@ class MiniAppHost(
                     // stage/lastError, retry once, log everything.
                     val probe239 = try { "info=${svc239.serviceInfo239()} lastError=${svc239.lastError()}" }
                         catch (e: Exception) { "probe FAILED ${e.javaClass.simpleName}: ${e.message}" }
-                    MiniAppLog.add("host239 empty reply, $probe239 -- retrying once pkg=$pkg")
+                    MiniAppLog.add("host240 empty reply, $probe239 -- retrying once pkg=$pkg")
                     Thread.sleep(500)
                     raw = createOnce239(svc239)
-                    MiniAppLog.add("host239 retry raw=${raw?.take(240)} pkg=$pkg")
+                    MiniAppLog.add("host240 retry raw=${raw?.take(240)} pkg=$pkg")
                 }
                 val elapsed = System.currentTimeMillis() - t0
                 // 238: always log raw reply+elapsed. __27 Standard
