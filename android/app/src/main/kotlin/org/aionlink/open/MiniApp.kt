@@ -635,7 +635,7 @@ class MiniAppSurfaceView(
     override fun onDraw(canvas: android.graphics.Canvas) {
         super.onDraw(canvas)
         if (!wanted || isReady) return
-        val paint = android.graphics.Paint().apply { color = 0xFF101418.toInt() }
+        val paint = android.text.TextPaint().apply { color = 0xFF101418.toInt() } // 239fix: StaticLayout.Builder.obtain needs TextPaint, not Paint
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.color = 0xFFB8C4CE.toInt()
         // 239: wrap the placeholder/error text inside the rect.

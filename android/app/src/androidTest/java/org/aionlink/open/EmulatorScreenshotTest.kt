@@ -919,7 +919,7 @@ class EmulatorScreenshotTest {
         // through onDraw after setting the placeholder via open on
         // a blocked package is fragile -- instead assert the wrap
         // layout itself fits the rect width.
-        val paint239 = android.graphics.Paint().apply { textSize = 36f }
+        val paint239 = android.text.TextPaint().apply { textSize = 36f } // 239fix: StaticLayout.Builder.obtain needs TextPaint
         val long239 = "Maps could not open (code -14) empty reply from shell service — restart shell, then screenshot this for Muse"
         val layout239 = android.text.StaticLayout.Builder
             .obtain(long239, 0, long239.length, paint239, 800 - 96)
