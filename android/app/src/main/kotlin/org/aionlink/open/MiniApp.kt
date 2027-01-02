@@ -92,7 +92,7 @@ enum class DisplaySize235(val dpi: Int, val label: String) {
 object ShellHandshake239 {
     enum class Decision { PROCEED, RESTART_OWN_SHELL, PROCEED_STALE_LOG }
     fun decide(info: String?, ownShell: Boolean): Decision = when {
-        info != null && info.startsWith("245 ") -> Decision.PROCEED
+        info != null && info.startsWith("246 ") -> Decision.PROCEED
         ownShell -> Decision.RESTART_OWN_SHELL
         else -> Decision.PROCEED_STALE_LOG
     }
@@ -198,7 +198,7 @@ class MiniAppHost(
                             val cand = ShellService.service
                             if (cand != null && cand.asBinder() !== svc239.asBinder()) {
                                 val ci = try { cand.serviceInfo239() } catch (_: Exception) { null }
-                                if (ci != null && ci.startsWith("245 ")) { fresh239 = cand; break }
+                                if (ci != null && ci.startsWith("246 ")) { fresh239 = cand; break }
                             }
                             Thread.sleep(500)
                         }

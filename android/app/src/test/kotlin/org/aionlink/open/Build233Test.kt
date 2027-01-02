@@ -5,8 +5,8 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
@@ -47,8 +47,8 @@ class Build233Test {
   assertFalse(s.contains("acquireDisplayWakeLock241(")) // 243 removed
   assertFalse(s.contains("SCREEN_DIM_WAKE_LOCK")) // 243 removed
   assertFalse(s.contains("\"wakeUpWithDisplayId\""))
-  assertTrue(s.contains("if (!interactive && state == 2"))
-  assertTrue(s.contains("screen=off virtualState=2 userActivity243=none")) // 243 decors-only panel-off
+  assertTrue(s.contains("screenOffPoke246(interactive, state,")) // 246
+  assertTrue(s.contains("keep246 screen=off virtualState=")) // 246 poke panel-off only
   assertTrue(s.contains("reassertDexDecors241(\"keep-loop-panel-off\", force = true)")) // 244 forced locked re-assert
   // Screen-off touch: refocus preflight after 2s, latch never blocks refocus
   assertTrue(screenOffPreflight224(false, 2, 3_000))

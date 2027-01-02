@@ -83,6 +83,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     @Volatile private var audioCapture: AudioCapture? = null
     @Volatile private var shizukuCapture: ShizukuAudioCapture? = null
     @Volatile private var bridgeAudio: BridgeAudio? = null
+    @Volatile private var videoDelay246: VideoDelay246? = null
     /** Build 66: the stream a late capture grant must feed audio into (see
      * [onCaptureGranted]). Set when PLAY starts a dashboard stream without a
      * grant; cleared when the audio starts or the stream stops. */
@@ -531,6 +532,22 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 granted == null -> "POR_BLUETOOTH_DEL_COCHE"
                 else -> "LPCM_NO_IMPLEMENTADO"
             }
+            // 246 A/V sync: owner still hears audio ~1 s late at
+            // avOffsetMs=-1650 (diagnostics __3, Build 244 car,
+            // AAC_SHIZUKU_ALL, wfd_audio_latency=476). Audio PTS
+            // 1.65 s in the past is evidently clamped/ignored by
+            // the receiver (plays on arrival + its buffer), so
+            // more negative offset cannot help. Delay the VIDEO
+            // sender-side instead: hold each access unit 900 ms
+            // before the streamer, audio flows immediately.
+            // Car Dashboard/DeX with AAC only -- Lite (external
+            // headunit, own sync/touch) and Mirror untouched.
+            val delay246 = if (carMode && !externalHeadunit &&
+                audioState.startsWith("AAC")) VideoDelay246(900L) { unit, ptsUs, key ->
+                streamer.onAccessUnit(unit, ptsUs + 900_000L, key)
+            }.also { it.start() } else null
+            videoDelay246 = delay246
+            if (delay246 != null) event("avSync246 videoDelayMs=900 audioOffsetMs=-1650 car=true dex=$dexPure234")
             var last = 0L
             val startedAt = System.currentTimeMillis()
             slowWrites = 0
@@ -559,7 +576,9 @@ class ProjectionSession(private val context: Context, private val savings: Phone
                 main.post {
                     try {
                         CarModeDisplay(context, target.width, target.height, target.fps, carBitrate, onAccessUnit = { unit, ptsUs, key ->
-                            streamer.onAccessUnit(unit, ptsUs, key); report()
+                            if (delay246 != null) delay246.offer(unit, ptsUs, key)
+                            else streamer.onAccessUnit(unit, ptsUs, key)
+                            report()
                         }, onError = { error -> main.post { stopStream(error) } }, externalContent = externalHeadunit,
                             keepFullFpsWhenHot = quality.keepFullFpsWhenHot.value,
                             onNote = { note -> event(note) },
@@ -870,6 +889,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         audioCapture?.close(); audioCapture = null
         shizukuCapture?.close(); shizukuCapture = null
         bridgeAudio?.close(); bridgeAudio = null
+        videoDelay246?.close(); videoDelay246 = null // 246: drop held frames, never send after stop
         pendingAudioStreamer = null
         audioLevelsLogged = 0; silentReports = 0
         encoder?.close(); encoder = null
@@ -938,5 +958,59 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         // The car ended the session (drive over, CarLink closed): the app is not involved, so
         // this is the only place that can bring the watch back for the next drive.
         if (reason == CAR_REQUESTED_DISCONNECT) onSessionClosedByCar()
+    }
+}
+
+/**
+ * Build 246: sender-side video delay for A/V sync (see play()).
+ * Holds encoded access units [delayMs] in a bounded FIFO on its
+ * own daemon thread; audio is never delayed. PTS is shifted by
+ * the caller so released frames carry arrival-time PTS/PCR.
+ * Bounded: if queued bytes exceed 16 MB (encoder burst / stalled
+ * sink) the queue flushes immediately to catch up instead of
+ * growing memory or dropping P-frames (which would corrupt the
+ * picture until the next keyframe). close() drops held frames.
+ */
+class VideoDelay246(
+    private val delayMs: Long,
+    private val sink: (ByteArray, Long, Boolean) -> Unit,
+) : AutoCloseable {
+    private data class Held(val unit: ByteArray, val ptsUs: Long, val key: Boolean, val releaseAtMs: Long)
+    private val queue = ArrayDeque<Held>()
+    private var queuedBytes = 0L
+    @Volatile private var running = false
+    @Volatile var flushed246 = 0L; private set
+
+    fun start() {
+        running = true
+        Thread({
+            while (running) {
+                val next = synchronized(queue) {
+                    val head = queue.firstOrNull()
+                    when {
+                        head == null -> null
+                        queuedBytes > 16_000_000L -> { flushed246++; queue.removeFirst() }
+                        SystemClock.elapsedRealtime() >= head.releaseAtMs -> queue.removeFirst()
+                        else -> null
+                    }?.also { queuedBytes -= it.unit.size }
+                }
+                if (next != null) sink(next.unit, next.ptsUs, next.key)
+                else Thread.sleep(5)
+            }
+        }, "AionLink-video-delay246").apply { isDaemon = true; start() }
+    }
+
+    fun offer(unit: ByteArray, ptsUs: Long, key: Boolean) {
+        if (!running) { sink(unit, ptsUs, key); return }
+        synchronized(queue) {
+            queue.addLast(Held(unit, ptsUs, key,
+                SystemClock.elapsedRealtime() + delayMs))
+            queuedBytes += unit.size
+        }
+    }
+
+    override fun close() {
+        running = false
+        synchronized(queue) { queue.clear(); queuedBytes = 0 }
     }
 }

@@ -103,6 +103,21 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var keepDisplayId = -1 // 224 loop follows current display
     @Volatile private var lastScreenOffRecoveryAt = 0L // 224 preflight throttle
     @Volatile private var lastMiniUserActivityAt = 0L // 226 pre-doze poke
+    // 246 (owner: screen off, wait a while, car image gone too):
+    // 243 removed the routine panel-off userActivity poke along
+    // with the 241 dim lock that kept the panel on (__32), so
+    // nothing reset the public DeX display-group inactivity
+    // timer and the group dozed after a while; the panel-woke
+    // latch then also blocked userActivity recovery. Restore
+    // the display-scoped poke panel-off ONLY (never panel-on,
+    // no dim/bright lock), with its OWN panel-wake latch: if
+    // the panel turns interactive within 1.5s of a poke, pokes
+    // stop for the session and it is logged -- never fight the
+    // owner's screen (171/232/241 rule).
+    @Volatile private var userActivityWakesPanel246 = false
+    @Volatile private var lastPoke246At = 0L
+    @Volatile private var screenOffSince246 = 0L
+    @Volatile private var lastKeepLog246At = 0L
     @Volatile private var keepAwake = false
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
@@ -123,7 +138,9 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "245 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "246 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}" +
+            " keep246 panelOff=${screenOffSince246 != 0L} virtualState=${miniDisplay?.display?.state ?: -1}" +
+            " dex=$miniDex237 pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -1487,10 +1504,15 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // locked) and routine userActivity resets panel timer.
         // No dim lock; userActivity only to recover a dozed
         // (state!=ON) group and only while unlatched.
+        // 246: userActivity recovery is gated by its OWN latch,
+        // not the requestDisplayPower latch -- before, one panel
+        // wake disabled both and a dozed group never recovered
+        // (image stayed gone until unlock/touch).
         var note = "displayWakeLock243=none " + when {
-            stateBefore == android.view.Display.STATE_ON -> "userActivity243=skipped-virtual-on"
-            virtualPowerWakesPanel -> "userActivity243=skipped-latched"
-            else -> userActivityMini(displayId)
+            stateBefore == android.view.Display.STATE_ON -> "userActivity246=skipped-virtual-on"
+            userActivityWakesPanel246 -> "userActivity246=skipped-poke-latched"
+            else -> { lastPoke246At = SystemClock.elapsedRealtime()
+                "userActivity246=" + userActivityMini(displayId) }
         }
         if (stateBefore != android.view.Display.STATE_ON && !virtualPowerWakesPanel) {
             note += " " + requestVirtualDisplayPower(displayId)
@@ -1659,6 +1681,19 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     keepLog = "screen=on-after-virtual-request display=$displayId virtualState=$state powerRequest=disabled-session"
                     lastErr = "KEEP $keepLog"
                 }
+                // 246: panel-wake detection for the restored poke.
+                if (!interactive) {
+                    if (screenOffSince246 == 0L) screenOffSince246 = SystemClock.elapsedRealtime()
+                } else {
+                    if (screenOffSince246 != 0L && lastPoke246At != 0L &&
+                        SystemClock.elapsedRealtime() - lastPoke246At < 1500 &&
+                        !userActivityWakesPanel246) {
+                        userActivityWakesPanel246 = true
+                        keepLog = "keep246 poke-woke-panel display=$keepDisplayId virtualState=$state poke=disabled-session"
+                        lastErr = "KEEP $keepLog"
+                    }
+                    screenOffSince246 = 0L
+                }
                 // 233: poke ONLY while panel off. 230 poked every
                 // 10s always + bright lock: Samsung kept the panel
                 // on (owner 232). Panel-on car touch / phone use
@@ -1669,14 +1704,33 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 // (Standard private: 10s) to keep image+touch alive
                 // at first lock and after, panel stays off.
                 val pokeMs234 = if (miniPkg == SamsungDex233.DEX_HOME_PKG) 5_000 else 10_000
-                if (!interactive && state == 2 &&
-                    SystemClock.elapsedRealtime() - lastMiniUserActivityAt > pokeMs234) {
+                if (screenOffPoke246(interactive, state,
+                        SystemClock.elapsedRealtime() - lastMiniUserActivityAt,
+                        miniDex237, userActivityWakesPanel246)) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                    // 243: no routine userActivity/dim lock panel-off
-                    // (kept panel on __32; pokes did not prevent doze
-                    // __30). Decors re-assert only; doze recovery is
-                    // on-demand in wakeMiniGroup.
-                    keepLog = "screen=off virtualState=2 userActivity243=none " + reassertDexDecors241("keep-loop-panel-off", force = true)
+                    lastPoke246At = lastMiniUserActivityAt
+                    // 246: display-scoped userActivity panel-off only
+                    // (5s DeX / 10s Standard), no dim/bright lock.
+                    // 243 removed it with the dim lock; the group
+                    // then dozed after a while and the car image
+                    // went. Panel-wake latch above stops pokes if
+                    // Samsung wakes the panel for them.
+                    keepLog = "keep246 screen=off virtualState=$state dex=$miniDex237 " +
+                        "userActivity246=" + userActivityMini(keepDisplayId) + " " +
+                        reassertDexDecors241("keep-loop-panel-off", force = true)
+                    lastErr = "KEEP $keepLog"
+                }
+                // 246: periodic proof while panel off (diagnostics
+                // __3 had no keep lines at all -- lastError was
+                // overwritten by audio start). Every 15s name the
+                // stage: virtualState/doze, latches, off duration.
+                if (!interactive &&
+                    SystemClock.elapsedRealtime() - lastKeepLog246At > 15_000) {
+                    lastKeepLog246At = SystemClock.elapsedRealtime()
+                    keepLog = "keep246 panel=off display=$keepDisplayId virtualState=$state dex=$miniDex237" +
+                        " offForSec=${(SystemClock.elapsedRealtime() - screenOffSince246) / 1000}" +
+                        " pokeLatched=$userActivityWakesPanel246 powerLatched=$virtualPowerWakesPanel"
+                    lastErr = "KEEP $keepLog"
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
@@ -1717,6 +1771,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
         restoreDex233() // 233 settings back to stock
         virtualPowerWakesPanel = false // 224 latch is per display session
+        userActivityWakesPanel246 = false; screenOffSince246 = 0L; lastPoke246At = 0L // 246
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
         try { miniDisplay?.release() } catch (_: Exception) { }
         miniDisplay = null; miniPkg = null; miniW = -1; miniH = -1; miniDpi235 = -1
@@ -1776,6 +1831,15 @@ internal fun keepAwakeAction171(interactive: Boolean, virtualState: Int, powerRe
 // 224 pure decision: preflight wake/refocus before a screen-off DOWN
 // when the virtual display is not ON, or focus may have been lost
 // since the last recovery. Panel on = never preflight.
+// 246 pure decision: routine display-scoped userActivity poke
+// ONLY while panel off and virtual display ON (pre-doze timer
+// reset; dozed recovery is wakeMiniGroup), 5s DeX / 10s
+// Standard, never once the poke-woke-panel latch is set.
+internal fun screenOffPoke246(interactive: Boolean, virtualState: Int,
+    msSincePoke: Long, dex: Boolean, pokeLatched: Boolean): Boolean =
+    !interactive && virtualState == 2 && !pokeLatched &&
+        msSincePoke > if (dex) 5_000 else 10_000
+
 internal fun screenOffPreflight224(interactive: Boolean, virtualState: Int, msSinceRecovery: Long): Boolean =
     !interactive && (virtualState != 2 /* STATE_ON */ || msSinceRecovery > 2_000)
 

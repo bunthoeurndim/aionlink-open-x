@@ -5,8 +5,8 @@ import java.io.File
 class Build235Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun displaySize235(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   // Dynamic rule: DeX Small, Standard Normal; dpi ladder
   assertEquals(DisplaySize235.SMALL, DisplaySizePrefs235.defaultFor(true))
   assertEquals(DisplaySize235.NORMAL, DisplaySizePrefs235.defaultFor(false))

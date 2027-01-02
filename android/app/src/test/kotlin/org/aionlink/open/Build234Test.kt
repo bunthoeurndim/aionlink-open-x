@@ -5,8 +5,8 @@ import java.io.File
 class Build234Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun pureDex234(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 245"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 245"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 246"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 246"))
   // Pure decision: toggle ON + car Dashboard only
   assertTrue(SamsungDex233.pureDex234(true,false))
   assertFalse(SamsungDex233.pureDex234(true,true))

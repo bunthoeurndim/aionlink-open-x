@@ -499,14 +499,37 @@ class CarModeDisplay(
         }
     }
 
+    // 246 (owner: screen off, wait a while, car image gone):
+    // repeat-previous-frame should emit an access unit every
+    // ~66ms even for a static scene, so >3s with NO access unit
+    // is a real producer/encoder stall (display group dozed),
+    // not a static picture. Log it (diagnostics __3 could not
+    // prove the stage: units/frames were cumulative only) and
+    // request a keyframe so the receiver recovers when frames
+    // resume. Dashboard/DeX only: external-content (Lite) has
+    // repeatFrames=false and may legitimately pause.
+    @Volatile private var lastAccessUnit246At = 0L
+    private var lastImageWatchdog246At = 0L
     private fun drain(encoder: MediaCodec) {
         val info = MediaCodec.BufferInfo()
         var config: ByteArray? = null
+        lastAccessUnit246At = SystemClock.elapsedRealtime()
         try {
             while (running) {
                 val drainStart = SystemClock.elapsedRealtime() // 210 encode timing
                 val index = encoder.dequeueOutputBuffer(info, 100_000)
-                if (index < 0) continue
+                if (index < 0) {
+                    val now246 = SystemClock.elapsedRealtime()
+                    if (!externalContent && now246 - lastAccessUnit246At > 3_000 &&
+                        now246 - lastImageWatchdog246At > 5_000) {
+                        lastImageWatchdog246At = now246
+                        onNote("imageWatchdog246 noAccessUnitMs=${now246 - lastAccessUnit246At}" +
+                            " dexPure=$dexPure234 miniActive=$miniAppActive keyframeRequested=true")
+                        try { requestKeyframe() } catch (_: Exception) { }
+                    }
+                    continue
+                }
+                lastAccessUnit246At = SystemClock.elapsedRealtime()
                 PerfMonitor.onEncodedFrame(info.size, SystemClock.elapsedRealtime() - drainStart) // 210
                 try {
                     val buffer = encoder.getOutputBuffer(index)
