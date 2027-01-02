@@ -123,7 +123,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "243 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "244 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -237,7 +237,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // 237: Standard mini-app = pre-DeX look. Decors at create
         // invited the DeX taskbar when DeX globals leaked (236
         // screenshot). Only pure DeX re-asserts decors here.
-        sb.append(if (miniDex237) " " + setSystemDecors233(displayId) else " decors=standard-off237")
+        sb.append(" " + setSystemDecors233(displayId, miniDex237)) // 244 Standard explicitly decors OFF
         val pkg230 = miniPkg
         if (pkg230 != null && pkg230 != SamsungDex233.DEX_HOME_PKG && displayId == miniDisplay?.display?.displayId) {
             sb.append(" refocus=").append(launchMiniApp(ctx, pkg230, displayId) ?: "refused")
@@ -254,7 +254,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** 233: system decorations = status/nav/taskbar/launcher/IME.
      *  Exact (int,boolean) signature + readbacks; Samsung DeX
      *  SecondaryLauncher/taskbar only persist while this is true. */
-    private fun setSystemDecors233(displayId: Int): String {
+    private fun setSystemDecors233(displayId: Int, show: Boolean = true): String {
         // 243 (__32): WindowManager service object returned
         // decors=no-api on Samsung API37 (hidden methods filtered),
         // so 241 re-assert changed nothing and taskbar stayed
@@ -263,38 +263,62 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         // display/power above), fallback to WindowManager object.
         try {
             val sm = Class.forName("android.os.ServiceManager")
-            val binder = sm.getMethod("getService", String::class.java).invoke(null, "window")
+            // 244 (__1, Build 243): decors243=no-api on every DeX
+            // create -- getService/declaredMethods lookup silently
+            // fell through to the filtered WindowManager object, so
+            // decors (taskbar + caption/title bar) were never set.
+            // Try checkService too, and search interface + public +
+            // declared methods (binder proxy class differs by ROM).
+            val binder = listOf("getService", "checkService").firstNotNullOfOrNull { m ->
+                try { sm.getMethod(m, String::class.java).invoke(null, "window") }
+                catch (_: Exception) { null } }
             if (binder != null) {
                 val stub = Class.forName("android.view.IWindowManager\$Stub")
                 val iwm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-                val set = iwm.javaClass.declaredMethods.firstOrNull {
-                    it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 }
+                fun iwmMethod244(name: String, args: Int) =
+                    (iwm.javaClass.methods.asList() + iwm.javaClass.declaredMethods.asList() +
+                        Class.forName("android.view.IWindowManager").methods.asList())
+                        .firstOrNull { it.name == name && it.parameterTypes.size == args }
+                val set = iwmMethod244("setShouldShowSystemDecors", 2)
                 if (set != null) {
-                    set.isAccessible = true; set.invoke(iwm, displayId, true)
-                    val should = iwm.javaClass.declaredMethods.firstOrNull {
-                        it.name == "shouldShowSystemDecors" && it.parameterTypes.size == 1 }
+                    set.isAccessible = true; set.invoke(iwm, displayId, show)
+                    val should = iwmMethod244("shouldShowSystemDecors", 1)
                         ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
-                    val nav = iwm.javaClass.declaredMethods.firstOrNull {
-                        it.name == "hasNavigationBar" && it.parameterTypes.size == 1 }
+                    val nav = iwmMethod244("hasNavigationBar", 1)
                         ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
-                    return "decors243=iwm-set shouldShow=$should hasNavBar=$nav"
+                    // 244 locked taskbar (owner: bottom menu hidden
+                    // when screen locked; __32 locked=true decors
+                    // no-api, __1 unlocked also no-api): decors alone
+                    // may be keyguard-gated. CAN_SHOW_WITH_INSECURE_
+                    // KEYGUARD virtual flag (32) is private-only /
+                    // mutually exclusive with PUBLIC DeX, so use the
+                    // IWM setter directly: DeX show-with-keyguard ON,
+                    // Standard OFF (separation). Readback logged.
+                    val kgSet = iwmMethod244("setShouldShowWithInsecureKeyguard", 2)
+                    val kg = if (kgSet != null) {
+                        kgSet.isAccessible = true; kgSet.invoke(iwm, displayId, show)
+                        iwmMethod244("shouldShowWithInsecureKeyguard", 1)
+                            ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
+                    } else "no-api"
+                    return if (show) "decors243=iwm-set shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg" else "decors244=iwm-off shouldShow=$should hasNavBar=$nav insecureKeyguard244=$kg"
                 }
             }
+            lastErr = "KEEP decors244 iwm-unavailable binder=${binder != null}"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            return "decors243=iwm-FAILED ${c.javaClass.simpleName}: ${c.message}"
+            return if (show) "decors243=iwm-FAILED ${c.javaClass.simpleName}: ${c.message}" else "decors244=iwm-off-FAILED ${c.javaClass.simpleName}: ${c.message}"
         }
-        val ctx = context ?: return "decors243=no-context"
+        val ctx = context ?: return if (show) "decors243=no-context" else "decors244=no-context"
         return try {
             val wm = ctx.getSystemService(android.view.WindowManager::class.java)
             val set = wm.javaClass.methods.firstOrNull {
                 it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 }
-                ?: return "decors243=no-api"
-            set.invoke(wm, displayId, true)
-            "decors243=wm-set"
+                ?: return if (show) "decors243=no-api" else "decors244=no-api"
+            set.invoke(wm, displayId, show)
+            if (show) "decors243=wm-set" else "decors244=wm-off"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            "decors243 FAILED ${c.javaClass.simpleName}: ${c.message}"
+            if (show) "decors243 FAILED ${c.javaClass.simpleName}: ${c.message}" else "decors244 FAILED ${c.javaClass.simpleName}: ${c.message}"
         }
     }
 
@@ -320,6 +344,10 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 Triple("global", "enable_freeform_support", "1"),
                 Triple("global", "force_desktop_mode_on_external_displays", "1"),
                 Triple("global", "enable_non_resizable_multi_window", "1"),
+                // 244 caption/title bar: desktop-windowing override
+                // (move/minimize/maximize bar is desktop decor; AOSP
+                // caption requires freeform+resizeable+desktop active)
+                Triple("global", "override_desktop_mode_features", "1"),
                 Triple("global", "taskbar_recent_apps_enabled", "1"),
                 Triple("global", "taskbar_max_recent_count", "8"),
                 Triple("system", "dex_on_external_display", "1"))
@@ -355,6 +383,8 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             .append(" freeform=").append(rb243("settings get global enable_freeform_support"))
             .append(" desktop=").append(rb243("settings get global force_desktop_mode_on_external_displays"))
             .append(" nonResizable=").append(rb243("settings get global enable_non_resizable_multi_window"))
+            .append(" caption244 override=").append(rb243("settings get global override_desktop_mode_features"))
+            .append(" dexOn=").append(rb243("settings get system dex_on_external_display"))
         return sb.toString()
     }
 
@@ -382,23 +412,22 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         for ((id, v) in dexSavedLoad240()) {
             if (!dexSaved233.containsKey(id)) dexSaved233[id] = v
         }
-        if (dexSaved233.isEmpty()) {
-            execShell("settings delete system dex_on_external_display")
-            execShell("settings delete global force_desktop_mode_on_external_displays")
-            lastErr = "KEEP dex237 standard forced-off (no saved values)"
-            return
-        }
-        for ((id, prev) in dexSaved233) {
-            val ns = id.substringBefore('/'); val key = id.substringAfter('/')
-            // 237: a saved "1" for our DeX keys is the leak itself
-            // (saved after a failed restore); Standard must be off.
-            if (prev == null || (prev == "1" && (key == "dex_on_external_display" ||
-                key == "force_desktop_mode_on_external_displays")))
-                execShell("settings delete $ns $key")
-            else execShell("settings put $ns $key $prev")
-        }
+        // 244 complete separation: Standard deletes EVERY DeX/desktop
+        // global enableDex233 writes, saved or not. Before, only
+        // dex_on/force_desktop were forced off; enable_freeform_support,
+        // enable_non_resizable_multi_window and taskbar_* were restored
+        // to a saved "1" (saved after a leak) and stayed on in Standard.
+        for ((ns, key) in listOf(
+            "system" to "dex_on_external_display",
+            "global" to "force_desktop_mode_on_external_displays",
+            "global" to "enable_freeform_support",
+            "global" to "enable_non_resizable_multi_window",
+            "global" to "taskbar_recent_apps_enabled",
+            "global" to "taskbar_max_recent_count",
+            "global" to "override_desktop_mode_features"))
+            execShell("settings delete $ns $key")
         dexSaved233.clear(); dexSavedStore240()
-        lastErr = "KEEP dex237 settings restored"
+        lastErr = "KEEP dex244 standard all-dex-globals-off"
     }
 
     /** 237: force density on the display itself. DeX/One UI can
@@ -415,14 +444,23 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     /** 237: Standard = pre-DeX: fullscreen windowing (mode 1),
      *  DeX globals restored/forced off. */
     private fun standard237(displayId: Int): String {
-        // 238: non-Samsung Standard = pre-DeX exactly: no restore,
-        // no settings delete, no windowing-mode write.
+        // 244: Standard decors explicitly OFF before launch (243
+        // IWindowManager route, show=false) on every device; Samsung
+        // also deletes all DeX globals + fullscreen windowing.
+        // 238: non-Samsung = no settings delete, no windowing write.
+        val decors = setSystemDecors233(displayId, false)
         if (!SamsungDex233.dexSettingsAllowed238())
-            return "presentation238=standard non-samsung dex-cleanup-skipped"
+            return "presentation244=standard non-samsung dex-cleanup-skipped $decors"
         restoreDex233()
         val wm = execShell("wm set-display-windowing-mode -d $displayId 1")
-        return "presentation237=standard windowing1=" +
-            (if (wm.contains("exit=0")) "ok" else wm.take(60))
+        fun rb244(cmd: String) = execShell(cmd).substringAfter("out=")
+            .substringBefore(" err=").trim().replace("\n", " ").take(24)
+        return "presentation244=standard windowing1=" +
+            (if (wm.contains("exit=0")) "ok" else wm.take(60)) + " $decors" +
+            " dexOn=" + rb244("settings get system dex_on_external_display") +
+            " desktop=" + rb244("settings get global force_desktop_mode_on_external_displays") +
+            " freeform=" + rb244("settings get global enable_freeform_support") +
+            " taskbar=" + rb244("settings get global taskbar_recent_apps_enabled")
     }
 
     override fun prepareBankMode(pkg: String?): String {
@@ -887,7 +925,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     private fun launchMiniApp(ctx: Context, pkg: String, displayId: Int): String? {
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return null
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+        val ao244 = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+        // 244 caption: DeX mini-app tasks must launch freeform
+        // (windowing mode 5) or One UI gives a fullscreen task with
+        // no title/caption bar to move/minimize/maximize. Standard
+        // launch unchanged; pure-DeX apps launched from the DeX
+        // launcher/taskbar get desktop windowing from decors above.
+        if (miniDex237) try {
+            ao244.javaClass.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                .invoke(ao244, 5 /* WINDOWING_MODE_FREEFORM */)
+        } catch (_: Exception) { }
+        val options = ao244.toBundle()
         try {
             ctx.createPackageContext(SHELL_PACKAGE, 0).startActivity(intent, options)
             return "shellctx"
@@ -1159,9 +1207,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             return "dexDecors241=throttled reason=$reason"
         lastDexDecorReassert241 = now
         val wm = execShell("wm set-display-windowing-mode -d $id 5")
+        // 244: log display flags/group -- ALWAYS_UNLOCKED (4096)
+        // is only valid outside default display group; if One UI
+        // puts DeX in device group (32768) keyguard may gate the
+        // taskbar despite shouldShow=true. Proof for next lever.
+        val disp244 = miniDisplay?.display
+        val grp244 = try { disp244?.javaClass?.getMethod("getDisplayGroupId")?.invoke(disp244) }
+            catch (_: Exception) { "?" }
         return "dexDecors241 reason=$reason windowing5=" +
             (if (wm.contains("exit=0")) "ok" else wm.take(60)) +
-            " " + setSystemDecors233(id) + " keyguard241=${keyguardState241()}"
+            " " + setSystemDecors233(id) + " keyguard241=${keyguardState241()}" +
+            " flags244=${disp244?.flags} group244=$grp244"
     }
 
     // 233: wake/refocus ONLY the mini group, never the panel.
@@ -1194,7 +1250,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             }
             note += " pollMs=$waited"
         }
-        note += " virtualState=${miniDisplay?.display?.state ?: -1} " + reassertDexDecors241("wakeMiniGroup")
+        note += " virtualState=${miniDisplay?.display?.state ?: -1} " + reassertDexDecors241("wakeMiniGroup", force = true)
         val pkg = miniPkg
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             // 234 pure DeX: sentinel is not a real package --
@@ -1256,6 +1312,18 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                                     reassertDexDecors241("user-present", force = true)
                         }
                         lastErr = "KEEP $keepLog"
+                        // 244: immediate re-assert can race keyguard/
+                        // SystemUI teardown at lock/wake; repeat at
+                        // +0.8s/+2.5s (decors only, no relaunch, no
+                        // panel wake) so taskbar returns locked too,
+                        // not only after USER_PRESENT unlock.
+                        for (delay244 in listOf(800L, 2500L)) {
+                            Thread.sleep(delay244)
+                            if (miniDisplay == null || keepDisplayId != id) break
+                            keepLog = "decors244-delayed${delay244}ms " +
+                                reassertDexDecors241("delayed-$action241", force = true)
+                            lastErr = "KEEP $keepLog"
+                        }
                     }
                 }, "AionLink-screenoff230").apply { isDaemon = true; start() }
             }
@@ -1358,7 +1426,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     // (kept panel on __32; pokes did not prevent doze
                     // __30). Decors re-assert only; doze recovery is
                     // on-demand in wakeMiniGroup.
-                    keepLog = "screen=off virtualState=2 userActivity243=none " + reassertDexDecors241("keep-loop-panel-off")
+                    keepLog = "screen=off virtualState=2 userActivity243=none " + reassertDexDecors241("keep-loop-panel-off", force = true)
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
@@ -1473,10 +1541,15 @@ internal fun miniDisplayFlags233(sdkInt: Int, dex233: Boolean = false): Int {
             else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) or
             512 /* 243 SHOULD_SHOW_SYSTEM_DECORATIONS always: OneUI taskbar hidden locked without it (__32 decors=no-api) */
     } else {
-        // Standard: no PUBLIC = private/NEVER_BLANK; decors only so
-        // Gboard can show locally. No DeX settings/freeform applied.
-        f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-            512 /* SHOULD_SHOW_SYSTEM_DECORATIONS */
+        // 244 Standard completely separated from DeX: NO decors flag.
+        // 230 added 512 for Gboard; One UI spawns status/taskbar at
+        // display creation (owner photo: full DeX taskbar inside
+        // Standard Maps, presentation=standard), and deleting DeX
+        // globals after creation cannot unspawn it. Pre-230 Standard
+        // had no 512. Private/NEVER_BLANK retained; DeX branch above
+        // unchanged (512+131072). Trade-off: Standard Gboard may not
+        // show (never proven working, mInputShown=false); DeX keeps it.
+        f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
     }
     if (sdkInt >= 33) f = f or 1024 /* TRUSTED */ or 2048 /* OWN_DISPLAY_GROUP */ or
         4096 /* ALWAYS_UNLOCKED */ or 8192 /* TOUCH_FEEDBACK_DISABLED */

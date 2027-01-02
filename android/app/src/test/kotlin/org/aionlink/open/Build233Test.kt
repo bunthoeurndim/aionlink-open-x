@@ -5,8 +5,8 @@ import java.io.File
 class Build233Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dexAndScreenOff233(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
   val s=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
@@ -20,7 +20,7 @@ class Build233Test {
   // Standard default: private never-blank, decors, no desktop switch
   val std=miniDisplayFlags233(37)
   assertTrue(std and 1 == 0); assertTrue(std and 131072 == 0)
-  assertTrue(std and 512 != 0); assertTrue(std and 65536 == 0)
+  assertTrue(std and 512 == 0) // 244 Standard no decors; assertTrue(std and 65536 == 0)
   // Samsung-only toggle, default off, gated before DeX enable
   val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
   val main=read("src/main/kotlin/org/aionlink/open/MainActivity.kt")
@@ -30,7 +30,7 @@ class Build233Test {
   assertTrue(main.contains("Samsung DeX presentation (beta)"))
   assertTrue(main.contains("SamsungDexToggle233(SamsungDex233.isSamsung()"))
   assertTrue(s.contains("if (dex238) enableDex233(displayId, true)"))
-  assertTrue(s.contains("presentation237=standard"))
+  assertTrue(s.contains("presentation244=standard"))
   // DeX enable: freeform windowing, decors readback, settings save/restore
   assertTrue(s.contains("enableDex233"))
   assertTrue(s.contains("wm set-display-windowing-mode -d \$displayId 5"))

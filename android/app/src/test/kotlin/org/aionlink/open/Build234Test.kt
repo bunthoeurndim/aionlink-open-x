@@ -5,8 +5,8 @@ import java.io.File
 class Build234Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun pureDex234(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
   // Pure decision: toggle ON + car Dashboard only
   assertTrue(SamsungDex233.pureDex234(true,false))
   assertFalse(SamsungDex233.pureDex234(true,true))
@@ -37,6 +37,6 @@ class Build234Test {
   assertTrue(svc.contains("screenOffPreflight224"))
   // Standard flags unchanged
   val std=miniDisplayFlags233(37)
-  assertTrue(std and 1 == 0); assertTrue(std and 512 != 0)
+  assertTrue(std and 1 == 0); assertTrue(std and 512 == 0) // 244 Standard no decors
  }
 }

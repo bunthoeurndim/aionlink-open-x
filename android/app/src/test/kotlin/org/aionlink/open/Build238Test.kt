@@ -5,15 +5,15 @@ import java.io.File
 class Build238Test {
  private fun read(p:String)=File(p).readText()
  @Test fun nonSamsungDexGuard238(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
   assertFalse(SamsungDex233.dexSettingsAllowed238("Google","google"))
   assertFalse(SamsungDex233.dexSettingsAllowed238(null,null))
   assertTrue(SamsungDex233.dexSettingsAllowed238("samsung","samsung"))
   assertTrue(SamsungDex233.dexSettingsAllowed238("unknown","Samsung"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   assertTrue(svc.contains("dex238 skipped non-samsung"))
-  assertTrue(svc.contains("presentation238=standard non-samsung dex-cleanup-skipped"))
+  assertTrue(svc.contains("presentation244=standard non-samsung dex-cleanup-skipped"))
   assertTrue(svc.contains("val dex238 = dexPresentation233 && SamsungDex233.dexSettingsAllowed238()"))
   // guard precedes every settings delete in restore
   val restore=svc.substringAfter("private fun restoreDex233()")

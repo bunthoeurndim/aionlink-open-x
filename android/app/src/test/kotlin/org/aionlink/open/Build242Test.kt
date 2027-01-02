@@ -5,9 +5,9 @@ import java.io.File
 class Build242Test {
  private fun read(p:String)=File(p).readText()
  @Test fun wheelDispatch242(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.243-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 244"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.244-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 244"))
   val proj=read("src/main/kotlin/org/aionlink/open/ProjectionSession.kt")
   // __31: no wheel frame arrived in DeX (keys=0, no method 12);
   // 229 handle/dedupe path kept, dispatch strengthened + logged
@@ -26,7 +26,7 @@ class Build242Test {
   assertTrue(car.contains("if (!dexPure234 || miniAppDisplayId <= 0) return false"))
   // handshake requires 242 shell; 241 stale restarts
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("243 pid=1 stage=none", true))
+    ShellHandshake239.decide("244 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide("241 pid=1 stage=none", true))
   // 241 screen-off/audio fixes retained
