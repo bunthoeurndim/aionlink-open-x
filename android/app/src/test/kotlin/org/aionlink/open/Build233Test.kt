@@ -49,7 +49,7 @@ class Build233Test {
   assertFalse(s.contains("\"wakeUpWithDisplayId\""))
   assertTrue(s.contains("if (!interactive && state == 2"))
   assertTrue(s.contains("screen=off virtualState=2 userActivity243=none")) // 243 decors-only panel-off
-  assertTrue(s.contains("reassertDexDecors241(\"keep-loop-panel-off\")"))
+  assertTrue(s.contains("reassertDexDecors241(\"keep-loop-panel-off\", force = true)")) // 244 forced locked re-assert
   // Screen-off touch: refocus preflight after 2s, latch never blocks refocus
   assertTrue(screenOffPreflight224(false, 2, 3_000))
   assertFalse(screenOffPreflight224(false, 2, 1_000))
