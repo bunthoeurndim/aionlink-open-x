@@ -11,7 +11,7 @@ class Build233Test {
   // DeX/desktop flags: public, content-mode-switch on API37, no steal-focus
   val f37=miniDisplayFlags233(37,true)
   assertTrue(f37 and 1 != 0); assertTrue(f37 and 131072 != 0)
-  assertTrue(f37 and 65536 == 0); assertTrue(f37 and 512 == 0)
+  assertTrue(f37 and 65536 == 0); assertTrue(f37 and 512 != 0) // 243 decors alongside content-switch, taskbar
   assertTrue(f37 and 1024 != 0); assertTrue(f37 and 2048 != 0)
   assertTrue(f37 and 4096 != 0); assertTrue(f37 and 16384 != 0)
   assertTrue(f37 and 32768 != 0)

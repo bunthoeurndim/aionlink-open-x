@@ -808,7 +808,7 @@ class EmulatorScreenshotTest {
         // 233 DeX flags: public + desktop content-switch, no steal-focus
         val f233 = miniDisplayFlags233(37, dex233 = true)
         assertTrue(f233 and 1 != 0); assertTrue(f233 and 131072 != 0)
-        assertTrue(f233 and 65536 == 0); assertTrue(f233 and 512 == 0)
+        assertTrue(f233 and 65536 == 0); assertTrue(f233 and 512 != 0) // 243 decors alongside content-switch, taskbar
         val f233old = miniDisplayFlags233(34, dex233 = true)
         val fStd = miniDisplayFlags233(37)
         assertTrue(fStd and 1 == 0); assertTrue(fStd and 131072 == 0); assertTrue(fStd and 512 != 0)
