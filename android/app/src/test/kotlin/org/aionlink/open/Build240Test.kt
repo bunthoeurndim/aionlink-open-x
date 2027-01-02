@@ -20,7 +20,7 @@ class Build240Test {
   assertTrue(svc.contains("try { restoreDex240() } catch (t: Throwable)"))
   assertTrue(svc.contains("dex240 restore failed"))
   // 237 forced-off + Samsung gate kept
-  assertTrue(svc.contains(""system" to "dex_on_external_display""))
+  assertTrue(svc.contains("\"system\" to \"dex_on_external_display\""))
   assertTrue(svc.contains("dexSettingsAllowed238"))
   // handshake: only 240 proceeds; 239 shell restarts
   assertTrue(svc.contains("\"244 pid="))

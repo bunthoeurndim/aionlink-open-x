@@ -1033,7 +1033,10 @@ class EmulatorScreenshotTest {
         // split243: mouse button constants exist for drag/snap seq
         assertTrue(android.view.MotionEvent.ACTION_BUTTON_PRESS !=
             android.view.MotionEvent.ACTION_BUTTON_RELEASE)
-        // 244 caption: freeform windowing mode constant = 5
-        assertEquals(5, android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM)
+        // 244 caption: freeform windowing mode constant = 5.
+        // WindowConfiguration is hidden API (not in SDK stubs, does
+        // not compile) -- read it reflectively like production does.
+        assertEquals(5, Class.forName("android.app.WindowConfiguration")
+            .getField("WINDOWING_MODE_FREEFORM").getInt(null))
     }
 }
