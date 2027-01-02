@@ -106,7 +106,7 @@ object PerfMonitor {
     @Synchronized fun snapshot(context: Context): String {
         val s = sample(context)
         val drain = drainPer10Min()
-        val head = "Performance monitor (242): ${status(s)}" +
+        val head = "Performance monitor (243): ${status(s)}" +
             (s?.let { " shellAlive=${it.shellAliveSec}s restarts=${it.restarts} holdHeartbeatAge=${ShellService.holdHeartbeatAgeSec()}s " +
                 "miniApp=${it.miniApp} miniAppFps=${"%.1f".format(it.videoFps)} frameDrops=${it.drops} " +
                 "carVideoFps=${"%.1f".format(it.videoFps)}/${videoTargetFps} bitrate=${it.bitrateKbps}kbps/${videoTargetBitrate / 1000}kbps " +
@@ -114,7 +114,7 @@ object PerfMonitor {
                 "temp=${it.battTempC}C thermal=${it.thermal} battery=${it.batteryPct}% " +
                 "drainPer10Min=${drain?.let { d -> "%.1f%%".format(d) } ?: "measuring"} pid=${Process.myPid()}" } ?: " no sample yet")
         val hist = history.takeLast(30).joinToString("\n") { "perf ${it.line()}" }
-        return head + if (hist.isEmpty()) "" else "\nPerformance history (242, 10s samples):\n$hist"
+        return head + if (hist.isEmpty()) "" else "\nPerformance history (243, 10s samples):\n$hist"
     }
 }
 

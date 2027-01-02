@@ -114,8 +114,6 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // AFTER panel off (233 bright lock was held always and kept
     // panel on), released on panel on/unlock/release; if panel
     // wakes after acquire, release + disable for the session.
-    @Volatile private var displayWakeLock241: PowerManager.WakeLock? = null
-    @Volatile private var displayWakeLockDisabled241 = false
     @Volatile private var lastDexDecorReassert241 = 0L
     private var policy: Any? = null
     private var record: AudioRecord? = null
@@ -125,7 +123,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "242 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "243 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -257,25 +255,46 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
      *  Exact (int,boolean) signature + readbacks; Samsung DeX
      *  SecondaryLauncher/taskbar only persist while this is true. */
     private fun setSystemDecors233(displayId: Int): String {
-        val ctx = context ?: return "decors=no-context"
+        // 243 (__32): WindowManager service object returned
+        // decors=no-api on Samsung API37 (hidden methods filtered),
+        // so 241 re-assert changed nothing and taskbar stayed
+        // hidden locked/screen-off. Call IWindowManager binder
+        // directly (shell uid, same ServiceManager pattern as
+        // display/power above), fallback to WindowManager object.
+        try {
+            val sm = Class.forName("android.os.ServiceManager")
+            val binder = sm.getMethod("getService", String::class.java).invoke(null, "window")
+            if (binder != null) {
+                val stub = Class.forName("android.view.IWindowManager\$Stub")
+                val iwm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                val set = iwm.javaClass.declaredMethods.firstOrNull {
+                    it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 }
+                if (set != null) {
+                    set.isAccessible = true; set.invoke(iwm, displayId, true)
+                    val should = iwm.javaClass.declaredMethods.firstOrNull {
+                        it.name == "shouldShowSystemDecors" && it.parameterTypes.size == 1 }
+                        ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
+                    val nav = iwm.javaClass.declaredMethods.firstOrNull {
+                        it.name == "hasNavigationBar" && it.parameterTypes.size == 1 }
+                        ?.also { it.isAccessible = true }?.invoke(iwm, displayId)
+                    return "decors243=iwm-set shouldShow=$should hasNavBar=$nav"
+                }
+            }
+        } catch (e: Exception) {
+            val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
+            return "decors243=iwm-FAILED ${c.javaClass.simpleName}: ${c.message}"
+        }
+        val ctx = context ?: return "decors243=no-context"
         return try {
             val wm = ctx.getSystemService(android.view.WindowManager::class.java)
             val set = wm.javaClass.methods.firstOrNull {
-                it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 &&
-                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                    it.parameterTypes[1] == Boolean::class.javaPrimitiveType }
-                ?: return "decors=no-api"
+                it.name == "setShouldShowSystemDecors" && it.parameterTypes.size == 2 }
+                ?: return "decors243=no-api"
             set.invoke(wm, displayId, true)
-            val should = wm.javaClass.methods.firstOrNull {
-                it.name == "shouldShowSystemDecors" && it.parameterTypes.size == 1 }
-                ?.invoke(wm, displayId)
-            val nav = wm.javaClass.methods.firstOrNull {
-                it.name == "hasNavigationBar" && it.parameterTypes.size == 1 }
-                ?.invoke(wm, displayId)
-            "decors=set shouldShow=$should hasNavBar=$nav"
+            "decors243=wm-set"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
-            "decors FAILED ${c.javaClass.simpleName}: ${c.message}"
+            "decors243 FAILED ${c.javaClass.simpleName}: ${c.message}"
         }
     }
 
@@ -325,6 +344,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         sb.append(" windowing5=").append(
             if (wm233.contains("exit=0")) "ok" else wm233.take(90))
         sb.append(" ").append(setSystemDecors233(displayId))
+        // 243 split/side-by-side proof: read back what One UI
+        // actually holds (put != applied on Samsung). windowing
+        // 5=freeform desktop; split entry is taskbar/titlebar
+        // drag, so decors+freeform+non-resizable must all read 1.
+        fun rb243(cmd: String) = execShell(cmd).substringAfter("out=")
+            .substringBefore(" err=").trim().replace("\n", " ").take(40)
+        sb.append(" split243 windowing=")
+            .append(rb243("wm get-display-windowing-mode -d $displayId"))
+            .append(" freeform=").append(rb243("settings get global enable_freeform_support"))
+            .append(" desktop=").append(rb243("settings get global force_desktop_mode_on_external_displays"))
+            .append(" nonResizable=").append(rb243("settings get global enable_non_resizable_multi_window"))
         return sb.toString()
     }
 
@@ -965,8 +995,29 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             // keep WAIT so refusal/recovery (213/224) still works.
             val mode232 = if ((action and MotionEvent.ACTION_MASK) ==
                 MotionEvent.ACTION_MOVE) 0 else 1
+            // 243: real mouse sequence for DeX window drag/snap.
+            // 237 sent only DOWN/MOVE/UP as SOURCE_MOUSE; desktop
+            // windowing drag (titlebar move, edge snap/split)
+            // keys on BUTTON_PRESS..BUTTON_RELEASE, so windows
+            // opened/tapped but would not drag side-by-side.
+            fun mouseBtn243(btnAction: Int, btnState: Int) {
+                if (!mouse237) return
+                val be = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(),
+                    btnAction, ids!!.size, props, coords, 0, btnState,
+                    1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+                try {
+                    setDisplayId232.invoke(be, displayId)
+                    inject232.invoke(inputManager, be, 1)
+                } catch (_: Exception) { }
+                be.recycle()
+            }
+            if (masked237 == MotionEvent.ACTION_DOWN)
+                mouseBtn243(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.BUTTON_PRIMARY)
             val ok = inject232.invoke(inputManager, event, mode232)
             event.recycle()
+            if (masked237 == MotionEvent.ACTION_UP ||
+                masked237 == MotionEvent.ACTION_CANCEL)
+                mouseBtn243(MotionEvent.ACTION_BUTTON_RELEASE, 0)
             return ok == true
         }
         return try {
@@ -1094,42 +1145,6 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         "locked=${km?.isKeyguardLocked} deviceLocked=${km?.isDeviceLocked}"
     } catch (e: Exception) { "keyguard-error-${e.javaClass.simpleName}" }
 
-    private fun releaseDisplayWakeLock241(): String {
-        val wl = displayWakeLock241; displayWakeLock241 = null
-        return try {
-            if (wl?.isHeld == true) { wl.release(); "displayWakeLock241=released" }
-            else "displayWakeLock241=not-held"
-        } catch (e: Exception) { "displayWakeLock241=release-error-${e.javaClass.simpleName}" }
-    }
-
-    // 241: display-scoped dim lock, panel-off only. Hidden
-    // 3-arg PowerManager.newWakeLock(level, tag, displayId);
-    // no ACQUIRE_CAUSES_WAKEUP, so it must not light the panel.
-    private fun acquireDisplayWakeLock241(displayId: Int): String {
-        if (displayId <= 0) return "displayWakeLock241=bad-display"
-        if (displayWakeLockDisabled241) return "displayWakeLock241=disabled-session(panel-woke)"
-        if (isPanelInteractive()) return "displayWakeLock241=skipped-panel-on"
-        if (displayWakeLock241?.isHeld == true) return "displayWakeLock241=held"
-        return try {
-            val pm = context?.getSystemService(PowerManager::class.java)
-                ?: return "displayWakeLock241=no-power-manager"
-            val m = pm.javaClass.declaredMethods.firstOrNull {
-                it.name == "newWakeLock" && it.parameterTypes.size == 3 &&
-                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                    it.parameterTypes[2] == Int::class.javaPrimitiveType }
-                ?: return "displayWakeLock241=no-display-api"
-            m.isAccessible = true
-            val wl = m.invoke(pm, PowerManager.SCREEN_DIM_WAKE_LOCK,
-                "AionLink:mini-display241", displayId) as PowerManager.WakeLock
-            wl.setReferenceCounted(false)
-            wl.acquire(4 * 60 * 60 * 1000L)
-            displayWakeLock241 = wl
-            "displayWakeLock241=acquired display=$displayId held=${wl.isHeld}"
-        } catch (t: Throwable) {
-            "displayWakeLock241=FAILED ${t.javaClass.simpleName}: ${t.message}"
-        }
-    }
-
     // 241 (__30): DeX footer/taskbar+menus hidden after panel
     // wake until unlock. Decors were only asserted at create;
     // One UI/keyguard can tear taskbar down at screen off/on.
@@ -1160,8 +1175,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // never refocus). No wake key, no bright lock.
     private fun wakeMiniGroup(displayId: Int): String {
         val panelWasOff = !isPanelInteractive()
-        var note = acquireDisplayWakeLock241(displayId) + " " + userActivityMini(displayId)
         val stateBefore = miniDisplay?.display?.state ?: -1
+        // 243 (__32): 241 dim lock woke/kept panel on (latch
+        // disabled-session(panel-woke), physicalInteractive=true
+        // locked) and routine userActivity resets panel timer.
+        // No dim lock; userActivity only to recover a dozed
+        // (state!=ON) group and only while unlatched.
+        var note = "displayWakeLock243=none " + when {
+            stateBefore == android.view.Display.STATE_ON -> "userActivity243=skipped-virtual-on"
+            virtualPowerWakesPanel -> "userActivity243=skipped-latched"
+            else -> userActivityMini(displayId)
+        }
         if (stateBefore != android.view.Display.STATE_ON && !virtualPowerWakesPanel) {
             note += " " + requestVirtualDisplayPower(displayId)
             var waited = 0
@@ -1192,9 +1216,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             virtualPowerWakesPanel = true
             // 241: never fight the owner's panel -- if our hold
             // woke it, drop the hold and disable it this session.
-            displayWakeLockDisabled241 = true
-            note += " panelWoke=powerRequestDisabledSession(refocusStillOn) " +
-                releaseDisplayWakeLock241()
+            note += " panelWoke243=power+userActivity-disabled-session(refocusStillOn)"
         }
         return note
     }
@@ -1221,13 +1243,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                         // hidden until unlock. No relaunch.
                         keepLog = when (action241) {
                             Intent.ACTION_SCREEN_OFF ->
-                                "screenOff241 " + wakeMiniGroup(id) +
+                                // 243: do NOT wake group at screen-off
+                                // (241 did: panel stayed on). Decors only.
+                                "screenOff243 decors-only " +
+                                    reassertDexDecors241("screen-off", force = true) +
                                     " virtualState=" + (miniDisplay?.display?.state ?: -1)
                             Intent.ACTION_SCREEN_ON ->
-                                "screenOn241 " + releaseDisplayWakeLock241() + " " +
+                                "screenOn243 " +
                                     reassertDexDecors241("screen-on", force = true)
                             else ->
-                                "userPresent241 " + releaseDisplayWakeLock241() + " " +
+                                "userPresent243 " +
                                     reassertDexDecors241("user-present", force = true)
                         }
                         lastErr = "KEEP $keepLog"
@@ -1329,8 +1354,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 if (!interactive && state == 2 &&
                     SystemClock.elapsedRealtime() - lastMiniUserActivityAt > pokeMs234) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                    val ua230 = userActivityMini(keepDisplayId)
-                    keepLog = "screen=off virtualState=2 userActivity230=$ua230 " + acquireDisplayWakeLock241(keepDisplayId) + " " + reassertDexDecors241("keep-loop-panel-off")
+                    // 243: no routine userActivity/dim lock panel-off
+                    // (kept panel on __32; pokes did not prevent doze
+                    // __30). Decors re-assert only; doze recovery is
+                    // on-demand in wakeMiniGroup.
+                    keepLog = "screen=off virtualState=2 userActivity243=none " + reassertDexDecors241("keep-loop-panel-off")
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
@@ -1369,7 +1397,6 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver230 = null // 230
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
-        releaseDisplayWakeLock241() // 241
         restoreDex233() // 233 settings back to stock
         virtualPowerWakesPanel = false // 224 latch is per display session
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1
@@ -1443,8 +1470,8 @@ internal fun miniDisplayFlags233(sdkInt: Int, dex233: Boolean = false): Int {
     f = if (dex233) {
         f or android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
             (if (sdkInt >= 37) 131072 /* ALLOWS_CONTENT_MODE_SWITCH: desktop/DeX */
-            else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                512 /* SHOULD_SHOW_SYSTEM_DECORATIONS */)
+            else android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) or
+            512 /* 243 SHOULD_SHOW_SYSTEM_DECORATIONS always: OneUI taskbar hidden locked without it (__32 decors=no-api) */
     } else {
         // Standard: no PUBLIC = private/NEVER_BLANK; decors only so
         // Gboard can show locally. No DeX settings/freeform applied.

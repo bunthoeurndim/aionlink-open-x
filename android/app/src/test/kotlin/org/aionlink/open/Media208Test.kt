@@ -49,7 +49,7 @@ class Media208Test {
     assertTrue(kt("CarModeDisplay.kt").contains("aaMapButton"))
     // Version bump both
     val gradle = read("build.gradle.kts", "app/build.gradle.kts", "android/app/build.gradle.kts")
-    assertTrue(gradle.contains("versionCode = 242"))
-    assertTrue(gradle.contains("0.42.0.242-research"))
+    assertTrue(gradle.contains("versionCode = 243"))
+    assertTrue(gradle.contains("0.42.0.243-research"))
   }
 }

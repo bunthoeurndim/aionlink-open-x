@@ -5,8 +5,8 @@ import java.io.File
 class Build237Test {
  private fun read(p:String)=listOf(File(p),File("app/$p"),File("android/app/$p")).first{it.exists()}.readText()
  @Test fun dex237Fixes(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 242"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 242"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
   val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
   // Standard pre-DeX: persisted restore + forced off + windowing 1
   assertTrue(svc.contains("aionlink-dex-saved240.txt"))

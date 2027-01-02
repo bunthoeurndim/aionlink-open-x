@@ -8,9 +8,9 @@ import java.io.File
 class Build224Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version224(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 242"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.242-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 242"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 243"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.243-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 243"))
   }
   @Test fun preflightDecision(){
     assertTrue(screenOffPreflight224(false, 1, 0))       // panel off, virtual not ON
@@ -23,8 +23,8 @@ class Build224Test {
     val svc=read("src/main/kotlin/org/aionlink/open/ShizukuAudioService.kt")
     assertFalse(svc.contains("acquireDisplayWakeLock(")) // 233 old bright lock kept panel on; 241 dim lock is acquireDisplayWakeLock241(
     assertFalse(svc.contains("SCREEN_BRIGHT")) // 233/241 no bright lock
-    assertTrue(svc.contains("acquireDisplayWakeLock241(")) // 241 display-scoped dim lock, panel-off only
-    assertTrue(svc.contains("SCREEN_DIM_WAKE_LOCK")) // 241 dim, never bright
+    assertFalse(svc.contains("acquireDisplayWakeLock241(")) // 243 dim lock removed: woke/kept panel on (__32)
+    assertFalse(svc.contains("SCREEN_DIM_WAKE_LOCK")) // 243 no dim lock
     assertTrue(svc.contains("wakeMiniGroup"))
     assertTrue(svc.contains("refocusStillOn"))
     assertTrue(svc.contains("requestDisplayPower(int,boolean=true)"))

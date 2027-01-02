@@ -29,7 +29,7 @@ class Build219Test {
     // 218 restore + 215 gating kept.
     assertTrue(mini.contains("visibility = VISIBLE")); assertTrue(mini.contains("isClickable = isReady"))
     val gradle=read("build.gradle.kts")
-    assertTrue(gradle.contains("versionCode = 242"))
-    assertTrue(gradle.contains("0.42.0.242-research"))
+    assertTrue(gradle.contains("versionCode = 243"))
+    assertTrue(gradle.contains("0.42.0.243-research"))
   }
 }

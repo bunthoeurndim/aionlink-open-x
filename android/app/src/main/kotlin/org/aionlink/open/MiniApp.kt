@@ -92,7 +92,7 @@ enum class DisplaySize235(val dpi: Int, val label: String) {
 object ShellHandshake239 {
     enum class Decision { PROCEED, RESTART_OWN_SHELL, PROCEED_STALE_LOG }
     fun decide(info: String?, ownShell: Boolean): Decision = when {
-        info != null && info.startsWith("242 ") -> Decision.PROCEED
+        info != null && info.startsWith("243 ") -> Decision.PROCEED
         ownShell -> Decision.RESTART_OWN_SHELL
         else -> Decision.PROCEED_STALE_LOG
     }
@@ -198,7 +198,7 @@ class MiniAppHost(
                             val cand = ShellService.service
                             if (cand != null && cand.asBinder() !== svc239.asBinder()) {
                                 val ci = try { cand.serviceInfo239() } catch (_: Exception) { null }
-                                if (ci != null && ci.startsWith("242 ")) { fresh239 = cand; break }
+                                if (ci != null && ci.startsWith("243 ")) { fresh239 = cand; break }
                             }
                             Thread.sleep(500)
                         }
@@ -281,6 +281,7 @@ class MiniAppHost(
     private val touchThread = android.os.HandlerThread("AionLink-mini-touch",
         android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val touchQueue = Handler(touchThread.looper)
+    @Volatile private var dexMoves243 = 0 // 243 DeX drag MOVE count, logged on UP
     private val MOVE_TOKEN = Any()
 
     /** Build 87: forward a touch event to the service for injection. */
@@ -291,7 +292,14 @@ class MiniAppHost(
             android.view.MotionEvent.ACTION_DOWN
         val isMove = action and android.view.MotionEvent.ACTION_MASK ==
             android.view.MotionEvent.ACTION_MOVE
-        if (isMove) touchQueue.removeCallbacksAndMessages(MOVE_TOKEN)
+        // 243: DeX window drag/snap needs the full MOVE path.
+        // 213 coalescing (keep latest only) is right for Standard
+        // scroll, but a titlebar drag to the edge lost its path/
+        // dwell and never snapped side-by-side. Pure DeX posts
+        // every MOVE in order; Standard unchanged.
+        if (isMove && !dex234) touchQueue.removeCallbacksAndMessages(MOVE_TOKEN)
+        if (isDown) dexMoves243 = 0
+        if (isMove && dex234) dexMoves243++
         val task = Runnable {
             try {
                 val r = svc.injectTouchResult(displayId, action,
@@ -302,12 +310,14 @@ class MiniAppHost(
                 val maskedA = action and android.view.MotionEvent.ACTION_MASK
                 if (isDown || maskedA == android.view.MotionEvent.ACTION_UP ||
                     maskedA == android.view.MotionEvent.ACTION_CANCEL)
-                    MiniAppLog.add("touch result action=$maskedA $r")
+                    MiniAppLog.add("touch result action=$maskedA $r" +
+                        if (dex234 && maskedA == android.view.MotionEvent.ACTION_UP)
+                            " dexMoves243=$dexMoves243" else "")
             } catch (e: Exception) {
                 if (isDown) MiniAppLog.add("touch error ${e.javaClass.simpleName}: ${e.message}")
             }
         }
-        if (isMove) touchQueue.postAtTime(task, MOVE_TOKEN, android.os.SystemClock.uptimeMillis())
+        if (isMove && !dex234) touchQueue.postAtTime(task, MOVE_TOKEN, android.os.SystemClock.uptimeMillis())
         else touchQueue.post(task)
     }
 
