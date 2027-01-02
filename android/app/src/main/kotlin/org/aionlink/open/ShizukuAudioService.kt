@@ -125,7 +125,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "241 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "242 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which

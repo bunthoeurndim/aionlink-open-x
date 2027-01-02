@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="GPL v3 or later license" src="https://img.shields.io/badge/licencia-GPL--3.0--or--later-22c55e?style=flat-square" /></a>
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.1.20-7f52ff?style=flat-square&amp;logo=kotlin&amp;logoColor=white" />
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-3ddc84?style=flat-square&amp;logo=android&amp;logoColor=white" />
-  <img alt="Version 0.42.0.241 research" src="https://img.shields.io/badge/version-0.42.0.241--research-1f5fd1?style=flat-square" />
+  <img alt="Version 0.42.0.242 research" src="https://img.shields.io/badge/version-0.42.0.242--research-1f5fd1?style=flat-square" />
   <a href="docs/PROGRESS.md"><img alt="Experimental status" src="https://img.shields.io/badge/estado-experimental-f59e0b?style=flat-square" /></a>
 </p>
 
@@ -48,7 +48,7 @@ side of that protocol and brings four presentations to the car:
   desktop — no AionLink rail. Toggle off keeps Standard Dashboard exactly
   as before. On non-Samsung devices DeX is fully disabled (toggle/size
   hidden) and, since Build 238, DeX/desktop settings cleanup is also
-  skipped, so a user's own desktop-mode setting is never touched. Build 238 also bounds shell-service commands (4s timeout), serializes mini/DeX display create/release, waits for the own shell instead of hanging on "Opening...", and reports create timeouts/empty replies with distinct codes (-14/-15/-16) and the real app name. Build 239 adds a shell-service version handshake and wrapped error text. Build 241 holds the DeX display group while the phone panel is off, re-asserts DeX taskbar decorations across lock/wake/unlock, and moves car audio offset to -1650ms after the owner still heard ~1s late at -650ms. Build 240 fixes a regression from 237: saved DeX settings were persisted through SharedPreferences on the shell service's system context (no data directory), which threw on every mini-app/DeX create; they now persist to a shell-owned file and cleanup can never fail an open. DeX is new: Build 233 proved DeX can appear, but embedded in
+  skipped, so a user's own desktop-mode setting is never touched. Build 238 also bounds shell-service commands (4s timeout), serializes mini/DeX display create/release, waits for the own shell instead of hanging on "Opening...", and reports create timeouts/empty replies with distinct codes (-14/-15/-16) and the real app name. Build 239 adds a shell-service version handshake and wrapped error text. Build 242 strengthens steering-wheel media dispatch (playing MediaSession first, DeX-display injection fallback, forwarding logged) after a DeX log showed no wheel frame reaching the app. Build 241 holds the DeX display group while the phone panel is off, re-asserts DeX taskbar decorations across lock/wake/unlock, and moves car audio offset to -1650ms after the owner still heard ~1s late at -650ms. Build 240 fixes a regression from 237: saved DeX settings were persisted through SharedPreferences on the shell service's system context (no data directory), which threw on every mini-app/DeX create; they now persist to a shell-owned file and cleanup can never fail an open. DeX is new: Build 233 proved DeX can appear, but embedded in
   the mini-app area it went off-screen and Recents got stuck, so 234 moves
   it to its own full-frame display. Car proof is still pending (see
   [Status](#status)).

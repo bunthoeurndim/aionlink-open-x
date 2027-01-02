@@ -5,9 +5,9 @@ import java.io.File
 class Build239Test {
  private fun read(p:String)=File(p).readText()
  @Test fun shellHandshake239(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 241"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.241-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 241"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 242"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.242-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 242"))
   // handshake decision: fresh proceeds, stale own restarts, stale Shizuku logs+proceeds
   assertEquals(ShellHandshake239.Decision.PROCEED,
     ShellHandshake239.decide("241 pid=1 stage=none", true))

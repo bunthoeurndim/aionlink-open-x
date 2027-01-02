@@ -475,6 +475,17 @@ class CarModeDisplay(
         }
     }
 
+    /** 242: wheel media key into the pure-DeX display (focused
+     *  DeX app receives it). Only used when no MediaSession took
+     *  the key -- see ProjectionSession.dispatchMediaKey. */
+    fun mediaKey242(keyCode: Int, action: Int): Boolean {
+        if (!dexPure234 || miniAppDisplayId <= 0) return false
+        // injectKey sends DOWN+UP; fire on DOWN only.
+        if (action != android.view.KeyEvent.ACTION_DOWN) return true
+        miniAppHost?.injectKey(miniAppDisplayId, keyCode)
+        return true
+    }
+
     fun key(keyCode: Int) {
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             main.post {

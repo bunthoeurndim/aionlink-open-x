@@ -3,7 +3,10 @@ package org.aionlink.open
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.ComponentName
 import android.media.AudioManager
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -136,6 +139,7 @@ class ProjectionSession(private val context: Context, private val savings: Phone
         touchWarned = false
         launcherOpened = false
         WheelKeyDedupe.reset() // 216: fresh session, no stale dedupe
+        event("wheel242 listening CONTROL12+UIBC dex=${SamsungDex233.enabled(context)} (no wheel-key line after a press = car did not forward it)")
         val logged = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
         fun logFrame(label: String, frame: CarFrame) {
             // 222: per-method cap, ACK/heartbeat excluded so a wheel
@@ -352,14 +356,51 @@ class ProjectionSession(private val context: Context, private val savings: Phone
     private var lastMediaKeyCode = -1
 
     private fun dispatchMediaKey(key: UibcEvent.Key): Boolean {
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         val now = SystemClock.uptimeMillis()
         val downTime = when {
             key.action == KeyEvent.ACTION_DOWN -> { lastMediaDownTime = now; lastMediaKeyCode = key.keyCode; now }
             key.keyCode == lastMediaKeyCode && lastMediaDownTime != 0L -> lastMediaDownTime
             else -> now
         }
-        audio.dispatchMediaKeyEvent(KeyEvent(downTime, now, key.action, key.keyCode, 0, key.metaState))
+        val event242 = KeyEvent(downTime, now, key.action, key.keyCode, 0, key.metaState)
+        // 242: __31 (Build 240, pure DeX x3 sessions) contained NO
+        // wheel frame at all -- keys=0, car keys=0, no CONTROL
+        // method 12, no UIBC type2 -- so dispatch never ran; the
+        // 229-proven handle/dedupe/dispatch code is byte-identical
+        // 234->241. When a frame DOES arrive, do not rely only on
+        // AudioManager routing to the "active" session (a DeX-app
+        // session may not be the system-active one): dispatch to
+        // the playing MediaSession directly (224 listener pattern),
+        // log pkg/state, DeX-display key injection only when no
+        // session exists (never both -- that would skip twice).
+        try {
+            val mgr = context.getSystemService(MediaSessionManager::class.java)
+            val sessions = mgr?.getActiveSessions(
+                ComponentName(context, CarInfoListener::class.java)).orEmpty()
+            val target = sessions.firstOrNull {
+                val s = it.playbackState?.state
+                s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
+            } ?: sessions.firstOrNull()
+            if (target != null) {
+                val ok = target.dispatchMediaButtonEvent(event242)
+                event("wheel242 session pkg=${target.packageName} state=${target.playbackState?.state} sessions=${sessions.size} ok=$ok dex=${carDisplay?.dexPure234}")
+                if (ok) return true
+            } else {
+                event("wheel242 no active media session dex=${carDisplay?.dexPure234}")
+            }
+        } catch (e: Exception) {
+            event("wheel242 sessions unavailable ${e.javaClass.simpleName}: ${e.message}")
+        }
+        // No session took it: in pure DeX the focused DeX app is
+        // the player -- inject the media key into that display.
+        val display = carDisplay
+        if (display != null && display.dexPure234 && display.mediaKey242(key.keyCode, key.action)) {
+            event("wheel242 dex-display inject keyCode=${key.keyCode} action=${key.action}")
+            return true
+        }
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        audio.dispatchMediaKeyEvent(event242)
+        event("wheel242 audio-manager fallback keyCode=${key.keyCode} action=${key.action}")
         return true
     }
 

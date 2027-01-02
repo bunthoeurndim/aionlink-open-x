@@ -5,10 +5,10 @@ import java.io.File
 class Build227Test {
   private fun read(path:String)=listOf(path,"app/$path","android/app/$path").map(::File).first{it.exists()}.readText()
   @Test fun version227(){
-    assertTrue(read("build.gradle.kts").contains("versionCode = 241"))
-    assertTrue(read("build.gradle.kts").contains("0.42.0.241-research"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 241"))
-    assertTrue(read("src/main/kotlin/org/aionlink/open/PerfMonitor.kt").contains("Performance monitor (241)"))
+    assertTrue(read("build.gradle.kts").contains("versionCode = 242"))
+    assertTrue(read("build.gradle.kts").contains("0.42.0.242-research"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 242"))
+    assertTrue(read("src/main/kotlin/org/aionlink/open/PerfMonitor.kt").contains("Performance monitor (242)"))
   }
   @Test fun snap227(){
     // 1280x640dp car stage in px terms: pw=1920 ph=960 size=96 margin=15
