@@ -16,7 +16,7 @@ class Build230Test {
   // keyboard: system decorations flag + refocus + IMMS proof
   assertTrue(s.contains("512 /* SHOULD_SHOW_SYSTEM_DECORATIONS pre-37 only */")) // 245 restore 241
   assertTrue(s.contains("miniDisplayFlags233"))
-  assertTrue(s.contains("decors="))
+  assertTrue(s.contains("decors245=")) // 245 validated decors routes (was decors=)
   assertTrue(s.contains("refocus="))
   assertTrue(s.contains("dumpsys input_method"))
  }

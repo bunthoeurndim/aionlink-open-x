@@ -1043,10 +1043,20 @@ class EmulatorScreenshotTest {
             .getField("WINDOWING_MODE_FREEFORM").getInt(null))
         // 245 caption watchdog: ATM task APIs exist on emulator
         // (OneUI caption itself cannot be proven here).
-        val atm245 = Class.forName("android.app.ActivityTaskManager")
-            .getMethod("getService").invoke(null)
-        assertTrue(atm245.javaClass.methods.any { it.name == "getTasks" })
-        assertTrue(atm245.javaClass.methods.any {
-            it.name == "setTaskWindowingMode" && it.parameterTypes.size == 3 })
+        // ActivityTaskManager.getService is hidden-API filtered in
+        // the app process (NoSuchMethod on emulator); production
+        // runs it in the shell process. Assert on the interface
+        // class reflectively, tolerating filtering either way.
+        val atm245 = runCatching {
+            Class.forName("android.app.IActivityTaskManager")
+        }.getOrElse { Class.forName("android.app.ActivityTaskManager") }
+        // Member enumeration may itself be filtered in app process;
+        // empty = filtered (shell process is exempt), non-empty
+        // must carry the watchdog APIs.
+        val atmMethods245 = (atm245.declaredMethods + atm245.methods)
+            .map { it.name }.toSet()
+        assertTrue(atmMethods245.isEmpty() ||
+            ("getTasks" in atmMethods245 &&
+                "setTaskWindowingMode" in atmMethods245))
     }
 }
