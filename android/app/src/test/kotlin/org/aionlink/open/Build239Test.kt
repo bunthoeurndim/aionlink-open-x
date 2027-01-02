@@ -5,12 +5,12 @@ import java.io.File
 class Build239Test {
  private fun read(p:String)=File(p).readText()
  @Test fun shellHandshake239(){
-  assertTrue(read("build.gradle.kts").contains("versionCode = 240"))
-  assertTrue(read("build.gradle.kts").contains("0.42.0.240-research"))
-  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 240"))
+  assertTrue(read("build.gradle.kts").contains("versionCode = 241"))
+  assertTrue(read("build.gradle.kts").contains("0.42.0.241-research"))
+  assertTrue(read("src/main/kotlin/org/aionlink/open/ShizukuAudio.kt").contains("SERVICE_VERSION = 241"))
   // handshake decision: fresh proceeds, stale own restarts, stale Shizuku logs+proceeds
   assertEquals(ShellHandshake239.Decision.PROCEED,
-    ShellHandshake239.decide("240 pid=1 stage=none", true))
+    ShellHandshake239.decide("241 pid=1 stage=none", true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
     ShellHandshake239.decide(null, true))
   assertEquals(ShellHandshake239.Decision.RESTART_OWN_SHELL,
@@ -26,11 +26,11 @@ class Build239Test {
   assertTrue(svc.contains("catch (t: Throwable)"))
   assertTrue(svc.contains("\"-17|"))
   val mini=read("src/main/kotlin/org/aionlink/open/MiniApp.kt")
-  assertTrue(mini.contains("host240 shell info="))
-  assertTrue(mini.contains("host240 stale own shell"))
+  assertTrue(mini.contains("host241 shell info="))
+  assertTrue(mini.contains("host241 stale own shell"))
   assertTrue(mini.contains("code -18"))
-  assertTrue(mini.contains("host240 empty reply"))
-  assertTrue(mini.contains("host240 retry raw="))
+  assertTrue(mini.contains("host241 empty reply"))
+  assertTrue(mini.contains("host241 retry raw="))
   // wrapped placeholder + portrait transient guard
   assertTrue(mini.contains("StaticLayout.Builder"))
   assertFalse(mini.contains("canvas.drawText(placeholderText"))

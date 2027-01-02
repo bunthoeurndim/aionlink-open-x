@@ -30,18 +30,22 @@ object ShizukuAudio {
      * others. With distinct tags each role owns its process and
      * remove=true only destroys its own.
      */
-    const val SERVICE_VERSION = 240
+    const val SERVICE_VERSION = 241
 
     /**
      * Build 231 A/V sync: owner reports mini-app sound 0.5-1 s late
      * vs picture. Build 108's -150 ms only covered sink+pipe age;
      * the receiver's own audio buffer (wfd_audio_latency=476 seen
      * in the 107-era RTSP log, never compensated) dominates. Total
-     * -650 ms = 150 capture age + ~476 receiver + margin, the low
-     * end of the reported error so sound should not go early.
-     * If still late, next step -900 ms; if early, back to -450 ms.
+     * -650 ms = 150 capture age + ~476 receiver + margin.
+     * Build 241 (__30, car pure DeX, avOffsetMs=-650 in log,
+     * wfd_audio_latency=476, AAC frames flowing): owner still
+     * hears sound ~1 s late vs picture, so total -1650 ms
+     * (-650 proven-in-log baseline + ~1000 residual). If now
+     * early, back toward -1150 ms; if unchanged, receiver is
+     * ignoring audio PTS and next lever is delaying video.
      */
-    const val AUDIO_PTS_OFFSET_US = -650_000L
+    const val AUDIO_PTS_OFFSET_US = -1_650_000L
     const val TAG_AUDIO = "aionlink-audio"
     const val TAG_MINIAPP = "aionlink-miniapp"
     const val TAG_BANK = "aionlink-bank"

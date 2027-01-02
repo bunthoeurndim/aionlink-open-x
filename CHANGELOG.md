@@ -1,3 +1,7 @@
+## 0.42.0.241-research — 2027-01-02
+
+- DeX screen-off/taskbar + A/V sync (owner 240 car test, diagnostics __30: pure DeX display 189 on car, not Preview; panel-off touches 11:29:21-24 virtualState=4 DOZE_SUSPEND physicalInteractive=false inject=true dropped, image/touch off; panel wake 11:29:29 virtualState=2 touch works but DeX footer/taskbar+menus hidden until unlock; sound ~1s late with avOffsetMs=-650, wfd_audio_latency=476, AAC frames flowing). Root causes: public DeX display has no private NEVER_BLANK and 5s userActivity + requestDisplayPower(STATE_UNKNOWN)=false did not hold its power group; decors/taskbar were only asserted at create, so One UI/keyguard teardown at screen off/on left them hidden until unlock; audio offset had not covered the residual ~1s. 241: display-scoped dim wake lock acquired only after panel off (released panel-on/unlock/release, disabled for session if it ever wakes panel, no wake key/ACQUIRE_CAUSES_WAKEUP), stronger wake poll, DeX decors+windowing re-assert on screen off/on/user-present and throttled panel-off (no relaunch over app/Recents), keyguard state logged in touch/keep lines, audio PTS offset -650ms -> -1650ms, handshake requires 241 shell. CI/emulator/Samsung/car proof pending; diagnostics screenOff241/displayWakeLock241/dexDecors241/keyguard241/avOffsetMs=-1650 prove.
+
 ## 0.42.0.239-research — 2027-01-02
 
 ## 0.42.0.240-research — 2027-01-02

@@ -12,6 +12,7 @@ import android.app.ActivityOptions
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
+import android.app.KeyguardManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
@@ -106,6 +107,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var keepGen = 0
     @Volatile var keepLog = ""
     private var screenOffReceiver230: BroadcastReceiver? = null // 230 instant lock reaction
+    // 241 (__30): public DeX display dozed (virtualState=4) at
+    // panel off despite 5s userActivity pokes + preflight; touch
+    // inject=true was dropped and image off. Hold ONLY the mini
+    // display group with a display-scoped dim wake lock acquired
+    // AFTER panel off (233 bright lock was held always and kept
+    // panel on), released on panel on/unlock/release; if panel
+    // wakes after acquire, release + disable for the session.
+    @Volatile private var displayWakeLock241: PowerManager.WakeLock? = null
+    @Volatile private var displayWakeLockDisabled241 = false
+    @Volatile private var lastDexDecorReassert241 = 0L
     private var policy: Any? = null
     private var record: AudioRecord? = null
     private var writer: Thread? = null
@@ -114,7 +125,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     @Volatile private var lastDiag = ""
     override fun lastError(): String = lastErr
     override fun serviceInfo239(): String =
-        "240 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
+        "241 pid=${Process.myPid()} stage=$createStage239 mini=${miniDisplay?.display?.displayId ?: -1}"
     // 238: bounded exec. Before: stdout read to EOF, then stderr,
     // waitFor() with no timeout -- one hung settings/wm/dumpsys (or
     // a full stderr pipe) blocked the binder thread forever, which
@@ -990,7 +1001,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
             val interactive = try {
                 ctx.getSystemService(PowerManager::class.java)?.isInteractive ?: true
             } catch (_: Exception) { true }
-            "inject=$ok display=$displayId virtualState=$vState physicalInteractive=$interactive dex237=$miniDex237$note"
+            "inject=$ok display=$displayId virtualState=$vState physicalInteractive=$interactive dex237=$miniDex237 keyguard241=${keyguardState241()}$note"
         } catch (e: Exception) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
             "inject-error ${cause.javaClass.simpleName}: ${cause.message}"
@@ -1036,15 +1047,16 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                 ?: return "no-display-service"
             val stub = Class.forName("android.hardware.display.IDisplayManager\$Stub")
             val dm = stub.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
-            val boolOverload = dm.javaClass.methods.firstOrNull {
+            val boolOverload = dm.javaClass.declaredMethods.firstOrNull {
                 it.name == "requestDisplayPower" && it.parameterTypes.size == 2 &&
                     it.parameterTypes[1] == Boolean::class.javaPrimitiveType }
-            if (boolOverload != null)
-                return "requestDisplayPower(int,boolean=true)=${boolOverload.invoke(dm, displayId, true)}"
-            val intOverload = dm.javaClass.methods.firstOrNull {
+            if (boolOverload != null) { boolOverload.isAccessible = true
+                return "requestDisplayPower(int,boolean=true)=${boolOverload.invoke(dm, displayId, true)}" }
+            val intOverload = dm.javaClass.declaredMethods.firstOrNull {
                 it.name == "requestDisplayPower" && it.parameterTypes.size == 2 &&
                     it.parameterTypes[1] == Int::class.javaPrimitiveType }
                 ?: return "no-requestDisplayPower"
+            intOverload.isAccessible = true
             "requestDisplayPower(int,STATE_UNKNOWN)=${intOverload.invoke(dm, displayId, android.view.Display.STATE_UNKNOWN)}"
         } catch (e: Exception) {
             val c = (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e
@@ -1075,6 +1087,68 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     }
 
 
+
+    // 241: keyguard proof for __30 taskbar-hidden-until-unlock.
+    private fun keyguardState241(): String = try {
+        val km = context?.getSystemService(KeyguardManager::class.java)
+        "locked=${km?.isKeyguardLocked} deviceLocked=${km?.isDeviceLocked}"
+    } catch (e: Exception) { "keyguard-error-${e.javaClass.simpleName}" }
+
+    private fun releaseDisplayWakeLock241(): String {
+        val wl = displayWakeLock241; displayWakeLock241 = null
+        return try {
+            if (wl?.isHeld == true) { wl.release(); "displayWakeLock241=released" }
+            else "displayWakeLock241=not-held"
+        } catch (e: Exception) { "displayWakeLock241=release-error-${e.javaClass.simpleName}" }
+    }
+
+    // 241: display-scoped dim lock, panel-off only. Hidden
+    // 3-arg PowerManager.newWakeLock(level, tag, displayId);
+    // no ACQUIRE_CAUSES_WAKEUP, so it must not light the panel.
+    private fun acquireDisplayWakeLock241(displayId: Int): String {
+        if (displayId <= 0) return "displayWakeLock241=bad-display"
+        if (displayWakeLockDisabled241) return "displayWakeLock241=disabled-session(panel-woke)"
+        if (isPanelInteractive()) return "displayWakeLock241=skipped-panel-on"
+        if (displayWakeLock241?.isHeld == true) return "displayWakeLock241=held"
+        return try {
+            val pm = context?.getSystemService(PowerManager::class.java)
+                ?: return "displayWakeLock241=no-power-manager"
+            val m = pm.javaClass.declaredMethods.firstOrNull {
+                it.name == "newWakeLock" && it.parameterTypes.size == 3 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[2] == Int::class.javaPrimitiveType }
+                ?: return "displayWakeLock241=no-display-api"
+            m.isAccessible = true
+            val wl = m.invoke(pm, PowerManager.SCREEN_DIM_WAKE_LOCK,
+                "AionLink:mini-display241", displayId) as PowerManager.WakeLock
+            wl.setReferenceCounted(false)
+            wl.acquire(4 * 60 * 60 * 1000L)
+            displayWakeLock241 = wl
+            "displayWakeLock241=acquired display=$displayId held=${wl.isHeld}"
+        } catch (t: Throwable) {
+            "displayWakeLock241=FAILED ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    // 241 (__30): DeX footer/taskbar+menus hidden after panel
+    // wake until unlock. Decors were only asserted at create;
+    // One UI/keyguard can tear taskbar down at screen off/on.
+    // Re-assert decors+windowing (not a relaunch: Recents/app
+    // must not be yanked) on screen off/on/user-present and
+    // throttled while panel off. Log keyguard + readbacks.
+    private fun reassertDexDecors241(reason: String, force: Boolean = false): String {
+        if (!miniDex237) return "dexDecors241=standard-skip"
+        val id = miniDisplay?.display?.displayId ?: return "dexDecors241=no-display"
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastDexDecorReassert241 < 10_000)
+            return "dexDecors241=throttled reason=$reason"
+        lastDexDecorReassert241 = now
+        val wm = execShell("wm set-display-windowing-mode -d $id 5")
+        return "dexDecors241 reason=$reason windowing5=" +
+            (if (wm.contains("exit=0")) "ok" else wm.take(60)) +
+            " " + setSystemDecors233(id) + " keyguard241=${keyguardState241()}"
+    }
+
     // 233: wake/refocus ONLY the mini group, never the panel.
     // Removed group wake-up call + bright display lock:
     // on Samsung both kept/woke the physical panel (owner 232:
@@ -1086,17 +1160,17 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
     // never refocus). No wake key, no bright lock.
     private fun wakeMiniGroup(displayId: Int): String {
         val panelWasOff = !isPanelInteractive()
-        var note = userActivityMini(displayId)
+        var note = acquireDisplayWakeLock241(displayId) + " " + userActivityMini(displayId)
         val stateBefore = miniDisplay?.display?.state ?: -1
         if (stateBefore != android.view.Display.STATE_ON && !virtualPowerWakesPanel) {
             note += " " + requestVirtualDisplayPower(displayId)
             var waited = 0
-            while (waited < 600 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
+            while (waited < 1500 && (miniDisplay?.display?.state ?: -1) != android.view.Display.STATE_ON) {
                 Thread.sleep(100); waited += 100
             }
             note += " pollMs=$waited"
         }
-        note += " virtualState=${miniDisplay?.display?.state ?: -1}"
+        note += " virtualState=${miniDisplay?.display?.state ?: -1} " + reassertDexDecors241("wakeMiniGroup")
         val pkg = miniPkg
         if (pkg == SamsungDex233.DEX_HOME_PKG) {
             // 234 pure DeX: sentinel is not a real package --
@@ -1116,7 +1190,11 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         }
         if (panelWasOff && isPanelInteractive()) {
             virtualPowerWakesPanel = true
-            note += " panelWoke=powerRequestDisabledSession(refocusStillOn)"
+            // 241: never fight the owner's panel -- if our hold
+            // woke it, drop the hold and disable it this session.
+            displayWakeLockDisabled241 = true
+            note += " panelWoke=powerRequestDisabledSession(refocusStillOn) " +
+                releaseDisplayWakeLock241()
         }
         return note
     }
@@ -1128,23 +1206,41 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         val ctx = context ?: return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+                val action241 = intent?.action ?: return
+                if (action241 != Intent.ACTION_SCREEN_OFF &&
+                    action241 != Intent.ACTION_SCREEN_ON &&
+                    action241 != Intent.ACTION_USER_PRESENT) return
                 Thread({
                     val id = keepDisplayId
                     if (id > 0 && miniDisplay != null) {
                         lastMiniUserActivityAt = SystemClock.elapsedRealtime()
-                        // 233: poke mini group only; waking/refocusing
-                        // at lock woke Samsung panel. First DOWN
-                        // preflight refocuses if needed.
-                        keepLog = "screenOff233 poke=" + userActivityMini(id) +
-                            " virtualState=" + (miniDisplay?.display?.state ?: -1)
+                        // 241: OFF = hold mini group + decors before
+                        // doze; ON (still locked) / USER_PRESENT
+                        // (unlocked) = release hold + re-assert
+                        // DeX taskbar decors, which __30 showed
+                        // hidden until unlock. No relaunch.
+                        keepLog = when (action241) {
+                            Intent.ACTION_SCREEN_OFF ->
+                                "screenOff241 " + wakeMiniGroup(id) +
+                                    " virtualState=" + (miniDisplay?.display?.state ?: -1)
+                            Intent.ACTION_SCREEN_ON ->
+                                "screenOn241 " + releaseDisplayWakeLock241() + " " +
+                                    reassertDexDecors241("screen-on", force = true)
+                            else ->
+                                "userPresent241 " + releaseDisplayWakeLock241() + " " +
+                                    reassertDexDecors241("user-present", force = true)
+                        }
                         lastErr = "KEEP $keepLog"
                     }
                 }, "AionLink-screenoff230").apply { isDaemon = true; start() }
             }
         }
         try {
-            ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            ctx.registerReceiver(receiver, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            })
             screenOffReceiver230 = receiver
         } catch (e: Exception) { lastErr = "KEEP screenOff230 register ${e.javaClass.simpleName}: ${e.message}" }
     }
@@ -1234,12 +1330,12 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
                     SystemClock.elapsedRealtime() - lastMiniUserActivityAt > pokeMs234) {
                     lastMiniUserActivityAt = SystemClock.elapsedRealtime()
                     val ua230 = userActivityMini(keepDisplayId)
-                    keepLog = "screen=off virtualState=2 userActivity230=$ua230"
+                    keepLog = "screen=off virtualState=2 userActivity230=$ua230 " + acquireDisplayWakeLock241(keepDisplayId) + " " + reassertDexDecors241("keep-loop-panel-off")
                 }
                 miniWatchdog231(keepDisplayId) // 231 Maps-AI black rect
                 val action = keepAwakeActionSvc(interactive, state, virtualPowerWakesPanel)
                 if (action == "request-virtual-power-only" &&
-                    SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 5_000) {
+                    SystemClock.elapsedRealtime() - lastScreenOffRecoveryAt > 2_000) {
                     // 233 wakeMiniGroup refocuses even if power latched
                     lastScreenOffRecoveryAt = SystemClock.elapsedRealtime() // 224 throttle refocus
                     requestedAt = SystemClock.elapsedRealtime() // 230 stamp BEFORE wake
@@ -1273,6 +1369,7 @@ class ShizukuAudioService(private val context: Context?) : IShizukuAudioService.
         screenOffReceiver230?.let { try { context?.unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver230 = null // 230
         miniWakeLock?.let { if (it.isHeld) it.release() }; miniWakeLock = null
+        releaseDisplayWakeLock241() // 241
         restoreDex233() // 233 settings back to stock
         virtualPowerWakesPanel = false // 224 latch is per display session
         lastScreenOffRecoveryAt = 0L; keepDisplayId = -1

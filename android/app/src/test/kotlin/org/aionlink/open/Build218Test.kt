@@ -48,7 +48,7 @@ class Build218Test {
     assertTrue(kt("AppsPreviewActivity.kt").contains("miniViews[p]?.close()"))
     assertTrue(kt("CarModeDisplay.kt").contains("miniViews[p]?.close()"))
     val gradle=read("build.gradle.kts")
-    assertTrue(gradle.contains("versionCode = 240"))
-    assertTrue(gradle.contains("0.42.0.240-research"))
+    assertTrue(gradle.contains("versionCode = 241"))
+    assertTrue(gradle.contains("0.42.0.241-research"))
   }
 }
